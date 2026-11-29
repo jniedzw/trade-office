@@ -55,3 +55,11 @@ def test_accepted_template_follows_whatsapps_rules():
     assert not body.startswith("{{") and not body.endswith("}}")
     assert all(whatsapp.is_new_command(button["id"]) for button in ACCEPTED["actions"])
     assert set(accepted_template()["variables"]) == {"1", "2", "3"}
+
+
+def test_monthly_template_follows_whatsapps_rules():
+    from create_button_templates import MONTHLY, monthly_template
+    body = MONTHLY["body"]
+    assert not body.startswith("{{") and not body.endswith("}}")
+    assert all(whatsapp.is_new_command(button["id"]) for button in MONTHLY["actions"])
+    assert set(monthly_template()["variables"]) == {"1", "2"}

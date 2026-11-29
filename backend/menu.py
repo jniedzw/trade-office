@@ -33,7 +33,7 @@ MENU_CHOICES = [choice for title, choices in MENU_GROUPS.values() for choice in 
 # Commands reached another way: by buttons, or typed with a quote number.
 NOT_IN_MENU = [
     "FINAL", "CHANGE", "INVOICE", "PRICE", "MARKUP", "ALERTS", "EXPORT",
-    "MOVE", "CANCEL", "UNDO", "SEND", "REMIND", "MENU",
+    "MOVE", "CANCEL", "UNDO", "SEND", "REMIND", "MENU", "MONTH",
 ]
 
 def group_text(group):
@@ -63,6 +63,7 @@ HELP_TEXT = (
     "MARKUP 15 to add 15% to materials\n"
     "EXPORT for all your data as a spreadsheet\n"
     "PAGE for a link to your web page\n"
+    "MONTH for this month so far, or MONTH LAST for last month\n"
     "Or just say hi for the menu."
 )
 

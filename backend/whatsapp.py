@@ -74,6 +74,7 @@ from quotes import (
     to_pence,
 )
 from sms import download_media, send_whatsapp, send_whatsapp_buttons, wait_until_sent
+from summary import month_reply_text
 from voice import from_the_command, transcribe
 
 # Far more quotes than a tradesperson makes in a day, so only a fault or misuse hits it.
@@ -338,7 +339,7 @@ def is_new_command(command):
     to 1300"), so only messages that can't be an answer count as commands.
     """
     words = command.split()
-    if command in ("ALERTS ON", "ALERTS OFF", "PRICES", "HELP", "OWED", "PAID", "WEEK", "EXPORT", "PAGE", "DONE", "UNDO", "REMIND"):
+    if command in ("ALERTS ON", "ALERTS OFF", "PRICES", "HELP", "OWED", "PAID", "WEEK", "EXPORT", "PAGE", "DONE", "UNDO", "REMIND", "MONTH", "MONTH LAST"):
         return True
     if words[:1] == ["MENU"]:
         return True
@@ -894,8 +895,12 @@ STARTER_TEXT = (
 def starter_reply(client, body):
     """Answer a Starter client: alerts can be switched, everything else is part of Pro."""
     words = body.strip()
-    if words.upper().split()[:1] == ["ALERTS"]:
+    first_word = words.upper().split()[:1]
+    if first_word == ["ALERTS"]:
         return alerts_reply(client, words[len("ALERTS"):])
+    # The round-up covers missed calls too, so Starter clients can see theirs.
+    if first_word == ["MONTH"]:
+        return Reply(month_reply_text(client, words[len("MONTH"):], now_utc()))
     return Reply(STARTER_TEXT)
 
 
@@ -935,6 +940,7 @@ COMMANDS = {
     "SEND": lambda client, rest: send_reply(client, rest),
     "REMIND": lambda client, rest: remind_reply(client, rest),
     "MENU": lambda client, rest: group_reply(client, rest),
+    "MONTH": lambda client, rest: Reply(month_reply_text(client, rest, now_utc())),
 }
 
 

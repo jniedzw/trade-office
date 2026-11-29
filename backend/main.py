@@ -36,6 +36,7 @@ from database import (
 from export import XLSX, make_export
 from quotes import link_is_valid
 from reviews import send_review_requests
+from summary import send_monthly_summaries
 from sms import count_old_twilio_records, send_whatsapp_alert
 from weekly import send_weekly_updates
 from whatsapp import answer as answer_whatsapp
@@ -81,6 +82,11 @@ async def lifespan(app):
     # Sunday 6pm UK time, so it moves with the clocks rather than drifting an hour.
     scheduler.add_job(
         send_weekly_updates, "cron", day_of_week="sun", hour=18,
+        timezone="Europe/London", misfire_grace_time=3600,
+    )
+    # 9am UK time on the 1st: last month's round-up.
+    scheduler.add_job(
+        send_monthly_summaries, "cron", day=1, hour=9,
         timezone="Europe/London", misfire_grace_time=3600,
     )
     scheduler.start()

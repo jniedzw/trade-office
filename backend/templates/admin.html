@@ -20,6 +20,10 @@
     <span>AI <strong>{{ row.ai_cost }}</strong> this month</span>
   </div>
   <div class="stats">
+    <span>This month: <strong>{{ row.month.calls }}</strong> missed calls, <strong>{{ row.month.texted }}</strong> texted back</span>
+    {% if row.client.plan == "pro" %}<span><strong>{{ row.month.quotes_sent }}</strong> quotes sent, <strong>{{ row.month.accepted }}</strong> accepted</span>{% endif %}
+  </div>
+  <div class="stats">
     <span>{{ row.client.owner_name or "No name" }} · {{ row.client.owner_mobile }}</span>
     <span>Twilio {{ row.client.twilio_number }}</span>
   </div>

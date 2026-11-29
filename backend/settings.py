@@ -33,6 +33,8 @@ WHATSAPP_JOB_BUTTONS = os.environ.get("WHATSAPP_JOB_BUTTONS")
 WHATSAPP_WEEKLY_TEMPLATE = os.environ.get("WHATSAPP_WEEKLY_TEMPLATE")
 # Tells the owner a customer accepted a quote. Approved by Meta, since Jack messages first.
 WHATSAPP_ACCEPTED_TEMPLATE = os.environ.get("WHATSAPP_ACCEPTED_TEMPLATE")
+# The monthly round-up on the 1st. Approved by Meta, since Jack messages first. Sent by text without it.
+WHATSAPP_MONTHLY_TEMPLATE = os.environ.get("WHATSAPP_MONTHLY_TEMPLATE")
 WHATSAPP_OWED_BUTTONS = os.environ.get("WHATSAPP_OWED_BUTTONS")
 # Optional: lets Jack understand voice notes. Without it, he asks for them to be typed.
 ASSEMBLYAI_API_KEY = os.environ.get("ASSEMBLYAI_API_KEY")

@@ -3,7 +3,7 @@
 Then put the IDs it prints in .env and in Render's Environment.
 
 Most are only sent as replies inside WhatsApp's 24-hour window, which Twilio
-says needs no approval. The weekly and quote-accepted ones are the exceptions:
+says needs no approval. The weekly, quote-accepted and monthly ones are the exceptions:
 name each on its own (python create_button_templates.py WHATSAPP_ACCEPTED_TEMPLATE)
 to create it and submit it to Meta.
 """
@@ -86,6 +86,23 @@ ACCEPTED = {
 }
 
 
+# The round-up on the 1st of each month. {{1}} is the month, {{2}} the month on one line.
+MONTHLY = {
+    "body": "Hi, it's Jack with your {{1}} round-up: {{2}}. Tap below for the details.",
+    "actions": [{"title": "See my month", "id": "MONTH LAST"}],
+}
+
+
+def monthly_template():
+    """Return what the Content API needs to create the monthly round-up template."""
+    return {
+        "friendly_name": "monthly_summary",
+        "language": "en",
+        "variables": {"1": "November", "2": "14 missed calls, 11 texted back, 3 quotes sent, \u00a31,840.00 paid to you"},
+        "types": {"twilio/quick-reply": MONTHLY},
+    }
+
+
 def accepted_template():
     """Return what the Content API needs to create the quote-accepted template."""
     return {
@@ -111,6 +128,7 @@ def weekly_template():
 NEEDS_APPROVAL = {
     "WHATSAPP_WEEKLY_TEMPLATE": ("weekly_update", weekly_template),
     "WHATSAPP_ACCEPTED_TEMPLATE": ("quote_accepted", accepted_template),
+    "WHATSAPP_MONTHLY_TEMPLATE": ("monthly_summary", monthly_template),
 }
 
 

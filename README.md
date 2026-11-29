@@ -13,6 +13,7 @@ Built with Python, FastAPI, SQLModel and Twilio, with Claude for reading rough m
 - **Quotes:** from a typed message, a voice note or a photo of notes, with the tradesperson's saved prices. Quotes are PDFs in the trade's own colours. The customer gets a private link to view and accept the quote.
 - **Invoices and money:** turn a final quote into an invoice, see who owes what, mark payments, and text overdue customers a polite reminder.
 - **Reviews:** one review request the day after a job, only if the customer ticked a box saying yes.
+- **A monthly round-up** on the 1st: missed calls caught, quotes sent and accepted, and money paid, so customers see what Ask Jack did for them.
 - **A morning briefing** with the day's jobs and what's owed, and short menus (Jobs, Money, More) instead of commands to remember.
 - **UNDO** for the last change, from WhatsApp or the web.
 - **My page:** a private web page logged into from WhatsApp. It shows today and the week with Call and Directions buttons, and a page for each customer with their jobs, quotes, invoices and notes. Tradespeople can open PDFs, correct a phone number or address, and tap Job done or Mark as paid.
@@ -21,7 +22,7 @@ Built with Python, FastAPI, SQLModel and Twilio, with Claude for reading rough m
 
 ## Status
 
-Phase 1 (proof of concept) is complete and Phase 2 is built. The app is deployed on Render and runs 24/7, and it has been tested with real calls on a UK Twilio number, including real call forwarding from a mobile. It has 359 pytest tests, run on GitHub Actions with every push, plus small evaluation scripts that check the AI against made-up messages. Next: a first trial with a real tradesperson.
+Phase 1 (proof of concept) is complete and Phase 2 is built. The app is deployed on Render and runs 24/7, and it has been tested with real calls on a UK Twilio number, including real call forwarding from a mobile. It has 380 pytest tests, run on GitHub Actions with every push, plus small evaluation scripts that check the AI against made-up messages. Next: a first trial with a real tradesperson.
 
 One real-world finding: on iPhones, **Live Voicemail** answers missed calls on the phone itself, so the network never treats them as unanswered and the divert never happens. It has to be turned off during setup.
 
@@ -92,6 +93,7 @@ backend/
   diary.py         # bookings in UK time and the week ahead
   export.py        # a client's data as an Excel spreadsheet
   weekly.py        # the Sunday 6pm week-ahead update
+  summary.py       # the monthly round-up on the 1st: missed calls caught, quotes, money
   reviews.py       # one review request after a job, only with the customer's consent
   voice.py         # voice notes to text, with AssemblyAI's EU service
   ai.py            # read rough messages (quotes, jobs, bookings) with Claude

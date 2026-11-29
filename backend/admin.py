@@ -11,6 +11,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from ai import uk_mobile
 from ai_costs import cost_in_dollars
 from database import (
+    month_stats,
     PLANS,
     set_plan,
     backup_bytes,
@@ -32,7 +33,9 @@ from database import (
     start_admin_session,
     update_client,
 )
+from diary import uk_now
 from set_business_details import is_colour, is_ref_letters
+from summary import month_range
 from web import page
 
 router = APIRouter(prefix="/admin")
@@ -86,11 +89,14 @@ def clients_page(request: Request, error: str = ""):
     for call in ai_calls_since(now_utc() - timedelta(days=30)):
         costs[call.client_id] = costs.get(call.client_id, 0) + cost_in_dollars(call)
     rows = []
+    today = uk_now(now_utc())
+    month_start, _ = month_range(today.year, today.month)
     for client in all_clients():
         data = everything_for(client.id)
         rows.append({
             "client": client, "jobs": len(data["jobs"]), "quotes": len(data["quotes"]),
             "invoices": len(data["invoices"]), "ai_cost": f"${costs.get(client.id, 0):.2f}",
+            "month": month_stats(client.id, month_start, now_utc()),
         })
     return page(request, "admin.html", rows=rows, error=error, plans=PLANS)
 

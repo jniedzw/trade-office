@@ -189,3 +189,12 @@ def test_admin_refuses_a_made_up_plan(monkeypatch, tmp_path):
 
     assert "Please pick Starter or Pro." in response.text
     assert len(database.all_clients()) == 1
+
+
+def test_admin_cards_show_this_months_missed_calls(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.log_call(1, "+447700900123", True)
+
+    text = client.get("/admin", headers=admin_cookie()).text
+
+    assert "<strong>1</strong> missed calls" in text

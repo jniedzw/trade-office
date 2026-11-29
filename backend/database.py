@@ -940,6 +940,34 @@ def quotes_for_job(job_id):
         return session.exec(select(Quote).where(Quote.job_id == job_id)).all()
 
 
+def month_stats(client_id, start, end):
+    """Return what Ask Jack did for a client from start up to end (both UTC), as counts and pence.
+
+    Used for the monthly round-up and the admin page.
+    """
+    with Session(engine) as session:
+        def count(model, field):
+            statement = select(model).where(model.client_id == client_id, field >= start, field < end)
+            return session.exec(statement).all()
+
+        calls = count(Call, Call.time)
+        accepted = count(Quote, Quote.accepted_at)
+        paid = session.exec(
+            select(Invoice, Quote).where(Invoice.quote_id == Quote.id, Invoice.client_id == client_id)
+            .where(Invoice.paid_at >= start, Invoice.paid_at < end)
+        ).all()
+        return {
+            "calls": len(calls),
+            "texted": sum(1 for call in calls if call.texted),
+            "jobs": len(count(Job, Job.time)),
+            "quotes_sent": len(count(Quote, Quote.sent_at)),
+            "accepted": len(accepted),
+            "accepted_pence": sum(quote.total_pence for quote in accepted),
+            "paid_pence": sum(quote.total_pence for invoice, quote in paid),
+            "reviews": len(count(Job, Job.review_asked_at)),
+        }
+
+
 def quotes_waiting(client_id):
     """Return this client's quotes sent to a customer but not yet accepted, oldest first."""
     with Session(engine) as session:
