@@ -144,5 +144,5 @@ To receive real calls, expose the app with ngrok and set your Twilio number's "A
 ## Roadmap
 
 - **Now:** a first trial with a real tradesperson, then a 7-day reliability run
-- **Next:** Postgres on deployment, and deleting old records at Twilio too
+- **Next:** Stripe webhooks, so payments, failed payments and cancellations update each client automatically (payments use Stripe payment links for now); Postgres on deployment; deleting old records at Twilio too
 - **Later:** a React dashboard
