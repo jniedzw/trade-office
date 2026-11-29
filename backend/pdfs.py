@@ -8,6 +8,7 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
+from reportlab.lib.utils import ImageReader
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from quotes import invoice_label, money, reference, uk_date
@@ -19,6 +20,12 @@ DEFAULT_ACCENT = "#b8975a"
 PAGE_WIDTH, PAGE_HEIGHT = A4
 MARGIN = 20 * mm
 HEADER_HEIGHT = 42 * mm
+# A logo's size at the top left of the header, and the white space round it.
+LOGO_HEIGHT = 22 * mm
+LOGO_MAX_WIDTH = 60 * mm
+LOGO_PADDING = 3 * mm
+# Kept clear on the right of the header for QUOTATION or INVOICE, the date and the reference.
+HEADING_ROOM = 50 * mm
 
 BODY = ParagraphStyle("body", fontName="Helvetica", fontSize=10, leading=15, textColor=DARK)
 SMALL = ParagraphStyle("small", parent=BODY, fontSize=9, leading=13, textColor=GREY)
@@ -36,6 +43,27 @@ def lines_of(text):
     return escape(text).replace("\n", "<br/>")
 
 
+def fit_name(canvas, name, room):
+    """Return the business name as one or two lines that fit in room, and the font size to use."""
+    def fits(text, size):
+        return canvas.stringWidth(text, "Helvetica-Bold", size) <= room
+
+    for size in range(22, 15, -1):
+        if fits(name, size):
+            return [name], size
+    words = name.split()
+    # The split that makes the longer of the two lines as short as possible.
+    best = min(
+        ([" ".join(words[:i]), " ".join(words[i:])] for i in range(1, len(words))),
+        key=lambda pair: max(canvas.stringWidth(line, "Helvetica-Bold", 10) for line in pair),
+        default=[name],
+    )
+    for size in range(16, 9, -1):
+        if all(fits(line, size) for line in best):
+            return best, size
+    return best, 10
+
+
 def draw_page(canvas, doc, page):
     """Draw the header, the footer and, on drafts, a DRAFT mark."""
     top = PAGE_HEIGHT - HEADER_HEIGHT
@@ -44,11 +72,35 @@ def draw_page(canvas, doc, page):
 
     canvas.setFillColor(DARK)
     canvas.rect(0, top, PAGE_WIDTH, HEADER_HEIGHT, stroke=0, fill=1)
+    left = MARGIN
+    if page.get("logo"):
+        # On a white panel, so a dark logo still shows on the dark header. The panel takes
+        # the logo's shape: wide for a wide logo, square for a square one.
+        logo = ImageReader(BytesIO(page["logo"]))
+        logo_width, logo_height = logo.getSize()
+        height = LOGO_HEIGHT
+        width = min(LOGO_MAX_WIDTH, height * logo_width / logo_height)
+        canvas.setFillColor(colors.white)
+        canvas.roundRect(MARGIN, top + 7 * mm, width + 2 * LOGO_PADDING, height + 2 * LOGO_PADDING,
+                         2 * mm, stroke=0, fill=1)
+        canvas.drawImage(logo, MARGIN + LOGO_PADDING, top + 7 * mm + LOGO_PADDING, width=width, height=height,
+                         preserveAspectRatio=True, anchor="c", mask="auto")
+        left = MARGIN + width + 2 * LOGO_PADDING + 6 * mm
     canvas.setFillColor(page["accent"])
-    canvas.setFont("Helvetica-Bold", 22)
-    canvas.drawString(MARGIN, top + 22 * mm, page["business_name"])
-    canvas.setFont("Helvetica", 8)
-    canvas.drawString(MARGIN, top + 14 * mm, page["legal_name"])
+    # Long names shrink, then wrap onto two lines, so they never run into the heading on the right.
+    room = right - HEADING_ROOM - left
+    lines, size = fit_name(canvas, page["business_name"], room)
+    canvas.setFont("Helvetica-Bold", size)
+    if len(lines) == 1:
+        canvas.drawString(left, top + 22 * mm, lines[0])
+    else:
+        canvas.drawString(left, top + 25 * mm, lines[0])
+        canvas.drawString(left, top + 25 * mm - size * 1.15, lines[1])
+    legal_size = 8
+    while legal_size > 6 and canvas.stringWidth(page["legal_name"], "Helvetica", legal_size) > room:
+        legal_size -= 0.5
+    canvas.setFont("Helvetica", legal_size)
+    canvas.drawString(left, top + (14 if len(lines) == 1 else 11) * mm, page["legal_name"])
 
     canvas.setFont("Helvetica-Bold", 12)
     canvas.drawRightString(right, top + 25 * mm, page["heading"])
@@ -123,6 +175,7 @@ def make_quote_pdf(quote, business_name, lines=(), details=None):
         "business_name": business_name,
         "legal_name": details.legal_name if details else "",
         "heading": "QUOTATION",
+        "logo": details.logo if details else None,
         "lines": [uk_date(quote.time), f"Ref: {ref}"],
         "draft": quote.status == "draft",
     }
@@ -178,6 +231,7 @@ def make_invoice_pdf(invoice, quote, business_name, lines, details):
         "business_name": business_name,
         "legal_name": details.legal_name,
         "heading": "INVOICE",
+        "logo": details.logo,
         "lines": [uk_date(invoice.time), f"No: {number}", f"Due: {due}"],
         "draft": False,
     }

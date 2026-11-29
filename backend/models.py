@@ -5,6 +5,7 @@ Each class is a table: its fields are the columns. SQLModel builds the tables fr
 
 from datetime import date, datetime, timezone
 
+from sqlalchemy import Column, LargeBinary
 from sqlmodel import Field, SQLModel, UniqueConstraint
 
 
@@ -135,6 +136,8 @@ class BusinessDetails(SQLModel, table=True):
     invoice_start: int = 1
     # Their Google review link, or "" if they don't want review requests sent.
     review_link: str = ""
+    # Their logo as a small PNG, for the top of their PDFs, or None. Checked by logos.py.
+    logo: bytes | None = Field(default=None, sa_column=Column(LargeBinary))
 
 
 class Invoice(SQLModel, table=True):

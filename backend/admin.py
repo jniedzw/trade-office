@@ -5,12 +5,13 @@ Logged into from a one-time link Jack sends when James messages ADMIN from his a
 
 from datetime import timedelta
 
-from fastapi import APIRouter, Form, Request, Response
+from fastapi import APIRouter, File, Form, Request, Response, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from ai import uk_mobile
 from ai_costs import cost_in_dollars
 from database import (
+    set_logo,
     month_stats,
     PLANS,
     set_plan,
@@ -34,6 +35,7 @@ from database import (
     update_client,
 )
 from diary import uk_now
+from logos import MAX_UPLOAD_BYTES, clean_logo
 from set_business_details import is_colour, is_ref_letters
 from summary import month_range
 from web import page
@@ -208,6 +210,39 @@ def save_details(
         review_link=review_link.strip(),
     )
     return back_to(f"/admin/clients/{client_id}?saved=yes")
+
+
+@router.post("/clients/{client_id}/logo")
+async def upload_logo(request: Request, client_id: int, logo: UploadFile = File(...)):
+    """Save a client's logo for their PDFs, after checking it's a picture we can use."""
+    if (blocked := admin_only(request)) is not None:
+        return blocked
+    # Read one byte more than allowed, so a file that's too big is caught without reading it all.
+    cleaned = clean_logo(await logo.read(MAX_UPLOAD_BYTES + 1))
+    if cleaned is None:
+        return client_page(request, client_id, error="That logo didn't work: use a PNG or JPG picture under 2MB.")
+    if not set_logo(client_id, cleaned):
+        return client_page(request, client_id, error="Save their quote and invoice details first, then add the logo.")
+    return back_to(f"/admin/clients/{client_id}?saved=yes")
+
+
+@router.post("/clients/{client_id}/logo/remove")
+def remove_logo(request: Request, client_id: int):
+    if (blocked := admin_only(request)) is not None:
+        return blocked
+    set_logo(client_id, None)
+    return back_to(f"/admin/clients/{client_id}?saved=yes")
+
+
+@router.get("/clients/{client_id}/logo.png")
+def logo_image(request: Request, client_id: int):
+    """The logo, for the preview on the admin page."""
+    if (blocked := admin_only(request)) is not None:
+        return blocked
+    details = get_business_details(client_id)
+    if details is None or details.logo is None:
+        return Response(status_code=404)
+    return Response(content=details.logo, media_type="image/png")
 
 
 @router.post("/clients/{client_id}/skip")

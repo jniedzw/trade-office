@@ -77,6 +77,7 @@ NEW_COLUMNS = [
     ("client", "owner_name", "VARCHAR NOT NULL DEFAULT ''"),
     # Clients from before plans existed keep everything they had.
     ("client", "plan", "VARCHAR NOT NULL DEFAULT 'pro'"),
+    ("businessdetails", "logo", "BLOB"),
 ]
 
 
@@ -266,6 +267,18 @@ def save_business_details(client_id, **details):
             setattr(row, name, value)
         session.add(row)
         session.commit()
+
+
+def set_logo(client_id, logo):
+    """Save a client's logo (PNG bytes), or remove it with None. Return False if they have no details yet."""
+    with Session(engine) as session:
+        row = session.exec(select(BusinessDetails).where(BusinessDetails.client_id == client_id)).first()
+        if row is None:
+            return False
+        row.logo = logo
+        session.add(row)
+        session.commit()
+        return True
 
 
 def update_quote(quote_id, customer_name, title, job_code, total_pence, lines):
