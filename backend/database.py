@@ -1140,6 +1140,30 @@ def delete_old_calls():
     return len(old_calls)
 
 
+def delete_expired(now):
+    """Delete rows that have served their purpose, and return how many went from each table.
+
+    Logins and sessions past their expiry, questions and undo steps too old to use, and
+    alerts long since dealt with. Some hold personal data (a SETUP question holds bank
+    details read off a photo), so keeping them would only be a risk.
+    """
+    rules = [
+        ("loginlink", LoginLink, LoginLink.expires_at < now),
+        ("websession", WebSession, WebSession.expires_at < now),
+        ("adminlogin", AdminLogin, AdminLogin.expires_at < now),
+        ("pendingquestion", PendingQuestion, PendingQuestion.time < now - timedelta(hours=QUESTION_HOURS)),
+        ("undostep", UndoStep, UndoStep.time < now - timedelta(hours=UNDO_HOURS)),
+        # An alert is settled within minutes, by WhatsApp or by text; a day old means it's finished with.
+        ("pendingalert", PendingAlert, PendingAlert.time < now - timedelta(days=1)),
+    ]
+    counts = {}
+    with Session(engine) as session:
+        for name, model, too_old in rules:
+            counts[name] = session.exec(delete(model).where(too_old)).rowcount
+        session.commit()
+    return counts
+
+
 def is_skipped(client_id, number):
     """Return True if this number is on the client's family and friends list."""
     with Session(engine) as session:

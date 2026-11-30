@@ -12,6 +12,7 @@ import settings
 import web
 from alerts import alert_by_sms, alert_james, try_send
 from database import (
+    delete_expired,
     database_ok,
     create_tables,
     delete_old_calls,
@@ -56,6 +57,8 @@ def run_cleanup():
     """Delete old records and note how many went in the server's logs."""
     # flush=True sends the line straight to Render's logs instead of holding it back.
     print(f"Cleanup: deleted {delete_old_calls()} old calls", flush=True)
+    gone = delete_expired(now_utc())
+    print(f"Cleanup: deleted {sum(gone.values())} expired logins, questions and the like", flush=True)
     messages, calls = count_old_twilio_records(retention_cutoff())
     print(f"Cleanup dry run: Twilio has {messages} messages, {calls} calls", flush=True)
 

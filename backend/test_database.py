@@ -223,3 +223,28 @@ def test_quote_numbers_carry_on_from_the_clients_own(monkeypatch, tmp_path):
     second = database.save_quote(1, "Mr Smith", "Boiler", "BS", 8500)
 
     assert (database.get_quote(first).number, database.get_quote(second).number) == (88, 89)
+
+
+def test_cleanup_deletes_only_what_has_expired(monkeypatch, tmp_path):
+    from test_main import use_fakes
+    use_fakes(monkeypatch, tmp_path)
+    now = database.now_utc()
+    old, fresh = now - timedelta(days=2), now - timedelta(minutes=5)
+    with Session(database.engine) as session:
+        for when, sid in ((old, "SM_OLD"), (fresh, "SM_NEW")):
+            session.add(database.PendingAlert(message_sid=sid, client_id=1, body="alert", time=when))
+        session.add(database.LoginLink(token_hash="old", client_id=1, expires_at=now - timedelta(minutes=1)))
+        session.add(database.LoginLink(token_hash="new", client_id=1, expires_at=now + timedelta(minutes=10)))
+        session.add(database.WebSession(token_hash="gone", client_id=1, expires_at=now - timedelta(days=1)))
+        session.add(database.UndoStep(client_id=1, description="old change", before="[]", time=old))
+        session.add(database.PendingQuestion(client_id=1, question="setup_details:{bank}", quote_id=0, time=old))
+        session.commit()
+
+    counts = database.delete_expired(now)
+
+    assert counts == {"loginlink": 1, "websession": 1, "adminlogin": 0, "pendingquestion": 1,
+                      "undostep": 1, "pendingalert": 1}
+    with Session(database.engine) as session:
+        assert [row.token_hash for row in session.exec(select(database.LoginLink))] == ["new"]
+        assert [row.message_sid for row in session.exec(select(database.PendingAlert))] == ["SM_NEW"]
+        assert session.exec(select(database.PendingQuestion)).all() == []
