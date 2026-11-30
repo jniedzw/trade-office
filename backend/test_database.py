@@ -211,3 +211,15 @@ def test_prices_belong_to_one_client(monkeypatch, tmp_path):
 
     assert database.get_prices(1) == [("boiler service", 8500)]
     assert database.get_prices(2) == []
+
+
+def test_quote_numbers_carry_on_from_the_clients_own(monkeypatch, tmp_path):
+    from test_main import use_fakes
+    use_fakes(monkeypatch, tmp_path)
+    database.save_business_details(1, legal_name="Test", address="1 Test Street", ref_letters="TP",
+                                   bank_details="Bank", quote_start=88)
+
+    first = database.save_quote(1, "Mrs Jones", "Radiator", "RAD", 45000)
+    second = database.save_quote(1, "Mr Smith", "Boiler", "BS", 8500)
+
+    assert (database.get_quote(first).number, database.get_quote(second).number) == (88, 89)

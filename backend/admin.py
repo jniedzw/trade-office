@@ -192,6 +192,7 @@ def save_details(
     contact: str = Form(""),
     brand_colour: str = Form("#b8975a"),
     invoice_start: str = Form("1"),
+    quote_start: str = Form("1"),
     review_link: str = Form(""),
 ):
     if (blocked := admin_only(request)) is not None:
@@ -201,12 +202,13 @@ def save_details(
         return client_page(request, client_id, error="Legal name, address and bank details are all needed.")
     if not is_ref_letters(letters) or not is_colour(brand_colour.strip()):
         return client_page(request, client_id, error="Use 2 to 4 reference letters, and a colour like #b8975a.")
-    if not (payment_days.strip().isdigit() and invoice_start.strip().isdigit()):
-        return client_page(request, client_id, error="Days to pay and the next invoice number must be numbers.")
+    if not all(value.strip().isdigit() for value in (payment_days, invoice_start, quote_start)):
+        return client_page(request, client_id, error="Days to pay and the next invoice and quote numbers must be numbers.")
     save_business_details(
         client_id, legal_name=legal_name.strip(), address=address.strip().replace("\r\n", "\n"),
         ref_letters=letters, payment_days=int(payment_days), bank_details=bank_details.strip().replace("\r\n", "\n"),
         contact=contact.strip(), brand_colour=brand_colour.strip(), invoice_start=int(invoice_start),
+        quote_start=int(quote_start),
         review_link=review_link.strip(),
     )
     return back_to(f"/admin/clients/{client_id}?saved=yes")

@@ -134,6 +134,8 @@ class BusinessDetails(SQLModel, table=True):
     contact: str = ""
     # The number of their first Ask Jack invoice, so it carries on from their own.
     invoice_start: int = 1
+    # The same for quotes: their first Ask Jack quote is Q and this number.
+    quote_start: int = 1
     # Their Google review link, or "" if they don't want review requests sent.
     review_link: str = ""
     # Their logo as a small PNG, for the top of their PDFs, or None. Checked by logos.py.

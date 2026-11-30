@@ -78,6 +78,7 @@ NEW_COLUMNS = [
     # Clients from before plans existed keep everything they had.
     ("client", "plan", "VARCHAR NOT NULL DEFAULT 'pro'"),
     ("businessdetails", "logo", "BLOB"),
+    ("businessdetails", "quote_start", "INTEGER NOT NULL DEFAULT 1"),
 ]
 
 
@@ -239,7 +240,9 @@ def save_quote(client_id, customer_name, title, job_code, total_pence, lines=(),
         job_id=job_id,
     )
     with Session(engine) as session:
-        quote.number = next_number(session, Quote, client_id)
+        # Like invoices: the next number up, starting from their own if they already sent quotes.
+        details = session.exec(select(BusinessDetails).where(BusinessDetails.client_id == client_id)).first()
+        quote.number = max(next_number(session, Quote, client_id), details.quote_start if details else 1)
         session.add(quote)
         # flush sends the quote to the database without committing, so it gets an ID
         # the lines can point to. One commit then saves all of it, or none of it.
