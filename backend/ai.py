@@ -288,7 +288,27 @@ def read_price_list():
     if answer is None:
         return None
     found = [read_price_line(f"{item.name} {item.price}") for item in answer.items[:MAX_PRICES_FROM_PHOTO]]
-    return [line for line in found if line is not None]
+    return [price_for_one(*line) for line in found if line is not None]
+
+
+# "radiator valve x2", "2 x radiator valve" or "radiator valve (x2)": a quantity printed with the item.
+QUANTITY = re.compile(r"^(?:(?P<before>\d+)\s*x\s+(?P<rest>.+)|(?P<name>.+?)\s*\(?\s*x\s*(?P<after>\d+)\s*\)?)$")
+
+
+def price_for_one(name, pence):
+    """Return (name, pence) for ONE of an item, when an invoice line shows a quantity.
+
+    "radiator valve x2" at £85 becomes "radiator valve" at £42.50. The dividing happens here,
+    not in the AI, and only when it comes out to a whole penny; otherwise the line is kept as printed.
+    """
+    found = QUANTITY.match(name)
+    if not found:
+        return name, pence
+    quantity = int(found["before"] or found["after"])
+    item = (found["rest"] or found["name"]).strip()
+    if quantity < 2 or pence % quantity or not item:
+        return name, pence
+    return item, pence // quantity
 
 
 INVOICE_DETAILS_INSTRUCTIONS = """You read a photo of a UK tradesperson's own invoice or quote.

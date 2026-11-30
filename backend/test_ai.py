@@ -401,3 +401,14 @@ def test_ai_stops_at_the_daily_limit_and_tells_james_once(monkeypatch, tmp_path)
 
     assert len(calls) == 1
     assert texted == [JAMES]  # once, not for every blocked message
+
+
+def test_a_quantity_on_an_invoice_line_gives_the_price_for_one():
+    from ai import price_for_one
+    assert price_for_one("replace radiator valve x2", 8500) == ("replace radiator valve", 4250)
+    assert price_for_one("2 x radiator valve", 8500) == ("radiator valve", 4250)
+    assert price_for_one("radiator valve (x3)", 3600) == ("radiator valve", 1200)
+    # Left as printed when it doesn't divide to a whole penny, or there's no quantity.
+    assert price_for_one("radiator valve x3", 1000) == ("radiator valve x3", 1000)
+    assert price_for_one("copper pipe 15mm", 450) == ("copper pipe 15mm", 450)
+    assert price_for_one("boiler service x1", 8500) == ("boiler service x1", 8500)

@@ -365,7 +365,7 @@ PRICE_HELP = (
     "To save a price, send PRICE, the job and the price, like:\nPRICE boiler service 85\n"
     "Rates work the same way, like PRICE day rate 250\n"
     "To remove one: PRICE boiler service DELETE\nTo see them all: PRICES\n"
-    "To save a whole list: PRICES, then one price a line, or send a photo of your price list with the caption PRICES"
+    "To save a whole list: PRICES, then one price a line, or send a photo of your price list or an old invoice with the caption PRICES"
 )
 
 
