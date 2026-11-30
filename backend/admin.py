@@ -194,6 +194,7 @@ def save_details(
     invoice_start: str = Form("1"),
     quote_start: str = Form("1"),
     review_link: str = Form(""),
+    show_breakdown: str = Form(""),
 ):
     if (blocked := admin_only(request)) is not None:
         return blocked
@@ -201,6 +202,7 @@ def save_details(
         "legal_name": legal_name, "address": address, "ref_letters": ref_letters, "payment_days": payment_days,
         "bank_details": bank_details, "contact": contact, "brand_colour": brand_colour,
         "invoice_start": invoice_start, "quote_start": quote_start, "review_link": review_link,
+        "show_breakdown": show_breakdown,
     })
     if problem:
         return client_page(request, client_id, error=problem)

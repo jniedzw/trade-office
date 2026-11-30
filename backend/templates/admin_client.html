@@ -40,6 +40,7 @@
     <div class="field"><label>Next quote number <span class="hint">(carries on from theirs)</span></label><input name="quote_start" value="{{ details.quote_start if details else 1 }}"></div>
     <div class="field"><label>PDF colour <span class="hint">(their own, for quotes and invoices)</span></label><input name="brand_colour" value="{{ details.brand_colour if details else '#b8975a' }}"></div>
     <div class="field"><label>Google review link <span class="hint">(blank for none)</span></label><input name="review_link" value="{{ details.review_link if details else '' }}"></div>
+    <div class="field wide"><label style="font-weight: 400;"><input type="checkbox" name="show_breakdown" value="yes" {% if details and details.show_breakdown %}checked{% endif %}> Show a price for each part on quotes and invoices <span class="hint">(off: just the total)</span></label></div>
   </div>
   <br><button type="submit">Save details</button>
 </form>

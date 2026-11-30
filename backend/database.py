@@ -79,6 +79,8 @@ NEW_COLUMNS = [
     ("client", "plan", "VARCHAR NOT NULL DEFAULT 'pro'"),
     ("businessdetails", "logo", "BLOB"),
     ("businessdetails", "quote_start", "INTEGER NOT NULL DEFAULT 1"),
+    ("quote", "breakdown", "TEXT NOT NULL DEFAULT ''"),
+    ("businessdetails", "show_breakdown", "BOOLEAN NOT NULL DEFAULT 0"),
 ]
 
 
@@ -226,7 +228,7 @@ def get_client(client_id):
         return session.get(Client, client_id)
 
 
-def save_quote(client_id, customer_name, title, job_code, total_pence, lines=(), job_id=None):
+def save_quote(client_id, customer_name, title, job_code, total_pence, lines=(), job_id=None, breakdown=()):
     """Save a new draft quote and its scope of works, and return its ID.
 
     With a job_id, the job is marked as quoted in the same commit.
@@ -238,6 +240,7 @@ def save_quote(client_id, customer_name, title, job_code, total_pence, lines=(),
         job_code=job_code,
         total_pence=total_pence,
         job_id=job_id,
+        breakdown=json.dumps(list(breakdown)) if breakdown else "",
     )
     with Session(engine) as session:
         # Like invoices: the next number up, starting from their own if they already sent quotes.
@@ -284,7 +287,7 @@ def set_logo(client_id, logo):
         return True
 
 
-def update_quote(quote_id, customer_name, title, job_code, total_pence, lines):
+def update_quote(quote_id, customer_name, title, job_code, total_pence, lines, breakdown=()):
     """Replace a quote's details and lines, and make it a draft again."""
     with Session(engine) as session:
         quote = session.get(Quote, quote_id)
@@ -292,6 +295,8 @@ def update_quote(quote_id, customer_name, title, job_code, total_pence, lines):
         quote.title = title
         quote.job_code = job_code
         quote.total_pence = total_pence
+        # A change can alter the total, so the old parts only stay if the change came with new ones.
+        quote.breakdown = json.dumps(list(breakdown)) if breakdown else ""
         # A changed quote needs checking again before it's sent.
         quote.status = "draft"
         session.add(quote)
@@ -1075,6 +1080,11 @@ def get_quote(quote_id):
     """Return the quote with this ID, or None."""
     with Session(engine) as session:
         return session.get(Quote, quote_id)
+
+
+def quote_breakdown(quote):
+    """Return a quote's parts as a list of dicts, or [] if its total was typed."""
+    return json.loads(quote.breakdown) if quote.breakdown else []
 
 
 def get_quote_lines(quote_id):

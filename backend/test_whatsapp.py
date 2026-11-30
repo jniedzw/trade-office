@@ -1600,3 +1600,19 @@ def test_a_photo_with_no_prices_or_a_failed_read_says_so(monkeypatch, tmp_path):
     monkeypatch.setattr(whatsapp, "read_price_list", lambda: [])
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "PRICES", photo)
     assert text.startswith("I couldn't find any clear prices")
+
+
+def test_a_quote_keeps_its_parts_until_it_is_changed_and_undo_brings_them_back(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    parts = [{"item": "day rate", "quantity": "3", "unit_pence": 25000, "pence": 75000}]
+    quote_id = database.save_quote(1, "Mrs Jones", "Bathroom", "BR", 75000, ["Fit basin"], breakdown=parts)
+    assert database.quote_breakdown(database.get_quote(quote_id)) == parts
+
+    monkeypatch.setattr(whatsapp, "change_quote", lambda quote, lines, change: {
+        "customer_name": "Mrs Jones", "title": "Bathroom", "job_code": "BR", "total_pence": 80000,
+        "lines": ["Fit basin"], "breakdown": []})
+    whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "CHANGE Q1 price is 800")
+    assert database.get_quote(quote_id).breakdown == ""
+
+    whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "UNDO")
+    assert database.quote_breakdown(database.get_quote(quote_id)) == parts

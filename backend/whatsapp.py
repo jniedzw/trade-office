@@ -475,7 +475,7 @@ def change_for(client, quote, change):
         )
     remember(
         client, f"the change to quote {label}",
-        ("quote", quote.id, ["customer_name", "title", "job_code", "total_pence", "status"]),
+        ("quote", quote.id, ["customer_name", "title", "job_code", "total_pence", "status", "breakdown"]),
     )
     update_quote(quote.id, **changed)
     count = len(changed["lines"])

@@ -58,6 +58,8 @@ def test_read_quote_tidies_claudes_answer(monkeypatch):
         "job_code": "BR",
         "total_pence": 125000,
         "lines": ["Remove old suite", "Fit new basin and toilet"],
+        # A typed total has no parts to show.
+        "breakdown": [],
     }
 
 
@@ -337,3 +339,22 @@ def test_reading_a_price_list_turns_off_the_no_prices_from_photos_rule(monkeypat
     ai.read_price_list()
 
     assert seen == {"system": ai.PRICE_LIST_INSTRUCTIONS, "photo_note": False}
+
+
+def test_a_total_worked_out_from_prices_keeps_its_parts():
+    from ai import PricedItem, QuoteDraft, prices_in, tidy
+    draft = QuoteDraft(customer_name="Mrs Jones", title="Bathroom", job_code="br", price=None,
+                       items=[PricedItem(name="Day rate", quantity="3"), PricedItem(name="radiator valve", quantity="2")],
+                       materials="650", lines=["Fit basin"])
+
+    quote = tidy(draft, prices_in("Mrs Jones bathroom, 3 days, 2 valves, 650 materials"),
+                 {"day rate": 25000, "radiator valve": 1250}, markup_percent=15)
+
+    assert quote["breakdown"] == [
+        {"item": "day rate", "quantity": "3", "unit_pence": 25000, "pence": 75000},
+        {"item": "radiator valve", "quantity": "2", "unit_pence": 1250, "pence": 2500},
+        # The markup is folded into materials: customers never see it on its own.
+        {"item": "materials", "quantity": "", "unit_pence": None, "pence": 74750},
+    ]
+    # The parts always add up to the total exactly.
+    assert quote["total_pence"] == sum(part["pence"] for part in quote["breakdown"]) == 152250

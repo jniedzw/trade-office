@@ -50,6 +50,14 @@
       <input id="review_link" name="review_link" type="text" inputmode="url" value="{{ form.review_link }}" placeholder="https://g.page/r/...">
     </div>
   </div>
+  <div class="field" style="margin-top: 14px;">
+    <label style="font-weight: 400; display: flex; gap: 10px; align-items: flex-start;">
+      <input type="checkbox" name="show_breakdown" value="yes" style="margin-top: 4px;"
+             {% if form.show_breakdown in (True, "yes") %}checked{% endif %}>
+      <span><strong>Show a price for each part</strong> on quotes and invoices, like day rate × 3 and materials.
+        <span class="muted">Off: customers just see the total. Quotes where you typed the total always show just the total.</span></span>
+    </label>
+  </div>
   <p class="muted" style="font-size:.8rem">If your bank details change, we text you to check it was you.</p>
   <button type="submit">Save details</button>
 </form>

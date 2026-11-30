@@ -1,5 +1,6 @@
 """Quote PDFs in the style of a smart trade quote: dark header, one accent colour."""
 
+import json
 from datetime import timedelta
 from io import BytesIO
 from xml.sax.saxutils import escape
@@ -11,14 +12,18 @@ from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from quotes import invoice_label, money, reference, uk_date
+from quotes import CUSTOMER_LINK_DAYS, invoice_label, money, reference, uk_date
 
 DARK = colors.HexColor("#1a1a1a")
 GREY = colors.HexColor("#666666")
 # Used when a client hasn't chosen their own colour.
 DEFAULT_ACCENT = "#b8975a"
+# Quotes say how long they're valid: the same as the link the customer accepts them on.
+QUOTE_VALID_DAYS = CUSTOMER_LINK_DAYS
 PAGE_WIDTH, PAGE_HEIGHT = A4
 MARGIN = 20 * mm
+# reportlab keeps 6 points of padding inside the margins, so tables this wide line up with the text.
+CONTENT_WIDTH = PAGE_WIDTH - 2 * MARGIN - 12
 HEADER_HEIGHT = 42 * mm
 # A logo's size at the top left of the header, and the white space round it.
 LOGO_HEIGHT = 22 * mm
@@ -142,9 +147,53 @@ def section(heading, items, accent, style=BODY):
     return parts
 
 
+def scope(heading, items, accent):
+    """Return the work as a bulleted list under its heading."""
+    bullet = ParagraphStyle("bullet", parent=BODY, leftIndent=5 * mm, bulletIndent=0)
+    heading_style = ParagraphStyle("section", parent=BODY, fontName="Helvetica-Bold", textColor=accent)
+    parts = [Paragraph(heading, heading_style), Spacer(1, 2 * mm)]
+    for item in items:
+        parts += [Paragraph(lines_of(item), bullet, bulletText="\u2022"), Spacer(1, 1 * mm)]
+    parts.append(Spacer(1, 4 * mm))
+    return parts
+
+
+def breakdown_table(parts, accent):
+    """Return the price of each part, as a table: item, quantity, price each and amount."""
+    width = CONTENT_WIDTH
+    head = ParagraphStyle("head", parent=SMALL, fontName="Helvetica-Bold", textColor=accent)
+    right = ParagraphStyle("right", parent=BODY, alignment=2)
+    right_head = ParagraphStyle("right_head", parent=head, alignment=2)
+    rows = [[Paragraph("ITEM", head), Paragraph("QTY", right_head), Paragraph("PRICE", right_head),
+             Paragraph("AMOUNT", right_head)]]
+    for part in parts:
+        rows.append([
+            Paragraph(escape(part["item"].capitalize()), BODY),
+            Paragraph(escape(part["quantity"]), right),
+            Paragraph(money(part["unit_pence"]) if part["unit_pence"] is not None else "", right),
+            Paragraph(money(part["pence"]), right),
+        ])
+    table = Table(rows, colWidths=[width * 0.52, width * 0.12, width * 0.18, width * 0.18])
+    table.setStyle(TableStyle([
+        ("LINEBELOW", (0, 0), (-1, 0), 0.8, accent),
+        ("LINEBELOW", (0, 1), (-1, -1), 0.3, colors.HexColor("#dddddd")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+        ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+    ]))
+    return [table, Spacer(1, 5 * mm)]
+
+
+def price_parts(quote, details):
+    """Return the parts of a quote's price to show, or [] if the trade only shows the total."""
+    if not (details and details.show_breakdown and quote.breakdown):
+        return []
+    return json.loads(quote.breakdown)
+
+
 def total_box(label, pence, note, accent):
     """Return the dark box that shows the total."""
-    width = PAGE_WIDTH - 2 * MARGIN
+    width = CONTENT_WIDTH
     label_style = ParagraphStyle("label", parent=BODY, fontName="Helvetica-Bold", fontSize=11, textColor=accent)
     box = Table(
         [[Paragraph(label, label_style), Paragraph(money(pence), BOX_TOTAL)],
@@ -183,12 +232,17 @@ def make_quote_pdf(quote, business_name, lines=(), details=None):
     content = [Paragraph(escape(quote.title.upper()), TITLE), Spacer(1, 2 * mm)]
     content += [Paragraph(f"For {escape(quote.customer_name)}", SMALL), Spacer(1, 6 * mm)]
     if lines:
-        content += section("SCOPE OF WORKS", lines, accent)
+        content += scope("SCOPE OF WORKS", lines, accent)
+    if parts := price_parts(quote, details):
+        content += breakdown_table(parts, accent)
     content += [total_box("TOTAL QUOTATION", quote.total_pence, "", accent), Spacer(1, 7 * mm)]
     if details:
         content += section("FROM", [from_text(details)], accent, SMALL)
-        days = details.payment_days
-        content += section("PAYMENT", [f"Payment due within {days} days of the invoice."], accent, SMALL)
+    valid_until = uk_date(quote.time + timedelta(days=QUOTE_VALID_DAYS))
+    terms = [f"This quote is valid for {QUOTE_VALID_DAYS} days, until {valid_until}."]
+    if details:
+        terms.append(f"Payment due within {details.payment_days} days of the invoice.")
+    content += section("TERMS", terms, accent, SMALL)
 
     return build(f"Quote {ref}", page, content)
 
@@ -241,8 +295,10 @@ def make_invoice_pdf(invoice, quote, business_name, lines, details):
     content += section("FROM", [from_text(details)], accent)
     # Invoices must show when the work was done. For now we assume it was finished
     # the day it's invoiced, which is when tradespeople usually send them.
-    content += section("WORK CARRIED OUT", lines or [quote.title], accent)
+    content += scope("WORK CARRIED OUT", lines or [quote.title], accent)
     content += [Paragraph(f"Date of work: {uk_date(invoice.time)}", SMALL), Spacer(1, 4 * mm)]
+    if parts := price_parts(quote, details):
+        content += breakdown_table(parts, accent)
     content += [total_box("AMOUNT DUE", quote.total_pence, "", accent), Spacer(1, 7 * mm)]
     payment = [
         f"Please pay by {due}.",

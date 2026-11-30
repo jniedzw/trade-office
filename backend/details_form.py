@@ -15,7 +15,8 @@ def check_details(form):
     """Return (problem, None) if something's wrong, or (None, the details ready to save).
 
     form is a dict of the fields as typed: legal_name, address, ref_letters, payment_days,
-    bank_details, contact, brand_colour, invoice_start, quote_start, review_link.
+    bank_details, contact, brand_colour, invoice_start, quote_start, review_link, and
+    show_breakdown ("yes" if the box is ticked; a checkbox sends nothing when it isn't).
     """
     letters = form["ref_letters"].strip().upper()
     colour = form["brand_colour"].strip()
@@ -36,4 +37,5 @@ def check_details(form):
         "ref_letters": letters, "payment_days": payment_days, "bank_details": lines(form["bank_details"]),
         "contact": form["contact"].strip(), "brand_colour": colour,
         "invoice_start": max(invoice_start, 1), "quote_start": max(quote_start, 1), "review_link": review_link,
+        "show_breakdown": form.get("show_breakdown") == "yes",
     }

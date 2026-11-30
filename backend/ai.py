@@ -296,15 +296,18 @@ def tidy(draft, allowed_prices, price_list=None, markup_percent=0):
     if draft is None or draft.customer_name.strip() == "":
         return None
 
+    # The parts that make up the total, when Jack worked it out from their prices.
+    breakdown = []
     if draft.price is not None:
-        # A total they typed always wins.
+        # A total they typed always wins, and has no parts to show.
         total_pence = to_pence(draft.price)
         if total_pence not in allowed_prices:
             return None
     else:
-        total_pence = add_up(draft, allowed_prices, price_list or {}, markup_percent)
-    if total_pence is None:
-        return None
+        added = add_up(draft, allowed_prices, price_list or {}, markup_percent)
+        if added is None:
+            return None
+        total_pence, breakdown = added
 
     job_code = draft.job_code.strip().upper()[:4]
     if not (job_code.isalpha() and job_code.isascii()):
@@ -316,17 +319,20 @@ def tidy(draft, allowed_prices, price_list=None, markup_percent=0):
         "job_code": job_code,
         "total_pence": total_pence,
         "lines": [line.strip() for line in draft.lines if line.strip()],
+        "breakdown": breakdown,
     }
 
 
 def add_up(draft, typed_amounts, price_list, markup_percent):
-    """Work out the total from price list items and materials, in pence, or None.
+    """Work out the total from price list items and materials. Return (pence, parts), or None.
 
-    The AI only says which items and how many; the adding up happens here.
+    The AI only says which items and how many; the adding up happens here. Each part is
+    rounded to the penny and the total is the parts added up, so they always agree.
+    parts is a list of {"item", "quantity", "unit_pence", "pence"}, to show on the quote if wanted.
     """
     if not draft.items and draft.materials is None:
         return None
-    total = Decimal(0)
+    parts = []
     for item in draft.items:
         pence = price_list.get(item.name.strip().lower())
         quantity = to_pence(item.quantity)
@@ -335,14 +341,23 @@ def add_up(draft, typed_amounts, price_list, markup_percent):
             return None
         if quantity != 100 and quantity not in typed_amounts:
             return None
-        total += pence * Decimal(quantity) / 100
+        parts.append({
+            "item": item.name.strip().lower(), "quantity": f"{Decimal(quantity) / 100:g}",
+            "unit_pence": pence, "pence": to_penny(pence * Decimal(quantity) / 100),
+        })
     if draft.materials is not None:
         materials = to_pence(draft.materials)
         if materials not in typed_amounts:
             return None
-        total += materials * (1 + Decimal(markup_percent) / 100)
-    # Round to the nearest penny, with halves going up, the way people expect.
-    return int(total.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+        # The markup is folded in: customers see what materials cost them, not the markup.
+        parts.append({"item": "materials", "quantity": "", "unit_pence": None,
+                      "pence": to_penny(materials * (1 + Decimal(markup_percent) / 100))})
+    return sum(part["pence"] for part in parts), parts
+
+
+def to_penny(amount):
+    """Round an amount of pence to a whole penny, with halves going up, the way people expect."""
+    return int(Decimal(amount).quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
 
 def uk_mobile(number, message):

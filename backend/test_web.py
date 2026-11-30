@@ -825,3 +825,16 @@ def test_prices_are_only_ever_your_own(monkeypatch, tmp_path):
     assert database.get_prices(2) == [("their secret price", 99900)]
     for path in ["/prices/save", "/prices/paste", "/prices/delete", "/prices/markup", "/settings/details"]:
         assert client.post(path).status_code == 401, path
+
+
+def test_the_show_each_part_box_is_saved(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+
+    client.post("/settings/details", data=details_form(show_breakdown="yes"), headers=cookie, follow_redirects=False)
+    assert database.get_business_details(1).show_breakdown is True
+    assert 'name="show_breakdown" value="yes" style="margin-top: 4px;"\n             checked' in client.get("/settings", headers=cookie).text
+
+    # An unticked box sends nothing at all.
+    client.post("/settings/details", data=details_form(), headers=cookie, follow_redirects=False)
+    assert database.get_business_details(1).show_breakdown is False

@@ -447,7 +447,7 @@ def delete_job_button(request: Request, number: int, confirm: str = Form("")):
 
 # The details fields, in the order the Settings page shows them.
 DETAIL_FIELDS = ("legal_name", "address", "ref_letters", "payment_days", "bank_details", "contact",
-                 "brand_colour", "invoice_start", "quote_start", "review_link")
+                 "brand_colour", "invoice_start", "quote_start", "review_link", "show_breakdown")
 
 BANK_CHANGED = (
     "Ask Jack: the bank details on your invoices were just changed on your web page. "
@@ -461,7 +461,8 @@ def settings_page(request, client, form=None, problem=""):
     if form is None:
         form = {name: getattr(details, name) if details else "" for name in DETAIL_FIELDS}
         if details is None:
-            form.update(payment_days=14, brand_colour=DEFAULT_ACCENT, invoice_start=1, quote_start=1)
+            form.update(payment_days=14, brand_colour=DEFAULT_ACCENT, invoice_start=1, quote_start=1,
+                        show_breakdown=False)
     return page(
         request, "settings.html", client=client, tab="settings", form=form, problem=problem,
         has_details=details is not None, has_logo=bool(details and details.logo),
@@ -481,7 +482,7 @@ def save_settings(
     request: Request, legal_name: str = Form(""), address: str = Form(""), ref_letters: str = Form(""),
     payment_days: str = Form("14"), bank_details: str = Form(""), contact: str = Form(""),
     brand_colour: str = Form(DEFAULT_ACCENT), invoice_start: str = Form("1"), quote_start: str = Form("1"),
-    review_link: str = Form(""),
+    review_link: str = Form(""), show_breakdown: str = Form(""),
 ):
     """Save the tradesperson's own details. If the bank details change, they and James are told."""
     client = logged_in_client(request)
@@ -491,6 +492,7 @@ def save_settings(
         "legal_name": legal_name, "address": address, "ref_letters": ref_letters, "payment_days": payment_days,
         "bank_details": bank_details, "contact": contact, "brand_colour": brand_colour,
         "invoice_start": invoice_start, "quote_start": quote_start, "review_link": review_link,
+        "show_breakdown": show_breakdown,
     }
     problem, details = check_details(form)
     if problem:

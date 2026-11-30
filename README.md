@@ -10,7 +10,7 @@ Built with Python, FastAPI, SQLModel and Twilio, with Claude for reading rough m
 
 - **Missed calls:** texts the caller back from the business, alerts the tradesperson, and forwards the customer's replies. Family and friends are never texted, and STOP is always respected.
 - **Jobs and diary on WhatsApp:** log a job, book it in, see the week, then MOVE, CANCEL or mark it DONE. Plain messages work too: "send mrs jones her quote" is understood, and anything that texts a customer is checked first.
-- **Quotes:** from a typed message, a voice note or a photo of notes, with the tradesperson's saved prices. Quotes are PDFs with the trade's own logo and colours, and invoice numbers carry on from theirs. The customer gets a private link to view and accept the quote. Prices can be saved one at a time, as a pasted list, or from a photo of a price list (checked by the tradesperson before saving).
+- **Quotes:** from a typed message, a voice note or a photo of notes, with the tradesperson's saved prices. Quotes are PDFs with the trade's own logo and colours, and invoice numbers carry on from theirs. Each trade chooses whether customers see just the total or a price for each part. The customer gets a private link to view and accept the quote. Prices can be saved one at a time, as a pasted list, or from a photo of a price list (checked by the tradesperson before saving).
 - **Invoices and money:** turn a final quote into an invoice, see who owes what, mark payments, and text overdue customers a polite reminder.
 - **Reviews:** one review request the day after a job, only if the customer ticked a box saying yes.
 - **A monthly round-up** on the 1st: missed calls caught, quotes sent and accepted, and money paid, so customers see what Ask Jack did for them.
@@ -22,7 +22,7 @@ Built with Python, FastAPI, SQLModel and Twilio, with Claude for reading rough m
 
 ## Status
 
-Phase 1 (proof of concept) is complete and Phase 2 is built. The app is deployed on Render and runs 24/7, and it has been tested with real calls on a UK Twilio number, including real call forwarding from a mobile. It has 409 pytest tests, run on GitHub Actions with every push, plus small evaluation scripts that check the AI against made-up messages. Next: a first trial with a real tradesperson.
+Phase 1 (proof of concept) is complete and Phase 2 is built. The app is deployed on Render and runs 24/7, and it has been tested with real calls on a UK Twilio number, including real call forwarding from a mobile. It has 413 pytest tests, run on GitHub Actions with every push, plus small evaluation scripts that check the AI against made-up messages. Next: a first trial with a real tradesperson.
 
 One real-world finding: on iPhones, **Live Voicemail** answers missed calls on the phone itself, so the network never treats them as unanswered and the divert never happens. It has to be turned off during setup.
 

@@ -104,6 +104,8 @@ class Quote(SQLModel, table=True):
     accepted_at: datetime | None = None
     # True only if the customer ticked the box saying they're happy to be asked for a review.
     review_ok: bool = False
+    # The parts of the price, as JSON, when Jack worked it out from saved prices: "" if typed.
+    breakdown: str = ""
 
 
 class QuoteLine(SQLModel, table=True):
@@ -136,6 +138,8 @@ class BusinessDetails(SQLModel, table=True):
     invoice_start: int = 1
     # The same for quotes: their first Ask Jack quote is Q and this number.
     quote_start: int = 1
+    # True to show the price of each part on quotes and invoices, not just the total.
+    show_breakdown: bool = False
     # Their Google review link, or "" if they don't want review requests sent.
     review_link: str = ""
     # Their logo as a small PNG, for the top of their PDFs, or None. Checked by logos.py.
