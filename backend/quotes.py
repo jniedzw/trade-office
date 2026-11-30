@@ -2,6 +2,7 @@
 
 import hashlib
 import hmac
+import re
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -105,6 +106,25 @@ def parse_quote(details):
     }
 
 
+# A UK postcode at the end of an address, like L1 2AB or SW1A 1AA, with or without its space.
+POSTCODE_AT_END = re.compile(r"\s*\b([A-Z]{1,2}\d[A-Z\d]?)\s*(\d[A-Z]{2})\s*$", re.IGNORECASE)
+
+
+def tidy_address(text):
+    """Return an address with one part a line, however it was typed.
+
+    "12 Test Road, Liverpool L1 2AB" becomes three lines: commas and new lines both start a
+    new line, and a postcode at the end goes on its own line in capitals. Nothing is guessed:
+    the words stay exactly as typed, so a house number can't be changed by mistake.
+    """
+    parts = [part.strip() for line in text.splitlines() for part in line.split(",") if part.strip()]
+    if parts and (found := POSTCODE_AT_END.search(parts[-1])):
+        postcode = f"{found.group(1)} {found.group(2)}".upper()
+        before = parts[-1][:found.start()].strip()
+        parts[-1:] = [before, postcode] if before else [postcode]
+    return "\n".join(parts)
+
+
 def parse_job(details):
     """Read "Mrs Jones | 12 Elm Road, Liverpool | Leaking radiator" into a dict, or None.
 
@@ -113,7 +133,7 @@ def parse_job(details):
     parts = [part.strip() for part in details.split("|")]
     if len(parts) not in (2, 3) or "" in parts:
         return None
-    address = parts[1].replace(", ", "\n") if len(parts) == 3 else None
+    address = tidy_address(parts[1]) if len(parts) == 3 else None
     return {"customer_name": parts[0], "work": parts[-1], "address": address}
 
 

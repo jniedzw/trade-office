@@ -13,7 +13,7 @@ from pydantic import BaseModel
 import database
 import diary
 import settings
-from quotes import money, read_number, read_price_line, to_pence
+from quotes import money, read_number, read_price_line, tidy_address, to_pence
 
 AI_MODEL = "claude-sonnet-5-5"
 
@@ -436,7 +436,7 @@ def read_job(message):
         "work": draft.work.strip() or "Job",
         "customer_phone": uk_mobile(draft.customer_phone or "", message),
         # An address must be one they wrote, at least in part, not one the AI made up.
-        "address": address if address and address.split()[0].lower() in message.lower() else None,
+        "address": tidy_address(address) if address and address.split()[0].lower() in message.lower() else None,
     }
 
 

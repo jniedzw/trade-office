@@ -77,6 +77,7 @@ from quotes import (
     read_number,
     read_price_line,
     signed_link,
+    tidy_address,
     to_pence,
 )
 from pdfs import DEFAULT_ACCENT
@@ -291,8 +292,8 @@ INVOICE_HELP = (
 
 
 def address_from(lines):
-    """Return address lines tidied up and joined, one part per line."""
-    return "\n".join(line.strip() for line in lines if line.strip())
+    """Return an address as one part per line, however it was typed (see tidy_address)."""
+    return tidy_address("\n".join(lines))
 
 
 def invoice_reply(client, details):
@@ -325,8 +326,8 @@ def invoice_for(client, quote, address):
     if address == "" and get_invoice_for_quote(quote.id) is None:
         ask_question(client.id, "invoice_address", quote.id)
         return Reply(
-            f"What's {quote.customer_name}'s address? "
-            "Send it in one message, with each part on a new line."
+            f"What's {quote.customer_name}'s address? Send it however you like, "
+            "like 12 Example Road, Liverpool, L1 2AB."
         )
 
     # Sending INVOICE twice for one quote gives the same invoice, not a second one.

@@ -209,7 +209,8 @@ def test_invoice_saves_an_invoice(monkeypatch, tmp_path):
     assert link.startswith(f"{settings.PUBLIC_URL}/invoices/1.pdf?expires=")
     assert client.get(path_of(link)).content.startswith(b"%PDF-")
     invoice = database.get_invoice_for_quote(1)
-    assert invoice.customer_address == "12 Test Road\nLiverpool L1 0AA"
+    # The postcode goes on its own line.
+    assert invoice.customer_address == "12 Test Road\nLiverpool\nL1 0AA"
 
 
 def test_invoicing_a_quote_twice_gives_the_same_invoice(monkeypatch, tmp_path):
@@ -1703,3 +1704,13 @@ def test_reference_letters_from_a_business_name():
     assert whatsapp.ref_letters_for("Test Plumbing") == "TP"
     assert whatsapp.ref_letters_for("Test & Sons Plumbing and Heating Ltd") == "TSPA"
     assert whatsapp.ref_letters_for("Testplumb") == "TE"
+
+
+def test_an_address_typed_on_one_line_is_tidied_for_the_invoice(monkeypatch, tmp_path):
+    use_final_quote(monkeypatch, tmp_path)
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "INVOICE Q1")
+    assert "Send it however you like" in text
+
+    whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "12 test road, liverpool l1 0aa")
+
+    assert database.get_invoice_for_quote(1).customer_address == "12 test road\nliverpool\nL1 0AA"

@@ -122,3 +122,16 @@ def test_read_price_line_takes_the_ways_people_write_prices():
     assert read_price_line("Radiator £1,250") == ("radiator", 125000)
     for line in ["", "85", "boiler service", "boiler service lots", "free gift 0", "x" * 61 + " 5", "gold tap 200000"]:
         assert read_price_line(line) is None, line
+
+
+def test_tidy_address_puts_each_part_on_its_own_line():
+    from quotes import tidy_address
+    expected = "12 Test Road\nLiverpool\nL1 2AB"
+    for typed in ["12 Test Road, Liverpool, L1 2AB", "12 Test Road, Liverpool L1 2AB",
+                  "12 Test Road\nLiverpool\nL1 2AB", " 12 Test Road ,, Liverpool,l12ab ", "12 Test Road\r\nLiverpool L1 2ab"]:
+        assert tidy_address(typed) == expected, typed
+    assert tidy_address("Flat 2, 10 Test Street, London SW1A 1AA") == "Flat 2\n10 Test Street\nLondon\nSW1A 1AA"
+    # No postcode, or words that only look like one, are left exactly as typed.
+    assert tidy_address("12 Test Road, Liverpool") == "12 Test Road\nLiverpool"
+    assert tidy_address("Unit 4b") == "Unit 4b"
+    assert tidy_address("") == ""

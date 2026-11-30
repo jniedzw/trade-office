@@ -54,7 +54,7 @@ from models import Quote
 from pdfs import DEFAULT_ACCENT, DEFAULT_HEADER, make_invoice_pdf, make_quote_pdf
 from sms import send_template
 import whatsapp
-from quotes import invoice_label, job_label, link_is_valid, money, quote_label, read_price_line, signed_link
+from quotes import invoice_label, job_label, link_is_valid, money, quote_label, read_price_line, signed_link, tidy_address
 
 router = APIRouter()
 # Found next to this file, whichever folder the server is started from.
@@ -301,8 +301,7 @@ def customer_details(request: Request, customer_id: int, phone: str = Form(""), 
     if number is None:
         return RedirectResponse(f"/customers/{customer_id}?problem=phone", status_code=303)
     # Blank lines dropped, so the address is the same shape as one sent on WhatsApp.
-    lines = [line.strip() for line in address.splitlines() if line.strip()]
-    save_customer_details(client.id, customer_id, number or None, "\n".join(lines) or None)
+    save_customer_details(client.id, customer_id, number or None, tidy_address(address) or None)
     return RedirectResponse(f"/customers/{customer_id}?saved=details", status_code=303)
 
 
@@ -414,12 +413,11 @@ def edit_job(
     if work.strip() == "" or number_typed is None or booking is None:
         problem = "work" if work.strip() == "" else "phone" if number_typed is None else "date"
         return RedirectResponse(f"/jobs/{number}?problem={problem}", status_code=303)
-    lines = [line.strip() for line in address.splitlines() if line.strip()]
     whatsapp.remember(
         client, f"{job_label(number)} edited",
         ("job", job.id, ["work", "customer_phone", "address", "starts_at", "ends_on", "status"]),
     )
-    update_job(job.id, work.strip(), number_typed or None, "\n".join(lines) or None, *booking)
+    update_job(job.id, work.strip(), number_typed or None, tidy_address(address) or None, *booking)
     return back_to(f"/jobs/{number}", "saved", number)
 
 
