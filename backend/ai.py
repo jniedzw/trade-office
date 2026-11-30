@@ -5,6 +5,7 @@ import json
 import re
 import time
 from contextvars import ContextVar
+from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 import anthropic
@@ -13,6 +14,7 @@ from pydantic import BaseModel
 import database
 import diary
 import settings
+from alerts import alert_james
 from quotes import money, read_number, read_price_line, tidy_address, to_pence
 
 AI_MODEL = "claude-sonnet-5-5"
@@ -215,9 +217,33 @@ def record(system, shape, response, seconds):
         print(f"AI log failed: {type(error).__name__}", flush=True)
 
 
+# Far more than a busy day's real use (20 to 40), so only something stuck or broken hits it.
+MAX_AI_CALLS_PER_DAY = 150
+# (client id, UK date) pairs James has already been told about, so he hears once a day.
+limit_alerts_sent = set()
+
+
+def over_daily_limit():
+    """Return True if this message's client has used up today's AI calls, telling James the first time."""
+    client_id = current_client_id.get()
+    if client_id is None:
+        return False
+    used = database.count_ai_calls(client_id, database.now_utc() - timedelta(hours=24))
+    if used < MAX_AI_CALLS_PER_DAY:
+        return False
+    # Blocked calls aren't logged, so the count sits at the limit: tell James once a day, not every message.
+    today = (client_id, diary.uk_now(database.now_utc()).date())
+    if today not in limit_alerts_sent:
+        limit_alerts_sent.add(today)
+        client = database.get_client(client_id)
+        if client is not None:
+            alert_james(client, f"hit the daily limit of {MAX_AI_CALLS_PER_DAY} AI calls. Check nothing's stuck.")
+    return True
+
+
 def safely_ask_claude(message, system=INSTRUCTIONS, shape=None, photo_note=True):
-    """Return Claude's answer, or None if there's no key or the AI failed."""
-    if not settings.ANTHROPIC_API_KEY:
+    """Return Claude's answer, or None if there's no key, the AI failed, or today's limit is reached."""
+    if not settings.ANTHROPIC_API_KEY or over_daily_limit():
         return None
     try:
         return ask_claude(message, system, shape, photo_note)

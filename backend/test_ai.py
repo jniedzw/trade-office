@@ -378,3 +378,26 @@ def test_a_quote_photo_gives_the_quote_number_and_odd_numbers_are_left_out(monke
     monkeypatch.setattr(ai, "safely_ask_claude", lambda message, system, shape, photo_note: draft)
 
     assert ai.read_invoice_details() == {"legal_name": "Test", "contact": "07700 900123", "quote_number": 87}
+
+
+def test_ai_stops_at_the_daily_limit_and_tells_james_once(monkeypatch, tmp_path):
+    from test_main import JAMES, use_fakes
+    texted = use_fakes(monkeypatch, tmp_path)
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "test-key")
+    monkeypatch.setattr(ai, "limit_alerts_sent", set())
+    calls = []
+    monkeypatch.setattr(ai, "ask_claude", lambda message, system, shape, photo_note=True: calls.append(1) or "answer")
+    token = ai.current_client_id.set(1)
+    try:
+        monkeypatch.setattr(database, "count_ai_calls", lambda client_id, since: ai.MAX_AI_CALLS_PER_DAY - 1)
+        assert ai.safely_ask_claude("hi") == "answer"
+
+        monkeypatch.setattr(database, "count_ai_calls", lambda client_id, since: ai.MAX_AI_CALLS_PER_DAY)
+        assert ai.safely_ask_claude("hi") is None
+        assert ai.safely_ask_claude("hi again") is None
+    finally:
+        # Put it back, so later tests don't run as client 1.
+        ai.current_client_id.reset(token)
+
+    assert len(calls) == 1
+    assert texted == [JAMES]  # once, not for every blocked message

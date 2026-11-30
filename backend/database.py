@@ -542,6 +542,13 @@ def record_ai_call(client_id, purpose, model, input_tokens, output_tokens, secon
         session.commit()
 
 
+def count_ai_calls(client_id, since):
+    """Return how many AI calls a client has made since a time."""
+    with Session(engine) as session:
+        statement = select(AiCall.id).where(AiCall.client_id == client_id, AiCall.time >= since)
+        return len(session.exec(statement).all())
+
+
 def ai_calls_since(since):
     """Return every AI call since a time, oldest first."""
     with Session(engine) as session:
