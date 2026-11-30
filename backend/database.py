@@ -81,6 +81,8 @@ NEW_COLUMNS = [
     ("businessdetails", "quote_start", "INTEGER NOT NULL DEFAULT 1"),
     ("quote", "breakdown", "TEXT NOT NULL DEFAULT ''"),
     ("businessdetails", "show_breakdown", "BOOLEAN NOT NULL DEFAULT 0"),
+    ("businessdetails", "pdf_style", "VARCHAR NOT NULL DEFAULT 'bold'"),
+    ("businessdetails", "header_colour", "VARCHAR NOT NULL DEFAULT '#1a1a1a'"),
 ]
 
 

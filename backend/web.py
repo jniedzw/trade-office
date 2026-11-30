@@ -1,5 +1,6 @@
 """The tradesperson's own web pages, logged into from a one-time WhatsApp link."""
 
+import json
 import re
 from datetime import date, time
 from pathlib import Path
@@ -49,7 +50,8 @@ from details_form import check_details
 from diary import NO_TIME, day_name, start_time, to_uk, uk_now, week_days, when
 from export import XLSX, make_export
 from logos import MAX_UPLOAD_BYTES, clean_logo
-from pdfs import DEFAULT_ACCENT, make_invoice_pdf, make_quote_pdf
+from models import Quote
+from pdfs import DEFAULT_ACCENT, DEFAULT_HEADER, make_invoice_pdf, make_quote_pdf
 from sms import send_template
 import whatsapp
 from quotes import invoice_label, job_label, link_is_valid, money, quote_label, read_price_line, signed_link
@@ -447,7 +449,8 @@ def delete_job_button(request: Request, number: int, confirm: str = Form("")):
 
 # The details fields, in the order the Settings page shows them.
 DETAIL_FIELDS = ("legal_name", "address", "ref_letters", "payment_days", "bank_details", "contact",
-                 "brand_colour", "invoice_start", "quote_start", "review_link", "show_breakdown")
+                 "brand_colour", "invoice_start", "quote_start", "review_link", "show_breakdown",
+                 "pdf_style", "header_colour")
 
 def settings_page(request, client, form=None, problem=""):
     """The Settings page: the details on their quotes and invoices, their logo, and a link to their prices."""
@@ -456,7 +459,7 @@ def settings_page(request, client, form=None, problem=""):
         form = {name: getattr(details, name) if details else "" for name in DETAIL_FIELDS}
         if details is None:
             form.update(payment_days=14, brand_colour=DEFAULT_ACCENT, invoice_start=1, quote_start=1,
-                        show_breakdown=False)
+                        show_breakdown=False, pdf_style="bold", header_colour=DEFAULT_HEADER)
     return page(
         request, "settings.html", client=client, tab="settings", form=form, problem=problem,
         has_details=details is not None, has_logo=bool(details and details.logo),
@@ -476,7 +479,8 @@ def save_settings(
     request: Request, legal_name: str = Form(""), address: str = Form(""), ref_letters: str = Form(""),
     payment_days: str = Form("14"), bank_details: str = Form(""), contact: str = Form(""),
     brand_colour: str = Form(DEFAULT_ACCENT), invoice_start: str = Form("1"), quote_start: str = Form("1"),
-    review_link: str = Form(""), show_breakdown: str = Form(""),
+    review_link: str = Form(""), show_breakdown: str = Form(""), pdf_style: str = Form("bold"),
+    header_colour: str = Form(DEFAULT_HEADER),
 ):
     """Save the tradesperson's own details. If the bank details change, they and James are told."""
     client = logged_in_client(request)
@@ -486,7 +490,7 @@ def save_settings(
         "legal_name": legal_name, "address": address, "ref_letters": ref_letters, "payment_days": payment_days,
         "bank_details": bank_details, "contact": contact, "brand_colour": brand_colour,
         "invoice_start": invoice_start, "quote_start": quote_start, "review_link": review_link,
-        "show_breakdown": show_breakdown,
+        "show_breakdown": show_breakdown, "pdf_style": pdf_style, "header_colour": header_colour,
     }
     problem, details = check_details(form)
     if problem:
@@ -497,6 +501,35 @@ def save_settings(
     if old is not None and old.bank_details != details["bank_details"]:
         warn_bank_change(client)
     return back_to("/settings", "details")
+
+
+# A made-up quote, so a tradesperson can see their style without a real customer.
+SAMPLE_LINES = ["Remove the old bathroom suite", "Fit new basin, toilet and shower", "Tile walls and floor"]
+SAMPLE_PARTS = [
+    {"item": "day rate", "quantity": "3", "unit_pence": 25000, "pence": 75000},
+    {"item": "materials", "quantity": "", "unit_pence": None, "pence": 74750},
+]
+
+
+def sample_quote_pdf(client):
+    """Return a sample quote in the client's own style, details and logo. Nothing is saved."""
+    details = get_business_details(client.id)
+    quote = Quote(
+        id=0, number=details.quote_start if details else 1, client_id=client.id,
+        customer_name="A. Customer (example)", title="Example bathroom refit", job_code="EX",
+        total_pence=sum(part["pence"] for part in SAMPLE_PARTS), status="final",
+        breakdown=json.dumps(SAMPLE_PARTS), time=now_utc(),
+    )
+    return make_quote_pdf(quote, client.business_name, SAMPLE_LINES, details)
+
+
+@router.get("/settings/preview.pdf")
+def preview_my_quote(request: Request):
+    """A sample quote, so they can see what customers will see."""
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    return pdf_response(sample_quote_pdf(client), "example-quote.pdf")
 
 
 @router.post("/settings/logo")

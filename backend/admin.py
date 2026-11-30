@@ -38,7 +38,7 @@ from details_form import check_details
 from diary import uk_now
 from logos import MAX_UPLOAD_BYTES, clean_logo
 from summary import month_range
-from web import page
+from web import page, pdf_response, sample_quote_pdf
 
 router = APIRouter(prefix="/admin")
 
@@ -195,6 +195,8 @@ def save_details(
     quote_start: str = Form("1"),
     review_link: str = Form(""),
     show_breakdown: str = Form(""),
+    pdf_style: str = Form("bold"),
+    header_colour: str = Form("#1a1a1a"),
 ):
     if (blocked := admin_only(request)) is not None:
         return blocked
@@ -202,7 +204,7 @@ def save_details(
         "legal_name": legal_name, "address": address, "ref_letters": ref_letters, "payment_days": payment_days,
         "bank_details": bank_details, "contact": contact, "brand_colour": brand_colour,
         "invoice_start": invoice_start, "quote_start": quote_start, "review_link": review_link,
-        "show_breakdown": show_breakdown,
+        "show_breakdown": show_breakdown, "pdf_style": pdf_style, "header_colour": header_colour,
     })
     if problem:
         return client_page(request, client_id, error=problem)
@@ -230,6 +232,17 @@ def remove_logo(request: Request, client_id: int):
         return blocked
     set_logo(client_id, None)
     return back_to(f"/admin/clients/{client_id}?saved=yes")
+
+
+@router.get("/clients/{client_id}/preview.pdf")
+def preview_quote(request: Request, client_id: int):
+    """A sample quote in this client's style, to check before their customers see one."""
+    if (blocked := admin_only(request)) is not None:
+        return blocked
+    client = get_client(client_id)
+    if client is None:
+        return Response(status_code=404)
+    return pdf_response(sample_quote_pdf(client), "example-quote.pdf")
 
 
 @router.get("/clients/{client_id}/logo.png")

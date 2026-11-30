@@ -1,4 +1,8 @@
-"""Quote PDFs in the style of a smart trade quote: dark header, one accent colour."""
+"""Quote and invoice PDFs in a trade's own colours, in a bold or a clean style.
+
+Bold: a coloured header band and total box. Clean: a white page, light on printer ink.
+Every colour goes through pdf_look, which makes sure text is always readable.
+"""
 
 import json
 from datetime import timedelta
@@ -18,6 +22,8 @@ DARK = colors.HexColor("#1a1a1a")
 GREY = colors.HexColor("#666666")
 # Used when a client hasn't chosen their own colour.
 DEFAULT_ACCENT = "#b8975a"
+# The bold style's header and total box, unless they choose their own colour.
+DEFAULT_HEADER = "#1a1a1a"
 # Quotes say how long they're valid: the same as the link the customer accepts them on.
 QUOTE_VALID_DAYS = CUSTOMER_LINK_DAYS
 PAGE_WIDTH, PAGE_HEIGHT = A4
@@ -35,11 +41,58 @@ HEADING_ROOM = 50 * mm
 BODY = ParagraphStyle("body", fontName="Helvetica", fontSize=10, leading=15, textColor=DARK)
 SMALL = ParagraphStyle("small", parent=BODY, fontSize=9, leading=13, textColor=GREY)
 TITLE = ParagraphStyle("title", parent=BODY, fontName="Helvetica-Bold", fontSize=15, leading=20)
-BOX_TEXT = ParagraphStyle("box", parent=BODY, fontSize=9, textColor=colors.white)
-BOX_TOTAL = ParagraphStyle(
-    "total", parent=BODY, fontName="Helvetica-Bold", fontSize=20, leading=24,
-    textColor=colors.white, alignment=2,  # 2 means right-aligned
-)
+
+
+def luminance(colour):
+    """Return how light a colour looks, from 0 (black) to 1 (white), the way screens measure it."""
+    def channel(value):
+        return value / 12.92 if value <= 0.03928 else ((value + 0.055) / 1.055) ** 2.4
+    return 0.2126 * channel(colour.red) + 0.7152 * channel(colour.green) + 0.0722 * channel(colour.blue)
+
+
+def contrast(first, second):
+    """Return how well two colours stand apart: 1 is identical, 21 is black on white."""
+    light, dark = sorted((luminance(first), luminance(second)), reverse=True)
+    return (light + 0.05) / (dark + 0.05)
+
+
+def mix(colour, other, amount):
+    """Return colour moved amount of the way (0 to 1) towards other."""
+    return colors.Color(*(a + (b - a) * amount for a, b in zip(
+        (colour.red, colour.green, colour.blue), (other.red, other.green, other.blue))))
+
+
+def readable_on(colour, background, minimum=3.0):
+    """Return colour, darkened or lightened just enough to read on background.
+
+    3 is the standard minimum for big, bold text like headings, so a pale yellow chosen
+    as a brand colour still prints as readable text.
+    """
+    towards = colors.black if luminance(background) > 0.18 else colors.white
+    for step in range(11):
+        adjusted = mix(colour, towards, step / 10)
+        if contrast(adjusted, background) >= minimum:
+            return adjusted
+    return towards
+
+
+def pdf_look(details):
+    """Return every colour a document uses, worked out from the trade's style and colours."""
+    accent = colors.HexColor(details.brand_colour if details else DEFAULT_ACCENT)
+    style = details.pdf_style if details else "bold"
+    look = {"style": style, "accent": readable_on(accent, colors.white)}
+    if style == "clean":
+        tint = mix(accent, colors.white, 0.9)
+        look.update(header=colors.white, on_header=DARK, name=look["accent"], heading=look["accent"],
+                    box=tint, box_label=readable_on(accent, tint), box_text=DARK)
+    else:
+        header = colors.HexColor(details.header_colour if details else DEFAULT_HEADER)
+        # White writing on a dark header, dark writing on a light one.
+        on_header = colors.white if luminance(header) < 0.4 else DARK
+        named = readable_on(accent, header)
+        look.update(header=header, on_header=on_header, name=named, heading=named,
+                    box=header, box_label=named, box_text=on_header)
+    return look
 
 
 def lines_of(text):
@@ -75,23 +128,32 @@ def draw_page(canvas, doc, page):
     right = PAGE_WIDTH - MARGIN
     canvas.saveState()
 
-    canvas.setFillColor(DARK)
-    canvas.rect(0, top, PAGE_WIDTH, HEADER_HEIGHT, stroke=0, fill=1)
+    look = page["look"]
+    if look["style"] == "clean":
+        # A thin line in their colour under the header, instead of a block of ink.
+        canvas.setStrokeColor(look["accent"])
+        canvas.setLineWidth(1.5)
+        canvas.line(MARGIN, top + 3 * mm, right, top + 3 * mm)
+        canvas.setLineWidth(1)
+    else:
+        canvas.setFillColor(look["header"])
+        canvas.rect(0, top, PAGE_WIDTH, HEADER_HEIGHT, stroke=0, fill=1)
     left = MARGIN
     if page.get("logo"):
-        # On a white panel, so a dark logo still shows on the dark header. The panel takes
-        # the logo's shape: wide for a wide logo, square for a square one.
+        # The panel takes the logo's shape: wide for a wide logo, square for a square one.
         logo = ImageReader(BytesIO(page["logo"]))
         logo_width, logo_height = logo.getSize()
         height = LOGO_HEIGHT
         width = min(LOGO_MAX_WIDTH, height * logo_width / logo_height)
-        canvas.setFillColor(colors.white)
-        canvas.roundRect(MARGIN, top + 7 * mm, width + 2 * LOGO_PADDING, height + 2 * LOGO_PADDING,
-                         2 * mm, stroke=0, fill=1)
+        if look["style"] != "clean":
+            # On a white panel, so a dark logo still shows on a coloured header.
+            canvas.setFillColor(colors.white)
+            canvas.roundRect(MARGIN, top + 7 * mm, width + 2 * LOGO_PADDING, height + 2 * LOGO_PADDING,
+                             2 * mm, stroke=0, fill=1)
         canvas.drawImage(logo, MARGIN + LOGO_PADDING, top + 7 * mm + LOGO_PADDING, width=width, height=height,
                          preserveAspectRatio=True, anchor="c", mask="auto")
         left = MARGIN + width + 2 * LOGO_PADDING + 6 * mm
-    canvas.setFillColor(page["accent"])
+    canvas.setFillColor(look["name"])
     # Long names shrink, then wrap onto two lines, so they never run into the heading on the right.
     room = right - HEADING_ROOM - left
     lines, size = fit_name(canvas, page["business_name"], room)
@@ -108,13 +170,14 @@ def draw_page(canvas, doc, page):
     canvas.drawString(left, top + (14 if len(lines) == 1 else 11) * mm, page["legal_name"])
 
     canvas.setFont("Helvetica-Bold", 12)
+    canvas.setFillColor(look["heading"])
     canvas.drawRightString(right, top + 25 * mm, page["heading"])
-    canvas.setFillColor(colors.white)
+    canvas.setFillColor(look["on_header"])
     canvas.setFont("Helvetica", 8.5)
     for number, line in enumerate(page["lines"]):
         canvas.drawRightString(right, top + (18 - number * 5) * mm, line)
 
-    canvas.setStrokeColor(page["accent"])
+    canvas.setStrokeColor(look["accent"])
     canvas.line(MARGIN, 18 * mm, right, 18 * mm)
     canvas.setFillColor(GREY)
     canvas.setFont("Helvetica", 8)
@@ -191,17 +254,23 @@ def price_parts(quote, details):
     return json.loads(quote.breakdown)
 
 
-def total_box(label, pence, note, accent):
-    """Return the dark box that shows the total."""
+def total_box(label, pence, note, look):
+    """Return the box that shows the total: solid in the bold style, a light tint in the clean one."""
     width = CONTENT_WIDTH
-    label_style = ParagraphStyle("label", parent=BODY, fontName="Helvetica-Bold", fontSize=11, textColor=accent)
+    label_style = ParagraphStyle("label", parent=BODY, fontName="Helvetica-Bold", fontSize=11,
+                                 textColor=look["box_label"])
+    total_style = ParagraphStyle("total", parent=BODY, fontName="Helvetica-Bold", fontSize=20, leading=24,
+                                 textColor=look["box_text"], alignment=2)  # 2 means right-aligned
+    note_style = ParagraphStyle("note", parent=BODY, fontSize=9, textColor=look["box_text"])
     box = Table(
-        [[Paragraph(label, label_style), Paragraph(money(pence), BOX_TOTAL)],
-         [Paragraph(escape(note), BOX_TEXT), ""]],
+        [[Paragraph(label, label_style), Paragraph(money(pence), total_style)],
+         [Paragraph(escape(note), note_style), ""]],
         colWidths=[width * 0.65, width * 0.35],
     )
     box.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), DARK),
+        ("BACKGROUND", (0, 0), (-1, -1), look["box"]),
+        # In the clean style, a bar of their colour down the left edge.
+        *([("LINEBEFORE", (0, 0), (0, -1), 4, look["accent"])] if look["style"] == "clean" else []),
         ("SPAN", (1, 0), (1, 1)),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("LEFTPADDING", (0, 0), (-1, -1), 8 * mm),
@@ -217,10 +286,11 @@ def make_quote_pdf(quote, business_name, lines=(), details=None):
 
     details is the client's BusinessDetails, or None if they haven't been added.
     """
-    accent = colors.HexColor(details.brand_colour if details else DEFAULT_ACCENT)
+    look = pdf_look(details)
+    accent = look["accent"]
     ref = quote_reference(quote, details.ref_letters if details else "Q")
     page = {
-        "accent": accent,
+        "look": look,
         "business_name": business_name,
         "legal_name": details.legal_name if details else "",
         "heading": "QUOTATION",
@@ -235,7 +305,7 @@ def make_quote_pdf(quote, business_name, lines=(), details=None):
         content += scope("SCOPE OF WORKS", lines, accent)
     if parts := price_parts(quote, details):
         content += breakdown_table(parts, accent)
-    content += [total_box("TOTAL QUOTATION", quote.total_pence, "", accent), Spacer(1, 7 * mm)]
+    content += [total_box("TOTAL QUOTATION", quote.total_pence, "", look), Spacer(1, 7 * mm)]
     if details:
         content += section("FROM", [from_text(details)], accent, SMALL)
     valid_until = uk_date(quote.time + timedelta(days=QUOTE_VALID_DAYS))
@@ -276,12 +346,13 @@ def make_invoice_pdf(invoice, quote, business_name, lines, details):
 
     Unlike a quote, an invoice always needs details, for the bank details.
     """
-    accent = colors.HexColor(details.brand_colour)
+    look = pdf_look(details)
+    accent = look["accent"]
     # The same label Jack uses on WhatsApp, so the tradesperson and customer see one number.
     number = invoice_label(invoice.number)
     due = uk_date(invoice.time + timedelta(days=details.payment_days))
     page = {
-        "accent": accent,
+        "look": look,
         "business_name": business_name,
         "legal_name": details.legal_name,
         "heading": "INVOICE",
@@ -299,7 +370,7 @@ def make_invoice_pdf(invoice, quote, business_name, lines, details):
     content += [Paragraph(f"Date of work: {uk_date(invoice.time)}", SMALL), Spacer(1, 4 * mm)]
     if parts := price_parts(quote, details):
         content += breakdown_table(parts, accent)
-    content += [total_box("AMOUNT DUE", quote.total_pence, "", accent), Spacer(1, 7 * mm)]
+    content += [total_box("AMOUNT DUE", quote.total_pence, "", look), Spacer(1, 7 * mm)]
     payment = [
         f"Please pay by {due}.",
         details.bank_details,

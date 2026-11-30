@@ -838,3 +838,31 @@ def test_the_show_each_part_box_is_saved(monkeypatch, tmp_path):
     # An unticked box sends nothing at all.
     client.post("/settings/details", data=details_form(), headers=cookie, follow_redirects=False)
     assert database.get_business_details(1).show_breakdown is False
+
+
+def test_the_style_and_second_colour_are_saved_and_checked(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+
+    client.post("/settings/details", data=details_form(pdf_style="clean", header_colour="#0F2A4A"),
+                headers=cookie, follow_redirects=False)
+    details = database.get_business_details(1)
+    assert (details.pdf_style, details.header_colour) == ("clean", "#0F2A4A")
+
+    bad = client.post("/settings/details", data=details_form(pdf_style="sparkly"), headers=cookie)
+    assert "Pick the Bold or Clean style" in bad.text
+    assert database.get_business_details(1).pdf_style == "clean"
+
+
+def test_preview_my_quote_shows_a_sample_in_their_style(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+    client.post("/settings/details", data=details_form(), headers=cookie, follow_redirects=False)
+
+    response = client.get("/settings/preview.pdf", headers=cookie)
+
+    assert response.content.startswith(b"%PDF-")
+    assert response.headers["content-disposition"] == 'inline; filename="example-quote.pdf"'
+    # Nothing's saved: it's only a sample.
+    assert database.everything_for(1)["quotes"] == []
+    assert client.get("/settings/preview.pdf").status_code == 401

@@ -50,6 +50,24 @@
       <input id="review_link" name="review_link" type="text" inputmode="url" value="{{ form.review_link }}" placeholder="https://g.page/r/...">
     </div>
   </div>
+  <div class="fields two" style="margin-top: 14px;">
+    <div class="field wide">
+      <label>Style of your quotes and invoices</label>
+      <label style="font-weight: 400; display: flex; gap: 10px; align-items: flex-start; margin-bottom: 8px;">
+        <input type="radio" name="pdf_style" value="bold" style="margin-top: 4px;" {% if form.pdf_style != "clean" %}checked{% endif %}>
+        <span><strong>Bold</strong>: a coloured band across the top and a solid box for the total.</span>
+      </label>
+      <label style="font-weight: 400; display: flex; gap: 10px; align-items: flex-start;">
+        <input type="radio" name="pdf_style" value="clean" style="margin-top: 4px;" {% if form.pdf_style == "clean" %}checked{% endif %}>
+        <span><strong>Clean</strong>: a white page with your colour on the headings. Uses less printer ink.</span>
+      </label>
+    </div>
+    <div class="field">
+      <label for="header_colour">Second colour <span class="hint">(the band and total box, Bold style)</span></label>
+      <input id="header_colour" name="header_colour" type="color" value="{{ form.header_colour }}">
+    </div>
+  </div>
+  <p class="muted" style="font-size:.8rem">Any colours work: if one would be hard to read, Jack darkens it just enough so it's readable.</p>
   <div class="field" style="margin-top: 14px;">
     <label style="font-weight: 400; display: flex; gap: 10px; align-items: flex-start;">
       <input type="checkbox" name="show_breakdown" value="yes" style="margin-top: 4px;"
@@ -60,6 +78,10 @@
   </div>
   <p class="muted" style="font-size:.8rem">If your bank details change, we text you to check it was you.</p>
   <button type="submit">Save details</button>
+  {% if has_details %}
+  <p style="margin-bottom: 0;"><a href="/settings/preview.pdf" target="_blank" rel="noopener"><button class="light" type="button">Preview my quote</button></a></p>
+  <p class="muted" style="font-size:.8rem; margin-bottom: 0;">Save first, then preview: it shows a made-up quote in your saved style.</p>
+  {% endif %}
 </form>
 
 <h2>Your logo</h2>

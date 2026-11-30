@@ -198,3 +198,10 @@ def test_admin_cards_show_this_months_missed_calls(monkeypatch, tmp_path):
     text = client.get("/admin", headers=admin_cookie()).text
 
     assert "<strong>1</strong> missed calls" in text
+
+
+def test_admin_can_preview_a_clients_quote_style(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+
+    assert client.get("/admin/clients/1/preview.pdf", headers=admin_cookie()).content.startswith(b"%PDF-")
+    assert client.get("/admin/clients/1/preview.pdf").status_code == 401

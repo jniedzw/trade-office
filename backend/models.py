@@ -140,6 +140,10 @@ class BusinessDetails(SQLModel, table=True):
     quote_start: int = 1
     # True to show the price of each part on quotes and invoices, not just the total.
     show_breakdown: bool = False
+    # "bold" (a coloured header band and total box) or "clean" (white, light on ink).
+    pdf_style: str = "bold"
+    # The bold style's header and total box colour: black unless they pick their own.
+    header_colour: str = "#1a1a1a"
     # Their Google review link, or "" if they don't want review requests sent.
     review_link: str = ""
     # Their logo as a small PNG, for the top of their PDFs, or None. Checked by logos.py.

@@ -3,7 +3,11 @@
 Both pages use this, so the rules are the same wherever the details are typed.
 """
 
+from pdfs import DEFAULT_HEADER
 from set_business_details import is_colour, is_ref_letters
+
+# The looks a quote or invoice can have.
+PDF_STYLES = ("bold", "clean")
 
 
 def lines(text):
@@ -16,16 +20,21 @@ def check_details(form):
 
     form is a dict of the fields as typed: legal_name, address, ref_letters, payment_days,
     bank_details, contact, brand_colour, invoice_start, quote_start, review_link, and
-    show_breakdown ("yes" if the box is ticked; a checkbox sends nothing when it isn't).
+    show_breakdown ("yes" if the box is ticked; a checkbox sends nothing when it isn't),
+    pdf_style and header_colour (both optional, so older forms still work).
     """
     letters = form["ref_letters"].strip().upper()
     colour = form["brand_colour"].strip()
     numbers = [form[name].strip() for name in ("payment_days", "invoice_start", "quote_start")]
     review_link = form["review_link"].strip()
+    style = form.get("pdf_style") or "bold"
+    header = (form.get("header_colour") or DEFAULT_HEADER).strip()
     if not (form["legal_name"].strip() and form["address"].strip() and form["bank_details"].strip()):
         return "Legal name, address and bank details are all needed.", None
     if not is_ref_letters(letters) or not is_colour(colour):
         return "Use 2 to 4 reference letters, and a colour like #b8975a.", None
+    if style not in PDF_STYLES or not is_colour(header):
+        return "Pick the Bold or Clean style, and a header colour like #1a1a1a.", None
     if not all(number.isdigit() for number in numbers):
         return "Days to pay and the next invoice and quote numbers must be numbers.", None
     # It's texted to customers, so only a proper web address will do.
@@ -38,4 +47,5 @@ def check_details(form):
         "contact": form["contact"].strip(), "brand_colour": colour,
         "invoice_start": max(invoice_start, 1), "quote_start": max(quote_start, 1), "review_link": review_link,
         "show_breakdown": form.get("show_breakdown") == "yes",
+        "pdf_style": style, "header_colour": header,
     }
