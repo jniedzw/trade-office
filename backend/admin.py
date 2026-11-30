@@ -11,6 +11,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from ai import uk_mobile
 from ai_costs import cost_in_dollars
 from database import (
+    upcoming_numbers,
     set_logo,
     month_stats,
     PLANS,
@@ -38,6 +39,7 @@ from details_form import check_details
 from diary import uk_now
 from logos import MAX_UPLOAD_BYTES, clean_logo
 from summary import month_range
+from quotes import invoice_label, quote_label
 from web import page, pdf_response, sample_quote_pdf
 
 router = APIRouter(prefix="/admin")
@@ -150,6 +152,7 @@ def client_page(request: Request, client_id: int, error: str = "", saved: str = 
         return back_to("/admin")
     return page(
         request, "admin_client.html", client_row=client, details=get_business_details(client_id), plans=PLANS,
+        next_numbers=upcoming_numbers(client_id), invoice_label=invoice_label, quote_label=quote_label,
         skip=skip_numbers(client_id), error=error, saved=saved,
     )
 

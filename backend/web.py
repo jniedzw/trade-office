@@ -35,6 +35,7 @@ from database import (
     end_web_session,
     everything_for,
     get_business_details,
+    upcoming_numbers,
     get_prices,
     set_price,
     delete_price,
@@ -54,7 +55,10 @@ from models import Quote
 from pdfs import DEFAULT_ACCENT, DEFAULT_HEADER, make_invoice_pdf, make_quote_pdf
 from sms import send_template
 import whatsapp
-from quotes import invoice_label, job_label, link_is_valid, money, quote_label, read_price_line, signed_link, tidy_address
+from quotes import (
+    invoice_label, job_label, link_is_valid, money, quote_label, read_number, read_price_line, signed_link,
+    tidy_address,
+)
 
 router = APIRouter()
 # Found next to this file, whichever folder the server is started from.
@@ -458,10 +462,20 @@ def settings_page(request, client, form=None, problem=""):
         if details is None:
             form.update(payment_days=14, brand_colour=DEFAULT_ACCENT, invoice_start=1, quote_start=1,
                         show_breakdown=False, pdf_style="bold", header_colour=DEFAULT_HEADER)
+    next_invoice, next_quote = upcoming_numbers(client.id)
     return page(
         request, "settings.html", client=client, tab="settings", form=form, problem=problem,
         has_details=details is not None, has_logo=bool(details and details.logo),
+        next_invoice=invoice_label(next_invoice), next_quote=quote_label(next_quote),
     )
+
+
+def start_from(last_typed, current):
+    """Return where numbering starts: one after the last number they typed, or as it was if left blank."""
+    digits = last_typed.strip().lstrip("#")
+    # "INV-0243" and "Q87" work as well as plain numbers.
+    number = read_number(digits, ("INVOICE", "INV", "QUOTE", "Q"))
+    return str(number + 1) if number is not None else str(current)
 
 
 @router.get("/settings", response_class=HTMLResponse)
@@ -476,7 +490,7 @@ def settings_screen(request: Request):
 def save_settings(
     request: Request, legal_name: str = Form(""), address: str = Form(""), ref_letters: str = Form(""),
     payment_days: str = Form("14"), bank_details: str = Form(""), contact: str = Form(""),
-    brand_colour: str = Form(DEFAULT_ACCENT), invoice_start: str = Form("1"), quote_start: str = Form("1"),
+    brand_colour: str = Form(DEFAULT_ACCENT), last_invoice: str = Form(""), last_quote: str = Form(""),
     review_link: str = Form(""), show_breakdown: str = Form(""), pdf_style: str = Form("bold"),
     header_colour: str = Form(DEFAULT_HEADER),
 ):
@@ -484,17 +498,20 @@ def save_settings(
     client = logged_in_client(request)
     if client is None:
         return logged_out(request)
+    old = get_business_details(client.id)
     form = {
         "legal_name": legal_name, "address": address, "ref_letters": ref_letters, "payment_days": payment_days,
         "bank_details": bank_details, "contact": contact, "brand_colour": brand_colour,
-        "invoice_start": invoice_start, "quote_start": quote_start, "review_link": review_link,
-        "show_breakdown": show_breakdown, "pdf_style": pdf_style, "header_colour": header_colour,
+        # They type their LAST number, which they can read off their last invoice; Jack starts one after.
+        "invoice_start": start_from(last_invoice, old.invoice_start if old else 1),
+        "quote_start": start_from(last_quote, old.quote_start if old else 1),
+        "review_link": review_link, "show_breakdown": show_breakdown, "pdf_style": pdf_style,
+        "header_colour": header_colour,
     }
     problem, details = check_details(form)
     if problem:
         # Shown again with what they typed, so nothing has to be typed twice.
         return settings_page(request, client, form=form, problem=problem)
-    old = get_business_details(client.id)
     save_business_details(client.id, **details)
     if old is not None and old.bank_details != details["bank_details"]:
         warn_bank_change(client)

@@ -29,13 +29,16 @@
       <label for="payment_days">Days to pay</label>
       <input id="payment_days" name="payment_days" type="text" inputmode="numeric" value="{{ form.payment_days }}">
     </div>
-    <div class="field">
-      <label for="invoice_start">Next invoice number <span class="hint">(carries on from yours)</span></label>
-      <input id="invoice_start" name="invoice_start" type="text" inputmode="numeric" value="{{ form.invoice_start }}">
+    <div class="field wide">
+      <div class="notice" style="margin: 0; font-weight: 400;">Your next invoice will be <strong>{{ next_invoice }}</strong>, and your next quote <strong>{{ next_quote }}</strong>.</div>
     </div>
     <div class="field">
-      <label for="quote_start">Next quote number <span class="hint">(carries on from yours)</span></label>
-      <input id="quote_start" name="quote_start" type="text" inputmode="numeric" value="{{ form.quote_start }}">
+      <label for="last_invoice">Already send your own invoices? <span class="hint">Your last invoice number</span></label>
+      <input id="last_invoice" name="last_invoice" type="text" inputmode="numeric" placeholder="Leave blank if not" value="">
+    </div>
+    <div class="field">
+      <label for="last_quote">Already send your own quotes? <span class="hint">Your last quote number</span></label>
+      <input id="last_quote" name="last_quote" type="text" inputmode="numeric" placeholder="Leave blank if not" value="">
     </div>
     <div class="field">
       <label for="ref_letters">Reference letters <span class="hint">(2 to 4, like SP)</span></label>

@@ -245,9 +245,7 @@ def save_quote(client_id, customer_name, title, job_code, total_pence, lines=(),
         breakdown=json.dumps(list(breakdown)) if breakdown else "",
     )
     with Session(engine) as session:
-        # Like invoices: the next number up, starting from their own if they already sent quotes.
-        details = session.exec(select(BusinessDetails).where(BusinessDetails.client_id == client_id)).first()
-        quote.number = max(next_number(session, Quote, client_id), details.quote_start if details else 1)
+        _, quote.number = next_numbers(session, client_id)
         session.add(quote)
         # flush sends the quote to the database without committing, so it gets an ID
         # the lines can point to. One commit then saves all of it, or none of it.
@@ -338,14 +336,29 @@ def get_invoice_for_quote(quote_id):
         return session.exec(statement).first()
 
 
+def next_numbers(session, client_id):
+    """Return the client's next (invoice number, quote number), the one rule both use.
+
+    Numbers run in order with no gaps: the highest used so far plus one, but never below
+    the number they asked to start from, if they already numbered their own.
+    """
+    details = session.exec(select(BusinessDetails).where(BusinessDetails.client_id == client_id)).first()
+    invoices = session.exec(select(Invoice.number).where(Invoice.client_id == client_id)).all()
+    next_invoice = max(max(invoices, default=0) + 1, details.invoice_start if details else 1)
+    next_quote = max(next_number(session, Quote, client_id), details.quote_start if details else 1)
+    return next_invoice, next_quote
+
+
+def upcoming_numbers(client_id):
+    """Return the client's next (invoice number, quote number), to show them."""
+    with Session(engine) as session:
+        return next_numbers(session, client_id)
+
+
 def save_invoice(client_id, quote_id, customer_address):
     """Save an invoice with the client's next invoice number, and return it."""
     with Session(engine) as session:
-        numbers = session.exec(select(Invoice.number).where(Invoice.client_id == client_id))
-        details = session.exec(select(BusinessDetails).where(BusinessDetails.client_id == client_id)).first()
-        # Invoice numbers must run in order with no gaps, so take the next one up,
-        # starting from the client's own next number if they already sent invoices.
-        number = max(max(numbers, default=0) + 1, details.invoice_start if details else 1)
+        number, _ = next_numbers(session, client_id)
         invoice = Invoice(
             client_id=client_id,
             quote_id=quote_id,

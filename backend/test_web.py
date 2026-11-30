@@ -688,8 +688,8 @@ def details_form(**changes):
     """A filled-in Settings form, with any fields changed."""
     return {"legal_name": "Test Person t/a Test Plumbing", "address": "1 Test Street\r\nLiverpool",
             "ref_letters": "tp", "payment_days": "14", "bank_details": "Test Bank\r\n00-00-00 12345678",
-            "contact": "07700 900123", "brand_colour": "#2563eb", "invoice_start": "244",
-            "quote_start": "88", "review_link": ""} | changes
+            "contact": "07700 900123", "brand_colour": "#2563eb", "last_invoice": "243",
+            "last_quote": "87", "review_link": ""} | changes
 
 
 def test_a_tradesperson_fills_in_their_own_details(monkeypatch, tmp_path):
@@ -866,3 +866,31 @@ def test_preview_my_quote_shows_a_sample_in_their_style(monkeypatch, tmp_path):
     # Nothing's saved: it's only a sample.
     assert database.everything_for(1)["quotes"] == []
     assert client.get("/settings/preview.pdf").status_code == 401
+
+
+def test_settings_shows_the_real_next_numbers(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+    assert "Your next invoice will be <strong>INV-0001</strong>, and your next quote <strong>Q1</strong>" in \
+        client.get("/settings", headers=cookie).text
+
+    client.post("/settings/details", data=details_form(last_invoice="INV-0243", last_quote="Q87"),
+                headers=cookie, follow_redirects=False)
+    assert "<strong>INV-0244</strong>, and your next quote <strong>Q88</strong>" in client.get("/settings", headers=cookie).text
+
+    # After Jack has made some, it shows what really comes next, not where numbering started.
+    quote_id = database.save_quote(1, "Mrs Jones", "Radiator", "RAD", 45000)
+    database.save_invoice(1, quote_id, "12 Test Road")
+    assert "<strong>INV-0245</strong>, and your next quote <strong>Q89</strong>" in client.get("/settings", headers=cookie).text
+
+
+def test_leaving_the_last_numbers_blank_keeps_them(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+    client.post("/settings/details", data=details_form(), headers=cookie, follow_redirects=False)
+
+    client.post("/settings/details", data=details_form(last_invoice="", last_quote=""), headers=cookie,
+                follow_redirects=False)
+
+    details = database.get_business_details(1)
+    assert (details.invoice_start, details.quote_start) == (244, 88)
