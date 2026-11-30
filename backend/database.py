@@ -38,6 +38,7 @@ from models import (  # noqa: F401  (kept here so `from database import Job` sti
     Call,
     Client,
     Customer,
+    HeldPhoto,
     Invoice,
     Job,
     LoginLink,
@@ -1147,6 +1148,39 @@ def delete_old_calls():
     return len(old_calls)
 
 
+# Photos sent without a caption are used for the next command within this many minutes.
+HELD_PHOTO_MINUTES = 10
+# At most this many held photos are read together, to keep one AI call a sensible size.
+MAX_HELD_PHOTOS = 5
+
+
+def hold_photo(client_id, link, kind):
+    """Remember a captionless photo's link for a few minutes, and return its row ID."""
+    with Session(engine) as session:
+        row = HeldPhoto(client_id=client_id, link=link, kind=kind)
+        session.add(row)
+        session.commit()
+        return row.id
+
+
+def held_photos(client_id, now):
+    """Return the client's recent held photos as (id, link, kind), oldest first, the newest few only."""
+    since = now - timedelta(minutes=HELD_PHOTO_MINUTES)
+    with Session(engine) as session:
+        statement = (
+            select(HeldPhoto).where(HeldPhoto.client_id == client_id, HeldPhoto.time >= since).order_by(HeldPhoto.id)
+        )
+        rows = session.exec(statement).all()
+    return [(row.id, row.link, row.kind) for row in rows][-MAX_HELD_PHOTOS:]
+
+
+def forget_held_photos(client_id):
+    """Forget all the client's held photos, once they've been used."""
+    with Session(engine) as session:
+        session.exec(delete(HeldPhoto).where(HeldPhoto.client_id == client_id))
+        session.commit()
+
+
 def delete_expired(now):
     """Delete rows that have served their purpose, and return how many went from each table.
 
@@ -1160,6 +1194,7 @@ def delete_expired(now):
         ("adminlogin", AdminLogin, AdminLogin.expires_at < now),
         ("pendingquestion", PendingQuestion, PendingQuestion.time < now - timedelta(hours=QUESTION_HOURS)),
         ("undostep", UndoStep, UndoStep.time < now - timedelta(hours=UNDO_HOURS)),
+        ("heldphoto", HeldPhoto, HeldPhoto.time < now - timedelta(hours=1)),
         # An alert is settled within minutes, by WhatsApp or by text; a day old means it's finished with.
         ("pendingalert", PendingAlert, PendingAlert.time < now - timedelta(days=1)),
     ]

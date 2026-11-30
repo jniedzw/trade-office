@@ -4,6 +4,7 @@ main.py receives each message and hands it to whatsapp_reply here.
 """
 
 import json
+import time
 from datetime import timedelta
 from typing import NamedTuple
 
@@ -42,6 +43,9 @@ from database import (
     delete_price,
     finish_quote,
     get_business_details,
+    forget_held_photos,
+    held_photos,
+    hold_photo,
     save_business_details,
     get_client_by_owner,
     get_invoice_for_quote,
@@ -1088,11 +1092,32 @@ COMMANDS = {
 # Photo types Claude can read.
 PHOTO_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 
-PHOTO_HELP = (
-    "Got your photo. What should I do with it? Send it again with a caption, like:\n"
-    "QUOTE Mrs Jones bathroom, 3 days, 650 materials\nLOG Mrs Jones, leaking radiator\n"
-    "PRICES (for a photo of your price list)\nSETUP (for a photo of one of your old invoices)"
-)
+# Commands that can use photos sent just before them without a caption.
+USES_HELD_PHOTOS = {"PRICES", "PRICE", "SETUP", "QUOTE", "LOG"}
+# How long to wait for the rest of a batch of photos, which arrive as separate messages.
+HOLD_WAIT_SECONDS = 4
+
+
+def held_reply(client, held_ids):
+    """Answer a batch of captionless photos once, from the last of them to arrive.
+
+    Each photo is its own message, handled at the same time as the others. Each waits a
+    moment, then only the one that's newest replies; the rest send nothing.
+    """
+    time.sleep(HOLD_WAIT_SECONDS)
+    held = held_photos(client.id, now_utc())
+    if not held or held[-1][0] not in held_ids:
+        return Reply("")
+    count = len(held)
+    them = "them" if count > 1 else "it"
+    return Reply(
+        f"Got {count} photo{'s' if count > 1 else ''}. What {'are they' if count > 1 else 'is it'}? Reply:\n"
+        f"PRICES to save the prices on {them}\n"
+        "SETUP if it's one of your own invoices\n"
+        f"QUOTE and the job, to quote from {them}"
+    )
+
+
 VOICE_NOT_YET = "Sorry, I couldn't make out that voice note. Please type it out, like: QUOTE Mrs Jones bathroom 1250"
 OTHER_FILES = "I can only read photos and messages for now. Please type it out, or send a photo."
 
@@ -1134,15 +1159,27 @@ def whatsapp_reply(sender, body="", media=()):
     # Any AI calls for this message are logged against this client.
     ai.current_client_id.set(client.id)
 
-    # Photos go to the AI with the words. They're never saved.
-    photos = [(kind, download_media(link)) for link, kind in media if kind in PHOTO_TYPES]
-    photos = [(kind, data) for kind, data in photos if data]
-    ai.current_photos.set(tuple(photos))
     voice_notes = [(link, kind) for link, kind in media if kind.startswith("audio/")]
     if voice_notes and not body.strip():
         return voice_reply(sender, *voice_notes[0])
+    sent_photos = [(link, kind) for link, kind in media if kind in PHOTO_TYPES]
     if media and not body.strip():
-        return Reply(PHOTO_HELP if photos else OTHER_FILES)
+        if not sent_photos:
+            return Reply(OTHER_FILES)
+        # WhatsApp sends each photo as its own message, so captionless ones wait for the next command.
+        return held_reply(client, [hold_photo(client.id, link, kind) for link, kind in sent_photos])
+    # A command straight after captionless photos uses them: three invoice photos, then PRICES.
+    first_word = body.strip().split()[0].upper() if body.strip() else ""
+    if not sent_photos and first_word in USES_HELD_PHOTOS:
+        held = held_photos(client.id, now_utc())
+        if held:
+            sent_photos = [(link, kind) for _, link, kind in held]
+            forget_held_photos(client.id)
+
+    # Photos go to the AI with the words. They're never saved.
+    photos = [(kind, download_media(link)) for link, kind in sent_photos]
+    photos = [(kind, data) for kind, data in photos if data]
+    ai.current_photos.set(tuple(photos))
 
     # A menu choice may arrive as its title, like "New quote", so use its command.
     body = command_for_title(body) or body.strip()
@@ -1206,6 +1243,9 @@ def answer(sender, body="", media=()):
     """
     try:
         reply = whatsapp_reply(sender, body, media)
+        # Nothing to say, like the earlier photos in a batch: the last one answers for them all.
+        if not (reply.text or reply.link or reply.buttons):
+            return
         if reply.buttons:
             reply = send_with_buttons(sender, reply)
             if reply is None:

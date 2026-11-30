@@ -283,6 +283,19 @@ class AdminLogin(SQLModel, table=True):
     used_at: datetime | None = None
 
 
+class HeldPhoto(SQLModel, table=True):
+    """A photo sent with no caption, held for a few minutes until the tradesperson says what it's for.
+
+    Only WhatsApp's link to the photo is kept, never the photo itself.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    client_id: int = Field(foreign_key="client.id", index=True)
+    link: str
+    kind: str
+    time: datetime = Field(default_factory=now_utc)
+
+
 class PendingQuestion(SQLModel, table=True):
     """Something Jack asked a client and is waiting to hear back about."""
 

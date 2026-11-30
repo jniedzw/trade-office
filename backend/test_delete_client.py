@@ -28,6 +28,7 @@ def fill_up(client_id):
     database.remember_change(client_id, "J1 marked done", [database.snapshot("job", job_id, ["status"])])
     customer = database.customers_for(client_id)[0]
     database.save_customer_notes(client_id, customer["id"], "Side gate")
+    database.hold_photo(client_id, "https://api.twilio.com/media/ME1", "image/jpeg")
 
 
 def rows_for(client_id):

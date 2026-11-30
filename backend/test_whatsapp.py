@@ -1354,7 +1354,7 @@ def test_a_photo_on_its_own_gets_asked_what_to_do(monkeypatch, tmp_path):
 
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "", PHOTO)
 
-    assert text == whatsapp.PHOTO_HELP
+    assert text.startswith("Got 1 photo. What is it? Reply:\nPRICES")
 
 
 def test_a_voice_note_without_the_service_gets_a_polite_no(monkeypatch, tmp_path):
@@ -1381,7 +1381,7 @@ def test_photos_arrive_through_the_webhook(monkeypatch, tmp_path):
 
     client.post("/whatsapp", data=form, headers={"X-Twilio-Signature": signature})
 
-    assert sent_whatsapp[-1][0].startswith("Got your photo")
+    assert sent_whatsapp[-1][0].startswith("Got 1 photo")
 
 
 VOICE = [("https://api.twilio.com/media/ME9", "audio/ogg; codecs=opus")]
@@ -1714,3 +1714,62 @@ def test_an_address_typed_on_one_line_is_tidied_for_the_invoice(monkeypatch, tmp
     whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "12 test road, liverpool l1 0aa")
 
     assert database.get_invoice_for_quote(1).customer_address == "12 test road\nliverpool\nL1 0AA"
+
+
+def test_several_photos_then_prices_reads_them_all_together(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    downloaded, seen = [], []
+    monkeypatch.setattr(whatsapp, "download_media", lambda link, max_bytes=None: downloaded.append(link) or b"photo")
+    monkeypatch.setattr(whatsapp, "read_price_list",
+                        lambda: seen.append(len(ai.current_photos.get())) or [("radiator valve", 4250)])
+    for n in (1, 2, 3):
+        whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "", [(f"https://api.twilio.com/media/ME{n}", "image/jpeg")])
+    # Held, not downloaded: nothing is fetched until Jack knows what the photos are for.
+    assert downloaded == []
+
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "PRICES")
+
+    assert seen == [3]
+    assert downloaded == [f"https://api.twilio.com/media/ME{n}" for n in (1, 2, 3)]
+    assert "I read 1 price from your photo" in text
+    assert database.held_photos(1, database.now_utc()) == []
+
+
+def test_only_the_last_photo_in_a_batch_replies(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    first = database.hold_photo(1, "https://api.twilio.com/media/ME1", "image/jpeg")
+    database.hold_photo(1, "https://api.twilio.com/media/ME2", "image/jpeg")
+    client = database.get_client(1)
+
+    # The earlier photo sees a newer one has arrived, so it stays quiet.
+    assert whatsapp.held_reply(client, [first]).text == ""
+    assert database.held_photos(1, database.now_utc())[-1][0] != first
+
+
+def test_a_quiet_reply_sends_nothing(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    monkeypatch.setattr(whatsapp, "whatsapp_reply", lambda sender, body="", media=(): whatsapp.Reply(""))
+
+    whatsapp.answer(f"whatsapp:{OWNER}", "")
+
+    assert sent_whatsapp == []
+
+
+def test_old_held_photos_are_not_used(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.hold_photo(1, "https://api.twilio.com/media/ME1", "image/jpeg")
+    later = database.now_utc() + timedelta(minutes=database.HELD_PHOTO_MINUTES + 1)
+
+    assert database.held_photos(1, later) == []
+
+
+def test_a_command_with_its_own_photo_ignores_held_ones(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.hold_photo(1, "https://api.twilio.com/media/OLD", "image/jpeg")
+    downloaded = []
+    monkeypatch.setattr(whatsapp, "download_media", lambda link, max_bytes=None: downloaded.append(link) or b"photo")
+    monkeypatch.setattr(whatsapp, "read_price_list", lambda: [])
+
+    whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "PRICES", [("https://api.twilio.com/media/NEW", "image/jpeg")])
+
+    assert downloaded == ["https://api.twilio.com/media/NEW"]
