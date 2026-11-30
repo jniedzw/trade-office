@@ -765,3 +765,63 @@ def test_settings_only_ever_touch_your_own_details(monkeypatch, tmp_path):
 
     assert database.get_business_details(2).bank_details == "Their Bank"
     assert client.get("/settings").status_code == 401
+
+
+def test_prices_can_be_added_changed_and_deleted_on_the_page(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+
+    client.post("/prices/save", data={"name": "Boiler Service", "price": "85"}, headers=cookie, follow_redirects=False)
+    client.post("/prices/save", data={"name": "boiler service", "price": "£90.50"}, headers=cookie, follow_redirects=False)
+    assert database.get_prices(1) == [("boiler service", 9050)]
+    assert 'value="90.50"' in client.get("/prices", headers=cookie).text
+
+    client.post("/prices/delete", data={"name": "boiler service"}, headers=cookie, follow_redirects=False)
+    assert database.get_prices(1) == []
+
+
+def test_a_pasted_list_saves_every_line_it_can_read(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+
+    response = client.post("/prices/paste", headers=cookie, data={
+        "prices": "Boiler service 85\r\n\r\nDay rate: £250\r\ncall out charge\r\nRadiator valve - 12.50"})
+
+    assert database.get_prices(1) == [("boiler service", 8500), ("day rate", 25000), ("radiator valve", 1250)]
+    # The line it couldn't read comes back to fix, rather than being lost.
+    assert "Saved 3." in response.text and "call out charge</textarea>" in response.text
+
+
+def test_a_clean_paste_says_how_many_were_saved(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+
+    response = client.post("/prices/paste", data={"prices": "tap 10\nvalve 5"}, headers=cookie, follow_redirects=False)
+
+    assert response.headers["location"] == "/prices?did=added&n=2"
+    assert "2 prices saved." in client.get(response.headers["location"], headers=cookie).text
+
+
+def test_markup_is_saved_and_checked(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+
+    client.post("/prices/markup", data={"markup": "15%"}, headers=cookie, follow_redirects=False)
+    bad = client.post("/prices/markup", data={"markup": "lots"}, headers=cookie)
+
+    assert database.get_client(1).markup_percent == 15
+    assert "whole number from 0 to 100" in bad.text
+
+
+def test_prices_are_only_ever_your_own(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    add_other_client()
+    database.set_price(2, "their secret price", 99900)
+    cookie = as_cookie(log_in(OWNER))
+
+    assert "their secret price" not in client.get("/prices", headers=cookie).text
+    client.post("/prices/delete", data={"name": "their secret price"}, headers=cookie, follow_redirects=False)
+
+    assert database.get_prices(2) == [("their secret price", 99900)]
+    for path in ["/prices/save", "/prices/paste", "/prices/delete", "/prices/markup", "/settings/details"]:
+        assert client.post(path).status_code == 401, path

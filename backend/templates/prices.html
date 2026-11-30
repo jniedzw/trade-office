@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Prices · {{ client.business_name }}{% endblock %}
+{% block content %}
+<p><a href="/settings" class="muted">← Settings</a></p>
+<p class="hello"><strong>Your prices</strong></p>
+<p class="muted">Jack uses these when he writes your quotes. You can also send PRICE boiler service 85 on WhatsApp.</p>
+
+{% if problem %}<div class="problem">{{ problem }}
+  {% if skipped %}<ul style="margin: 8px 0 0; font-weight: 400;">{% for line in skipped %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
+</div>{% endif %}
+
+<h2>Add or change a price</h2>
+<form class="card row" method="post" action="/prices/save" style="flex-wrap: wrap;">
+  <input name="name" type="text" placeholder="Item, like boiler service" aria-label="Item" required style="flex: 2; min-width: 160px;">
+  <input name="price" type="text" inputmode="decimal" placeholder="£" aria-label="Price" required style="flex: 0 1 90px; min-width: 70px;">
+  <button type="submit">Save</button>
+</form>
+
+<h2>Saved prices{% if prices %} ({{ prices | length }}){% endif %}</h2>
+<div class="card">
+  {% for name, pence in prices %}
+  <div class="job">
+    <strong>{{ name | capitalize }}</strong>
+    <div class="row" style="gap: 8px; margin-top: 6px;">
+      <form class="row" method="post" action="/prices/save" style="gap: 8px; flex: 1; margin: 0;">
+        <input type="hidden" name="name" value="{{ name }}">
+        <span class="muted">£</span>
+        <input name="price" type="text" inputmode="decimal" value="{{ '%.2f' % (pence / 100) }}" aria-label="Price for {{ name }}" style="flex: 1; min-width: 0;">
+        <button class="small light" type="submit">Update</button>
+      </form>
+      <form method="post" action="/prices/delete" style="margin: 0;"
+            onsubmit="return confirm('Delete the price for {{ name | e }}?')">
+        <input type="hidden" name="name" value="{{ name }}">
+        <button class="small light" type="submit" aria-label="Delete {{ name }}">Delete</button>
+      </form>
+    </div>
+  </div>
+  {% else %}
+  <p class="muted" style="margin: 0;">No prices yet. Add one above, or paste a list below.</p>
+  {% endfor %}
+</div>
+
+<h2>Paste a list</h2>
+<form class="card" method="post" action="/prices/paste">
+  <p class="muted" style="margin-top: 0;">One price a line, with the price at the end. Saving a name that's already there changes its price.</p>
+  <textarea name="prices" rows="6" placeholder="Boiler service 85&#10;Day rate 250&#10;Radiator valve 12.50">{{ pasted }}</textarea>
+  <p><button type="submit">Save the list</button></p>
+</form>
+
+<h2>Materials markup</h2>
+<form class="card row" method="post" action="/prices/markup">
+  <span style="flex: 1;">Added to materials on your quotes</span>
+  <input name="markup" type="text" inputmode="numeric" value="{{ client.markup_percent }}" aria-label="Markup percent" style="width: 70px;"> %
+  <button class="small" type="submit">Save</button>
+</form>
+{% endblock %}

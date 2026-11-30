@@ -34,6 +34,10 @@ from database import (
     end_web_session,
     everything_for,
     get_business_details,
+    get_prices,
+    set_price,
+    delete_price,
+    set_markup,
     save_business_details,
     set_logo,
     now_utc,
@@ -48,7 +52,7 @@ from logos import MAX_UPLOAD_BYTES, clean_logo
 from pdfs import DEFAULT_ACCENT, make_invoice_pdf, make_quote_pdf
 from sms import send_template
 import whatsapp
-from quotes import invoice_label, job_label, link_is_valid, money, quote_label, signed_link
+from quotes import invoice_label, job_label, link_is_valid, money, quote_label, read_price_line, signed_link
 
 router = APIRouter()
 # Found next to this file, whichever folder the server is started from.
@@ -80,6 +84,10 @@ def flash_for(request):
         "details": "Your details are saved.",
         "logo": "Your logo is saved.",
         "logo_removed": "Your logo is removed.",
+        "price": "Price saved.",
+        "added": f"{number} price{'' if number == 1 else 's'} saved.",
+        "price_deleted": "Price deleted.",
+        "markup": "Markup saved.",
         "undone": "Undone.",
         "nothing": "There was nothing to undo.",
     }.get(did)
@@ -529,6 +537,84 @@ def my_logo(request: Request):
     if details is None or details.logo is None:
         return Response(status_code=404)
     return Response(content=details.logo, media_type="image/png")
+
+
+# How many lines one paste can hold, so a pasted spreadsheet can't flood the database.
+PASTE_MAX_LINES = 200
+
+
+def prices_page(request, client, problem="", pasted="", skipped=()):
+    """The Prices page: every saved price, a box to paste a list, and the materials markup."""
+    return page(
+        request, "prices.html", client=client, tab="settings", prices=get_prices(client.id), money=money,
+        problem=problem, pasted=pasted, skipped=skipped,
+    )
+
+
+@router.get("/prices", response_class=HTMLResponse)
+def prices_screen(request: Request):
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    return prices_page(request, client)
+
+
+@router.post("/prices/save", response_class=HTMLResponse)
+def save_one_price(request: Request, name: str = Form(""), price: str = Form("")):
+    """Add a price, or change one: saving a name that's already there replaces its price."""
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    found = read_price_line(f"{name.strip()} {price.strip()}")
+    if found is None:
+        return prices_page(request, client, problem="Give the item a name and a price, like boiler service and 85.")
+    set_price(client.id, *found)
+    return back_to("/prices", "price")
+
+
+@router.post("/prices/paste", response_class=HTMLResponse)
+def paste_prices(request: Request, prices: str = Form("")):
+    """Save a whole list at once, one price a line. Lines that can't be read are shown back, not lost."""
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    lines = [line for line in prices.splitlines() if line.strip()]
+    if len(lines) > PASTE_MAX_LINES:
+        return prices_page(request, client, problem=f"That's more than {PASTE_MAX_LINES} lines. Paste them in smaller batches.",
+                           pasted=prices)
+    saved, skipped = 0, []
+    for line in lines:
+        found = read_price_line(line)
+        if found is None:
+            skipped.append(line.strip())
+        else:
+            set_price(client.id, *found)
+            saved += 1
+    if skipped:
+        problem = f"Saved {saved}. These lines didn't have a price at the end, so they weren't saved:"
+        return prices_page(request, client, problem=problem, pasted="\n".join(skipped), skipped=skipped)
+    return back_to("/prices", "added", saved)
+
+
+@router.post("/prices/delete")
+def delete_one_price(request: Request, name: str = Form("")):
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    delete_price(client.id, name)
+    return back_to("/prices", "price_deleted")
+
+
+@router.post("/prices/markup", response_class=HTMLResponse)
+def save_markup(request: Request, markup: str = Form("")):
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    percent = markup.strip().removesuffix("%").strip()
+    if not percent.isdigit() or int(percent) > 100:
+        return prices_page(request, client, problem="The markup must be a whole number from 0 to 100, like 15.")
+    set_markup(client.id, int(percent))
+    return back_to("/prices", "markup")
 
 
 def quote_pdf_for(quote):

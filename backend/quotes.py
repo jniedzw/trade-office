@@ -46,6 +46,26 @@ def to_pence(price):
     return int(pounds * 100)
 
 
+# Long enough for "22mm copper pipe, 3m length", short enough to stay a name.
+PRICE_NAME_MAX = 60
+# Nothing a tradesperson saves as a standard price costs more than this.
+PRICE_MAX_PENCE = 10_000_000
+
+
+def read_price_line(line):
+    """Read a price written like "boiler service 85", "Day rate: £250" or "copper pipe 15mm - 4.50".
+
+    Return (name in lower case, pence), or None if it isn't written that way.
+    The price is the last word, so numbers in the name, like 15mm, are fine.
+    """
+    name, _, price = line.strip().rpartition(" ")
+    name = name.strip().rstrip(":-–=").strip().lower()
+    pence = to_pence(price)
+    if not name or pence is None or len(name) > PRICE_NAME_MAX or pence > PRICE_MAX_PENCE:
+        return None
+    return name, pence
+
+
 def parse_scope(lines):
     """Return the text of lines like "- Fit new basin", or None if one isn't a bullet."""
     scope = []

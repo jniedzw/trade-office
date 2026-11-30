@@ -112,3 +112,13 @@ def test_a_job_needs_its_letter():
     assert read_number("J4", ("JOB", "J"), need_prefix=True) == 4
     assert read_number("JOB 4", ("JOB", "J"), need_prefix=True) == 4
     assert read_number("4", ("JOB", "J"), need_prefix=True) is None
+
+
+def test_read_price_line_takes_the_ways_people_write_prices():
+    from quotes import read_price_line
+    assert read_price_line("boiler service 85") == ("boiler service", 8500)
+    assert read_price_line("Day rate: £250") == ("day rate", 25000)
+    assert read_price_line("copper pipe 15mm - 4.50") == ("copper pipe 15mm", 450)
+    assert read_price_line("Radiator £1,250") == ("radiator", 125000)
+    for line in ["", "85", "boiler service", "boiler service lots", "free gift 0", "x" * 61 + " 5", "gold tap 200000"]:
+        assert read_price_line(line) is None, line
