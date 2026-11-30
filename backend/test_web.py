@@ -682,3 +682,86 @@ def test_the_review_box_starts_unticked(monkeypatch, tmp_path):
 
     assert 'name="review_ok" value="yes"' in page and "checked" not in page
     assert database.get_quote(1).review_ok is False
+
+
+def details_form(**changes):
+    """A filled-in Settings form, with any fields changed."""
+    return {"legal_name": "Test Person t/a Test Plumbing", "address": "1 Test Street\r\nLiverpool",
+            "ref_letters": "tp", "payment_days": "14", "bank_details": "Test Bank\r\n00-00-00 12345678",
+            "contact": "07700 900123", "brand_colour": "#2563eb", "invoice_start": "244",
+            "quote_start": "88", "review_link": ""} | changes
+
+
+def test_a_tradesperson_fills_in_their_own_details(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+    assert "Your details" in client.get("/settings", headers=cookie).text
+
+    response = client.post("/settings/details", data=details_form(), headers=cookie, follow_redirects=False)
+
+    assert response.headers["location"] == "/settings?did=details&n=0"
+    details = database.get_business_details(1)
+    assert (details.ref_letters, details.invoice_start, details.quote_start) == ("TP", 244, 88)
+    assert details.address == "1 Test Street\nLiverpool"
+    assert "Your details are saved." in client.get(response.headers["location"], headers=cookie).text
+
+
+def test_a_mistake_in_the_details_keeps_what_was_typed(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+
+    response = client.post("/settings/details", data=details_form(ref_letters="TOOLONG"),
+                           headers=as_cookie(log_in()))
+
+    assert "Use 2 to 4 reference letters" in response.text
+    assert "Test Person t/a Test Plumbing" in response.text
+    assert database.get_business_details(1) is None
+
+
+def test_a_review_link_must_be_a_proper_web_address(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+
+    response = client.post("/settings/details", data=details_form(review_link="javascript:alert(1)"),
+                           headers=as_cookie(log_in()))
+
+    assert "must start with https://" in response.text
+
+
+def test_changing_bank_details_texts_the_owner_and_james(monkeypatch, tmp_path):
+    texted = use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+    client.post("/settings/details", data=details_form(), headers=cookie, follow_redirects=False)
+    assert texted == []  # filling them in the first time isn't a change
+
+    client.post("/settings/details", data=details_form(contact="07700 900999"), headers=cookie, follow_redirects=False)
+    assert texted == []  # nor is changing something else
+
+    client.post("/settings/details", data=details_form(bank_details="Other Bank\n11-11-11 87654321"),
+                headers=cookie, follow_redirects=False)
+    assert texted == [OWNER, "+447700900321"]
+
+
+def test_a_tradesperson_adds_their_own_logo(monkeypatch, tmp_path):
+    from test_logos import picture
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+    client.post("/settings/details", data=details_form(), headers=cookie, follow_redirects=False)
+
+    client.post("/settings/logo", headers=cookie, follow_redirects=False,
+                files={"logo": ("logo.png", picture(), "image/png")})
+
+    assert database.get_business_details(1).logo.startswith(b"\x89PNG")
+    assert client.get("/settings/logo.png", headers=cookie).content.startswith(b"\x89PNG")
+
+
+def test_settings_only_ever_touch_your_own_details(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    add_other_client()
+    database.save_business_details(2, legal_name="Their Business", address="2 Test Street", ref_letters="TH",
+                                   bank_details="Their Bank")
+    cookie = as_cookie(log_in(OWNER))
+
+    assert "Their Bank" not in client.get("/settings", headers=cookie).text
+    client.post("/settings/details", data=details_form(), headers=cookie, follow_redirects=False)
+
+    assert database.get_business_details(2).bank_details == "Their Bank"
+    assert client.get("/settings").status_code == 401

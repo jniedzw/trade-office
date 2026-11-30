@@ -34,9 +34,9 @@ from database import (
     start_admin_session,
     update_client,
 )
+from details_form import check_details
 from diary import uk_now
 from logos import MAX_UPLOAD_BYTES, clean_logo
-from set_business_details import is_colour, is_ref_letters
 from summary import month_range
 from web import page
 
@@ -197,20 +197,14 @@ def save_details(
 ):
     if (blocked := admin_only(request)) is not None:
         return blocked
-    letters = ref_letters.strip().upper()
-    if not (legal_name.strip() and address.strip() and bank_details.strip()):
-        return client_page(request, client_id, error="Legal name, address and bank details are all needed.")
-    if not is_ref_letters(letters) or not is_colour(brand_colour.strip()):
-        return client_page(request, client_id, error="Use 2 to 4 reference letters, and a colour like #b8975a.")
-    if not all(value.strip().isdigit() for value in (payment_days, invoice_start, quote_start)):
-        return client_page(request, client_id, error="Days to pay and the next invoice and quote numbers must be numbers.")
-    save_business_details(
-        client_id, legal_name=legal_name.strip(), address=address.strip().replace("\r\n", "\n"),
-        ref_letters=letters, payment_days=int(payment_days), bank_details=bank_details.strip().replace("\r\n", "\n"),
-        contact=contact.strip(), brand_colour=brand_colour.strip(), invoice_start=int(invoice_start),
-        quote_start=int(quote_start),
-        review_link=review_link.strip(),
-    )
+    problem, details = check_details({
+        "legal_name": legal_name, "address": address, "ref_letters": ref_letters, "payment_days": payment_days,
+        "bank_details": bank_details, "contact": contact, "brand_colour": brand_colour,
+        "invoice_start": invoice_start, "quote_start": quote_start, "review_link": review_link,
+    })
+    if problem:
+        return client_page(request, client_id, error=problem)
+    save_business_details(client_id, **details)
     return back_to(f"/admin/clients/{client_id}?saved=yes")
 
 

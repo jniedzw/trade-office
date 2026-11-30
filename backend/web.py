@@ -4,12 +4,12 @@ import re
 from datetime import date, time
 from pathlib import Path
 
-from fastapi import APIRouter, Form, Request, Response
+from fastapi import APIRouter, File, Form, Request, Response, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 import settings
-from alerts import try_send
+from alerts import alert_james, try_send
 from database import (
     accept_quote,
     get_client,
@@ -34,14 +34,18 @@ from database import (
     end_web_session,
     everything_for,
     get_business_details,
+    save_business_details,
+    set_logo,
     now_utc,
     start_web_session,
     unpaid_invoices,
     use_login_link,
 )
+from details_form import check_details
 from diary import NO_TIME, day_name, start_time, to_uk, uk_now, week_days, when
 from export import XLSX, make_export
-from pdfs import make_invoice_pdf, make_quote_pdf
+from logos import MAX_UPLOAD_BYTES, clean_logo
+from pdfs import DEFAULT_ACCENT, make_invoice_pdf, make_quote_pdf
 from sms import send_template
 import whatsapp
 from quotes import invoice_label, job_label, link_is_valid, money, quote_label, signed_link
@@ -73,6 +77,9 @@ def flash_for(request):
         "cancelled": f"{job_label(number)} cancelled.",
         "saved": f"{job_label(number)} saved.",
         "deleted": f"{job_label(number)} deleted.",
+        "details": "Your details are saved.",
+        "logo": "Your logo is saved.",
+        "logo_removed": "Your logo is removed.",
         "undone": "Undone.",
         "nothing": "There was nothing to undo.",
     }.get(did)
@@ -430,6 +437,100 @@ def delete_job_button(request: Request, number: int, confirm: str = Form("")):
     return back_to("/jobs", "deleted", number)
 
 
+# The details fields, in the order the Settings page shows them.
+DETAIL_FIELDS = ("legal_name", "address", "ref_letters", "payment_days", "bank_details", "contact",
+                 "brand_colour", "invoice_start", "quote_start", "review_link")
+
+BANK_CHANGED = (
+    "Ask Jack: the bank details on your invoices were just changed on your web page. "
+    "If that wasn't you, tell us straight away at hello@askjack.uk."
+)
+
+
+def settings_page(request, client, form=None, problem=""):
+    """The Settings page: the details on their quotes and invoices, their logo, and a link to their prices."""
+    details = get_business_details(client.id)
+    if form is None:
+        form = {name: getattr(details, name) if details else "" for name in DETAIL_FIELDS}
+        if details is None:
+            form.update(payment_days=14, brand_colour=DEFAULT_ACCENT, invoice_start=1, quote_start=1)
+    return page(
+        request, "settings.html", client=client, tab="settings", form=form, problem=problem,
+        has_details=details is not None, has_logo=bool(details and details.logo),
+    )
+
+
+@router.get("/settings", response_class=HTMLResponse)
+def settings_screen(request: Request):
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    return settings_page(request, client)
+
+
+@router.post("/settings/details", response_class=HTMLResponse)
+def save_settings(
+    request: Request, legal_name: str = Form(""), address: str = Form(""), ref_letters: str = Form(""),
+    payment_days: str = Form("14"), bank_details: str = Form(""), contact: str = Form(""),
+    brand_colour: str = Form(DEFAULT_ACCENT), invoice_start: str = Form("1"), quote_start: str = Form("1"),
+    review_link: str = Form(""),
+):
+    """Save the tradesperson's own details. If the bank details change, they and James are told."""
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    form = {
+        "legal_name": legal_name, "address": address, "ref_letters": ref_letters, "payment_days": payment_days,
+        "bank_details": bank_details, "contact": contact, "brand_colour": brand_colour,
+        "invoice_start": invoice_start, "quote_start": quote_start, "review_link": review_link,
+    }
+    problem, details = check_details(form)
+    if problem:
+        # Shown again with what they typed, so nothing has to be typed twice.
+        return settings_page(request, client, form=form, problem=problem)
+    old = get_business_details(client.id)
+    save_business_details(client.id, **details)
+    # Someone who got into this page could put their own bank details on the invoices.
+    # A text to the owner, and to James, means that can't go unnoticed.
+    if old is not None and old.bank_details != details["bank_details"]:
+        try_send(client.owner_mobile, BANK_CHANGED, client.twilio_number)
+        alert_james(client, "bank details were changed on their own page.")
+    return back_to("/settings", "details")
+
+
+@router.post("/settings/logo")
+async def upload_my_logo(request: Request, logo: UploadFile = File(...)):
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    cleaned = clean_logo(await logo.read(MAX_UPLOAD_BYTES + 1))
+    if cleaned is None:
+        return settings_page(request, client, problem="That logo didn't work: use a PNG or JPG picture under 2MB.")
+    if not set_logo(client.id, cleaned):
+        return settings_page(request, client, problem="Save your details first, then add your logo.")
+    return back_to("/settings", "logo")
+
+
+@router.post("/settings/logo/remove")
+def remove_my_logo(request: Request):
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    set_logo(client.id, None)
+    return back_to("/settings", "logo_removed")
+
+
+@router.get("/settings/logo.png")
+def my_logo(request: Request):
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    details = get_business_details(client.id)
+    if details is None or details.logo is None:
+        return Response(status_code=404)
+    return Response(content=details.logo, media_type="image/png")
+
+
 def quote_pdf_for(quote):
     """Return a quote's PDF, made the same way wherever it's opened from."""
     business_name = get_client(quote.client_id).business_name
@@ -484,7 +585,7 @@ def back_to(where, did, number=0):
     where comes from the form, so only our own pages are allowed: anything else goes
     to Today, so a link elsewhere can't use this to send someone to another site.
     """
-    if not (where in ("/me", "/money", "/jobs") or re.fullmatch(r"/(customers|jobs)/\d+", where)):
+    if not (where in ("/me", "/money", "/jobs", "/settings", "/prices") or re.fullmatch(r"/(customers|jobs)/\d+", where)):
         where = "/me"
     return RedirectResponse(f"{where}?did={did}&n={number}", status_code=303)
 

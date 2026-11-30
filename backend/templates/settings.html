@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Settings · {{ client.business_name }}{% endblock %}
+{% block content %}
+<p class="hello"><strong>Settings</strong></p>
+<p class="muted">What goes on your quotes and invoices. Change it any time.</p>
+
+{% if problem %}<div class="problem">{{ problem }}</div>{% endif %}
+
+<h2>Your details</h2>
+<form class="card" method="post" action="/settings/details">
+  <div class="fields two">
+    <div class="field wide">
+      <label for="legal_name">Your name and business <span class="hint">(like "Dave Smith t/a Smith Plumbing")</span></label>
+      <input id="legal_name" name="legal_name" type="text" value="{{ form.legal_name }}" required>
+    </div>
+    <div class="field">
+      <label for="address">Business address <span class="hint">(one line each)</span></label>
+      <textarea id="address" name="address" rows="4" required>{{ form.address }}</textarea>
+    </div>
+    <div class="field">
+      <label for="bank_details">Bank details <span class="hint">(printed on invoices)</span></label>
+      <textarea id="bank_details" name="bank_details" rows="4" required>{{ form.bank_details }}</textarea>
+    </div>
+    <div class="field">
+      <label for="contact">Phone or email for customers</label>
+      <input id="contact" name="contact" type="text" value="{{ form.contact }}">
+    </div>
+    <div class="field">
+      <label for="payment_days">Days to pay</label>
+      <input id="payment_days" name="payment_days" type="text" inputmode="numeric" value="{{ form.payment_days }}">
+    </div>
+    <div class="field">
+      <label for="invoice_start">Next invoice number <span class="hint">(carries on from yours)</span></label>
+      <input id="invoice_start" name="invoice_start" type="text" inputmode="numeric" value="{{ form.invoice_start }}">
+    </div>
+    <div class="field">
+      <label for="quote_start">Next quote number <span class="hint">(carries on from yours)</span></label>
+      <input id="quote_start" name="quote_start" type="text" inputmode="numeric" value="{{ form.quote_start }}">
+    </div>
+    <div class="field">
+      <label for="ref_letters">Reference letters <span class="hint">(2 to 4, like SP)</span></label>
+      <input id="ref_letters" name="ref_letters" type="text" value="{{ form.ref_letters }}" maxlength="4">
+    </div>
+    <div class="field">
+      <label for="brand_colour">Your colour <span class="hint">(on your quotes and invoices)</span></label>
+      <input id="brand_colour" name="brand_colour" type="color" value="{{ form.brand_colour }}">
+    </div>
+    <div class="field wide">
+      <label for="review_link">Google review link <span class="hint">(optional: Jack asks happy customers for a review)</span></label>
+      <input id="review_link" name="review_link" type="text" inputmode="url" value="{{ form.review_link }}" placeholder="https://g.page/r/...">
+    </div>
+  </div>
+  <p class="muted" style="font-size:.8rem">If your bank details change, we text you to check it was you.</p>
+  <button type="submit">Save details</button>
+</form>
+
+<h2>Your logo</h2>
+<div class="card">
+  {% if has_logo %}
+  <p><img src="/settings/logo.png" alt="Your logo" style="max-height: 80px; max-width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 8px;"></p>
+  <form method="post" action="/settings/logo/remove" style="margin-bottom: 12px;">
+    <button class="quiet" type="submit">Remove logo</button>
+  </form>
+  {% endif %}
+  {% if has_details %}
+  <form method="post" action="/settings/logo" enctype="multipart/form-data">
+    <p class="muted" style="margin-top:0">A PNG or JPG, or a clear photo of your logo. It goes at the top of your quotes and invoices.</p>
+    <input type="file" name="logo" accept="image/png,image/jpeg,image/webp" required>
+    <p><button type="submit">{{ "Replace logo" if has_logo else "Upload logo" }}</button></p>
+  </form>
+  {% else %}
+  <p class="muted" style="margin:0">Save your details above first, then you can add your logo.</p>
+  {% endif %}
+</div>
+
+<h2>Your prices</h2>
+<div class="card">
+  <p style="margin-top:0">Jack uses your saved prices when he writes your quotes.</p>
+  <a href="/prices"><button type="button">See and change your prices</button></a>
+</div>
+{% endblock %}

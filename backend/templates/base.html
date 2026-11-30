@@ -42,6 +42,8 @@
     .field .hint { font-weight: 400; color: var(--muted); }
     input[type=text], input:not([type]), textarea { font: inherit; width: 100%; box-sizing: border-box;
       padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; }
+    input[type=color] { width: 64px; height: 40px; padding: 2px; border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; }
+    input[type=file] { font: inherit; max-width: 100%; }
     input:focus, textarea:focus { outline: 2px solid var(--brand); border-color: var(--brand); }
     .row { display: flex; gap: 10px; align-items: center; }
     .row input { flex: 1; }
@@ -109,6 +111,7 @@
       <a href="/jobs"{% if tab == "jobs" %} class="here"{% endif %}>Jobs</a>
       <a href="/customers"{% if tab == "customers" %} class="here"{% endif %}>Customers</a>
       <a href="/money"{% if tab == "money" %} class="here"{% endif %}>Money</a>
+      <a href="/settings"{% if tab == "settings" %} class="here"{% endif %}>Settings</a>
     </nav>
     {% endif %}
     {% endblock %}
