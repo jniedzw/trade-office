@@ -28,6 +28,22 @@ def alert_james(client, problem, detail=""):
         try_send(settings.ALERT_MOBILE, message.strip(), client.twilio_number)
 
 
+BANK_CHANGED = (
+    "Ask Jack: the bank details on your invoices were just changed. "
+    "If that wasn't you, tell us straight away at hello@askjack.uk."
+)
+
+
+def warn_bank_change(client):
+    """Text the owner, and James, that a client's bank details changed.
+
+    Someone who got into a client's page or WhatsApp could put their own bank details
+    on the invoices. A text to both means that can't happen without anyone noticing.
+    """
+    try_send(client.owner_mobile, BANK_CHANGED, client.twilio_number)
+    alert_james(client, "bank details were changed.")
+
+
 def alert_by_sms(client, alert):
     """Text the owner an alert, and tell James if that fails."""
     if not try_send(client.owner_mobile, alert, client.twilio_number):

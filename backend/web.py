@@ -9,7 +9,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 import settings
-from alerts import alert_james, try_send
+from alerts import try_send, warn_bank_change
 from database import (
     accept_quote,
     get_client,
@@ -449,12 +449,6 @@ def delete_job_button(request: Request, number: int, confirm: str = Form("")):
 DETAIL_FIELDS = ("legal_name", "address", "ref_letters", "payment_days", "bank_details", "contact",
                  "brand_colour", "invoice_start", "quote_start", "review_link", "show_breakdown")
 
-BANK_CHANGED = (
-    "Ask Jack: the bank details on your invoices were just changed on your web page. "
-    "If that wasn't you, tell us straight away at hello@askjack.uk."
-)
-
-
 def settings_page(request, client, form=None, problem=""):
     """The Settings page: the details on their quotes and invoices, their logo, and a link to their prices."""
     details = get_business_details(client.id)
@@ -500,11 +494,8 @@ def save_settings(
         return settings_page(request, client, form=form, problem=problem)
     old = get_business_details(client.id)
     save_business_details(client.id, **details)
-    # Someone who got into this page could put their own bank details on the invoices.
-    # A text to the owner, and to James, means that can't go unnoticed.
     if old is not None and old.bank_details != details["bank_details"]:
-        try_send(client.owner_mobile, BANK_CHANGED, client.twilio_number)
-        alert_james(client, "bank details were changed on their own page.")
+        warn_bank_change(client)
     return back_to("/settings", "details")
 
 

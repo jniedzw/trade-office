@@ -3,14 +3,17 @@
 main.py receives each message and hands it to whatsapp_reply here.
 """
 
+import json
 from datetime import timedelta
 from typing import NamedTuple
 
 import ai
 import export
 import settings
-from ai import change_quote, read_booking, read_job, read_price_list, read_quote, route_message, uk_mobile
-from alerts import alert_james, try_send
+from ai import (
+    change_quote, read_booking, read_invoice_details, read_job, read_price_list, read_quote, route_message, uk_mobile,
+)
+from alerts import alert_james, try_send, warn_bank_change
 from database import (
     create_admin_link,
     quotes_for_job,
@@ -39,6 +42,7 @@ from database import (
     delete_price,
     finish_quote,
     get_business_details,
+    save_business_details,
     get_client_by_owner,
     get_invoice_for_quote,
     get_job,
@@ -57,6 +61,7 @@ from database import (
     unpaid_invoices,
     update_quote,
 )
+from details_form import check_details
 from diary import day_name, uk_now, week_ahead, week_days, when
 from menu import HELP_TEXT, MENU_GROUPS, command_for_title, group_text
 from quotes import (
@@ -74,6 +79,7 @@ from quotes import (
     signed_link,
     to_pence,
 )
+from pdfs import DEFAULT_ACCENT
 from sms import download_media, send_whatsapp, send_whatsapp_buttons, wait_until_sent
 from summary import month_reply_text
 from voice import from_the_command, transcribe
@@ -340,7 +346,7 @@ def is_new_command(command):
     to 1300"), so only messages that can't be an answer count as commands.
     """
     words = command.split()
-    if command in ("ALERTS ON", "ALERTS OFF", "PRICES", "HELP", "OWED", "PAID", "WEEK", "EXPORT", "PAGE", "DONE", "UNDO", "REMIND", "MONTH", "MONTH LAST"):
+    if command in ("ALERTS ON", "ALERTS OFF", "PRICES", "HELP", "OWED", "PAID", "WEEK", "EXPORT", "PAGE", "DONE", "UNDO", "REMIND", "MONTH", "MONTH LAST", "SETUP"):
         return True
     if words[:1] == ["MENU"]:
         return True
@@ -414,6 +420,93 @@ def prices_from_photo(client):
         "Photos can be misread, so check them. Reply YES to save them all, "
         "or send PRICES with the list corrected."
     )
+
+
+SETUP_HELP = (
+    "Send a photo of one of your old invoices with the caption SETUP, and I'll read your details "
+    "off it: your name, address, bank details and invoice number. Or fill them in yourself: send PAGE, then tap Settings."
+)
+
+
+def ref_letters_for(business_name):
+    """Return reference letters from a business name, like SP for Smith Plumbing, for a first setup."""
+    words = [word for word in business_name.upper().split() if word[:1].isascii() and word[:1].isalpha()]
+    letters = "".join(word[0] for word in words)[:4]
+    if len(letters) < 2:
+        letters = "".join(c for c in business_name.upper() if c.isascii() and c.isalpha())[:2]
+    return letters if len(letters) >= 2 else "AJ"
+
+
+def details_from_photo(client, found):
+    """Fill in a tradesperson's details from what was read off their invoice, keeping anything not read."""
+    old = get_business_details(client.id)
+    form = {
+        "legal_name": old.legal_name if old else "", "address": old.address if old else "",
+        "bank_details": old.bank_details if old else "", "contact": old.contact if old else "",
+        "payment_days": str(old.payment_days if old else 14),
+        "ref_letters": old.ref_letters if old else ref_letters_for(client.business_name),
+        "brand_colour": old.brand_colour if old else DEFAULT_ACCENT,
+        "invoice_start": str(old.invoice_start if old else 1), "quote_start": str(old.quote_start if old else 1),
+        "review_link": old.review_link if old else "",
+        "show_breakdown": "yes" if old and old.show_breakdown else "",
+    }
+    for name in ("legal_name", "address", "bank_details", "contact"):
+        form[name] = found.get(name) or form[name]
+    if "payment_days" in found:
+        form["payment_days"] = str(found["payment_days"])
+    # Carry on from the number on the photo: their last invoice was 243, so Jack's first is 244.
+    if "invoice_number" in found:
+        form["invoice_start"] = str(found["invoice_number"] + 1)
+    if "quote_number" in found:
+        form["quote_start"] = str(found["quote_number"] + 1)
+    return form
+
+
+def setup_reply(client, details):
+    """Read a tradesperson's details off a photo of their old invoice, and save them only after YES."""
+    if not ai.current_photos.get():
+        return Reply(SETUP_HELP)
+    found = read_invoice_details()
+    if found is None:
+        return Reply("Sorry, I couldn't read that photo just now. Try again, or send PAGE and fill in Settings.")
+    form = details_from_photo(client, found)
+    missing = [label for name, label in (("legal_name", "your name"), ("address", "your address"),
+                                         ("bank_details", "your bank details")) if not form[name].strip()]
+    if missing:
+        return Reply(f"I couldn't read {' or '.join(missing)} from that photo. Try a closer, brighter photo, "
+                     "or send PAGE and type them in Settings.")
+    problem, cleaned = check_details(form)
+    if problem:
+        return Reply(f"Something on that photo didn't look right: {problem} Send PAGE and check it in Settings.")
+    ask_question(client.id, "setup_details:" + json.dumps(cleaned), 0)
+    shown = [
+        f"Name: {cleaned['legal_name']}",
+        f"Address: {cleaned['address'].replace(chr(10), ', ')}",
+        f"Bank: {cleaned['bank_details'].replace(chr(10), ', ')}",
+    ]
+    if cleaned["contact"]:
+        shown.append(f"Contact: {cleaned['contact']}")
+    shown += [f"Days to pay: {cleaned['payment_days']}",
+              f"Your next invoice: {invoice_label(cleaned['invoice_start'])}",
+              f"Your next quote: {quote_label(cleaned['quote_start'])}"]
+    return Reply(
+        "I read these from your photo:\n" + "\n".join(shown) + "\n\n"
+        "Check every detail, especially the bank details: they go on your invoices. "
+        "Reply YES to save them, or send PAGE to change anything in Settings."
+    )
+
+
+def save_setup(client, payload, answer):
+    """Save the details read off a photo, once the tradesperson has said YES."""
+    if answer.strip().upper().strip(".!") not in YES:
+        return Reply("OK, nothing's changed.")
+    details = json.loads(payload)
+    old = get_business_details(client.id)
+    save_business_details(client.id, **details)
+    if old is not None and old.bank_details != details["bank_details"]:
+        warn_bank_change(client)
+    return Reply(f"Saved. Your next invoice will be {invoice_label(details['invoice_start'])}. "
+                 "Send PAGE to add your logo or change anything in Settings.")
 
 
 def prices_reply(client, details=""):
@@ -511,6 +604,8 @@ def answer_question(client, question, answer):
         return done_reply(client, answer)
     if asked == "customer_mobile":
         return mobile_answer(client, quote_id, answer)
+    if asked.startswith("setup_details:"):
+        return save_setup(client, asked.removeprefix("setup_details:"), answer)
     if asked.startswith("confirm:"):
         meant = asked.removeprefix("confirm:")
         if answer.strip().upper().strip(".!") not in YES:
@@ -985,6 +1080,7 @@ COMMANDS = {
     "REMIND": lambda client, rest: remind_reply(client, rest),
     "MENU": lambda client, rest: group_reply(client, rest),
     "MONTH": lambda client, rest: Reply(month_reply_text(client, rest, now_utc())),
+    "SETUP": lambda client, rest: setup_reply(client, rest),
 }
 
 
@@ -994,7 +1090,7 @@ PHOTO_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 PHOTO_HELP = (
     "Got your photo. What should I do with it? Send it again with a caption, like:\n"
     "QUOTE Mrs Jones bathroom, 3 days, 650 materials\nLOG Mrs Jones, leaking radiator\n"
-    "PRICES (for a photo of your price list)"
+    "PRICES (for a photo of your price list)\nSETUP (for a photo of one of your old invoices)"
 )
 VOICE_NOT_YET = "Sorry, I couldn't make out that voice note. Please type it out, like: QUOTE Mrs Jones bathroom 1250"
 OTHER_FILES = "I can only read photos and messages for now. Please type it out, or send a photo."

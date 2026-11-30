@@ -358,3 +358,23 @@ def test_a_total_worked_out_from_prices_keeps_its_parts():
     ]
     # The parts always add up to the total exactly.
     assert quote["total_pence"] == sum(part["pence"] for part in quote["breakdown"]) == 152250
+
+
+def test_invoice_details_read_from_a_photo_are_tidied(monkeypatch):
+    draft = ai.DetailsDraft(legal_name=" Test Person t/a Test Plumbing ", address=["1 Test Street", "", "Liverpool"],
+                            bank_details=["Test Bank", "00-00-00", "12345678"], contact=None, payment_days=14,
+                            document_number="INV-0243", is_quote=False)
+    monkeypatch.setattr(ai, "safely_ask_claude", lambda message, system, shape, photo_note: draft)
+
+    assert ai.read_invoice_details() == {
+        "legal_name": "Test Person t/a Test Plumbing", "address": "1 Test Street\nLiverpool",
+        "bank_details": "Test Bank\n00-00-00\n12345678", "payment_days": 14, "invoice_number": 243,
+    }
+
+
+def test_a_quote_photo_gives_the_quote_number_and_odd_numbers_are_left_out(monkeypatch):
+    draft = ai.DetailsDraft(legal_name="Test", address=[], bank_details=[], contact="07700 900123",
+                            payment_days=400, document_number="Q-87", is_quote=True)
+    monkeypatch.setattr(ai, "safely_ask_claude", lambda message, system, shape, photo_note: draft)
+
+    assert ai.read_invoice_details() == {"legal_name": "Test", "contact": "07700 900123", "quote_number": 87}

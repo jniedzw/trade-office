@@ -1616,3 +1616,90 @@ def test_a_quote_keeps_its_parts_until_it_is_changed_and_undo_brings_them_back(m
 
     whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "UNDO")
     assert database.quote_breakdown(database.get_quote(quote_id)) == parts
+
+
+INVOICE_PHOTO = [("https://api.twilio.com/media/ME1", "image/jpeg")]
+READ_FROM_INVOICE = {
+    "legal_name": "Test Person t/a Test Plumbing", "address": "1 Test Street\nLiverpool",
+    "bank_details": "Test Bank\nSort code 00-00-00\nAccount 12345678", "contact": "07700 900123",
+    "payment_days": 7, "invoice_number": 243,
+}
+
+
+def test_setup_reads_details_off_an_invoice_and_saves_them_after_yes(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    monkeypatch.setattr(whatsapp, "read_invoice_details", lambda: dict(READ_FROM_INVOICE))
+
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "SETUP", INVOICE_PHOTO)
+
+    assert "Name: Test Person t/a Test Plumbing" in text
+    assert "Bank: Test Bank, Sort code 00-00-00, Account 12345678" in text
+    assert "Your next invoice: INV-0244" in text and "especially the bank details" in text
+    assert database.get_business_details(1) is None
+
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "yes")
+
+    details = database.get_business_details(1)
+    assert text.startswith("Saved. Your next invoice will be INV-0244.")
+    assert (details.invoice_start, details.payment_days, details.ref_letters) == (244, 7, "TP")
+
+
+def test_saying_no_to_setup_saves_nothing(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    monkeypatch.setattr(whatsapp, "read_invoice_details", lambda: dict(READ_FROM_INVOICE))
+    whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "SETUP", INVOICE_PHOTO)
+
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "no thanks")
+
+    assert text == "OK, nothing's changed."
+    assert database.get_business_details(1) is None
+
+
+def test_setup_keeps_details_it_couldnt_read(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_business_details(1, legal_name="Old Name", address="1 Old Street", ref_letters="OLD",
+                                   bank_details="Old Bank", contact="old@example.com", review_link="https://g.page/r/x")
+    monkeypatch.setattr(whatsapp, "read_invoice_details", lambda: {"legal_name": "New Name", "invoice_number": 99})
+
+    whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "SETUP", INVOICE_PHOTO)
+    whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "YES")
+
+    details = database.get_business_details(1)
+    assert (details.legal_name, details.bank_details, details.contact) == ("New Name", "Old Bank", "old@example.com")
+    assert (details.ref_letters, details.review_link, details.invoice_start) == ("OLD", "https://g.page/r/x", 100)
+
+
+def test_setup_that_changes_bank_details_warns_the_owner_and_james(monkeypatch, tmp_path):
+    texted = use_fakes(monkeypatch, tmp_path)
+    database.save_business_details(1, legal_name="Old Name", address="1 Old Street", ref_letters="TP",
+                                   bank_details="Old Bank")
+    monkeypatch.setattr(whatsapp, "read_invoice_details", lambda: dict(READ_FROM_INVOICE))
+
+    whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "SETUP", INVOICE_PHOTO)
+    whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "YES")
+
+    assert texted == [OWNER, JAMES]
+
+
+def test_setup_says_what_it_couldnt_read(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    monkeypatch.setattr(whatsapp, "read_invoice_details", lambda: {"legal_name": "Test Person"})
+
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "SETUP", INVOICE_PHOTO)
+
+    assert text.startswith("I couldn't read your address or your bank details from that photo.")
+    assert database.get_business_details(1) is None
+
+
+def test_setup_without_a_photo_explains_how(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "SETUP")
+
+    assert text == whatsapp.SETUP_HELP
+
+
+def test_reference_letters_from_a_business_name():
+    assert whatsapp.ref_letters_for("Test Plumbing") == "TP"
+    assert whatsapp.ref_letters_for("Test & Sons Plumbing and Heating Ltd") == "TSPA"
+    assert whatsapp.ref_letters_for("Testplumb") == "TE"

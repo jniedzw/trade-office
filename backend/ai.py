@@ -13,7 +13,7 @@ from pydantic import BaseModel
 import database
 import diary
 import settings
-from quotes import money, read_price_line, to_pence
+from quotes import money, read_number, read_price_line, to_pence
 
 AI_MODEL = "claude-sonnet-5-5"
 
@@ -263,6 +263,57 @@ def read_price_list():
         return None
     found = [read_price_line(f"{item.name} {item.price}") for item in answer.items[:MAX_PRICES_FROM_PHOTO]]
     return [line for line in found if line is not None]
+
+
+INVOICE_DETAILS_INSTRUCTIONS = """You read a photo of a UK tradesperson's own invoice or quote.
+Pick out the details of the business SENDING it, never the customer it's addressed to.
+- legal_name: the trader's name as printed, like "Dave Smith t/a Smith Plumbing", or their business name.
+- address: the trader's postal address, one line each.
+- bank_details: the bank name, account name, sort code and account number, exactly as printed, one per line.
+- contact: the trader's phone number or email.
+- payment_days: the number of days to pay, if it says, like 14 for "payment within 14 days".
+- document_number: the invoice or quote number exactly as printed, like "INV-0243" or "243".
+- is_quote: true if it's a quote or estimate, false if it's an invoice.
+Copy everything exactly. Leave out anything you can't read clearly: never guess a number or a letter."""
+
+
+class DetailsDraft(BaseModel):
+    """The shape Claude answers in when reading a tradesperson's own invoice."""
+
+    legal_name: str | None
+    address: list[str]
+    bank_details: list[str]
+    contact: str | None
+    payment_days: int | None
+    document_number: str | None
+    is_quote: bool
+
+
+def read_invoice_details():
+    """Read a tradesperson's own details from the photo sent with this message.
+
+    Return a dict of what could be read (blank or missing parts left out), or None if the AI failed.
+    The tradesperson checks it all before anything is saved.
+    """
+    draft = safely_ask_claude(
+        "Read the sender's details from this invoice.", INVOICE_DETAILS_INSTRUCTIONS, DetailsDraft, photo_note=False
+    )
+    if draft is None:
+        return None
+    found = {
+        "legal_name": (draft.legal_name or "").strip(),
+        "address": "\n".join(line.strip() for line in draft.address if line.strip()),
+        "bank_details": "\n".join(line.strip() for line in draft.bank_details if line.strip()),
+        "contact": (draft.contact or "").strip(),
+    }
+    found = {name: value for name, value in found.items() if value}
+    if draft.payment_days is not None and 0 < draft.payment_days <= 120:
+        found["payment_days"] = draft.payment_days
+    # "INV-0243" or "#243" is 243; anything else can't be carried on from, so it's left out.
+    number = read_number(draft.document_number or "", ("INVOICE", "INV", "QUOTE", "Q"))
+    if number is not None and number < 1_000_000:
+        found["quote_number" if draft.is_quote else "invoice_number"] = number
+    return found
 
 
 def read_quote(message, typed=None, prices=(), markup_percent=0):
