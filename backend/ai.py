@@ -13,7 +13,7 @@ from pydantic import BaseModel
 import database
 import diary
 import settings
-from quotes import money, to_pence
+from quotes import money, read_price_line, to_pence
 
 AI_MODEL = "claude-sonnet-5-5"
 
@@ -160,17 +160,18 @@ def prices_in(message):
     return {to_pence(amount) for amount in amounts} - {None}
 
 
-def ask_claude(message, system=INSTRUCTIONS, shape=None):
+def ask_claude(message, system=INSTRUCTIONS, shape=None, photo_note=True):
     """Send the message to Claude and return its answer in shape, or None.
 
     shape is the Pydantic class to answer in: a QuoteDraft unless we say otherwise.
+    photo_note adds the rule that photos never give prices; reading a price list turns it off.
     """
     client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY, timeout=30)
     started = time.perf_counter()
     response = client.beta.messages.parse(
         model=AI_MODEL,
         max_tokens=2000,
-        system=system + (PHOTO_NOTE if current_photos.get() else ""),
+        system=system + (PHOTO_NOTE if photo_note and current_photos.get() else ""),
         messages=[{"role": "user", "content": with_photos(message)}],
         output_format=shape or QuoteDraft,
         # Picking out details is simple work, so Claude needn't think hard.
@@ -214,16 +215,54 @@ def record(system, shape, response, seconds):
         print(f"AI log failed: {type(error).__name__}", flush=True)
 
 
-def safely_ask_claude(message, system=INSTRUCTIONS, shape=None):
+def safely_ask_claude(message, system=INSTRUCTIONS, shape=None, photo_note=True):
     """Return Claude's answer, or None if there's no key or the AI failed."""
     if not settings.ANTHROPIC_API_KEY:
         return None
     try:
-        return ask_claude(message, system, shape)
+        return ask_claude(message, system, shape, photo_note)
     except anthropic.APIError as error:
         # Only the error's type: the message could include the customer's details.
         print(f"AI quote failed: {type(error).__name__}", flush=True)
         return None
+
+
+PRICE_LIST_INSTRUCTIONS = """You read a photo of a UK tradesperson's price list, or of a supplier's invoice or receipt.
+List each item that has a price printed or written next to it.
+- name: the item as written, kept short, like "22mm copper pipe 3m" or "Boiler service".
+- price: the price for one of that item, copied exactly as shown, like "8.50" or "£85".
+Never work a price out, round it or guess it. If a price isn't clear, leave that item out.
+Leave out totals, subtotals, VAT, discounts, delivery charges and quantities.
+If the photo isn't a list of prices, return no items."""
+
+# More than this from one photo is probably a whole catalogue, not a price list to save.
+MAX_PRICES_FROM_PHOTO = 50
+
+
+class PriceListItem(BaseModel):
+    name: str
+    price: str
+
+
+class PriceList(BaseModel):
+    """The shape Claude answers in when reading a price list."""
+
+    items: list[PriceListItem]
+
+
+def read_price_list():
+    """Read prices from the photo sent with this message. Return [(name, pence)], or None if the AI failed.
+
+    Every price goes through the same check as typed ones, so anything that isn't a
+    plain price is dropped. The tradesperson still checks the list before it's saved.
+    """
+    answer = safely_ask_claude(
+        "Read the prices in this photo.", PRICE_LIST_INSTRUCTIONS, PriceList, photo_note=False
+    )
+    if answer is None:
+        return None
+    found = [read_price_line(f"{item.name} {item.price}") for item in answer.items[:MAX_PRICES_FROM_PHOTO]]
+    return [line for line in found if line is not None]
 
 
 def read_quote(message, typed=None, prices=(), markup_percent=0):

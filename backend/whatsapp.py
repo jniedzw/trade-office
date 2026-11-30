@@ -9,7 +9,7 @@ from typing import NamedTuple
 import ai
 import export
 import settings
-from ai import change_quote, read_booking, read_job, read_quote, route_message, uk_mobile
+from ai import change_quote, read_booking, read_job, read_price_list, read_quote, route_message, uk_mobile
 from alerts import alert_james, try_send
 from database import (
     create_admin_link,
@@ -70,6 +70,7 @@ from quotes import (
     parse_quote,
     quote_label,
     read_number,
+    read_price_line,
     signed_link,
     to_pence,
 )
@@ -343,7 +344,7 @@ def is_new_command(command):
         return True
     if words[:1] == ["MENU"]:
         return True
-    if words[:1] in (["QUOTE"], ["LOG"], ["BOOK"]):
+    if words[:1] in (["QUOTE"], ["LOG"], ["BOOK"], ["PRICES"]):
         return True
     # FINAL Q6, INVOICE Q6, CHANGE Q6 and PAID INV-0244 need a number straight after.
     # A name ("final price 1300") could be part of an answer, so only numbers count here.
@@ -356,12 +357,15 @@ def is_new_command(command):
 PRICE_HELP = (
     "To save a price, send PRICE, the job and the price, like:\nPRICE boiler service 85\n"
     "Rates work the same way, like PRICE day rate 250\n"
-    "To remove one: PRICE boiler service DELETE\nTo see them all: PRICES"
+    "To remove one: PRICE boiler service DELETE\nTo see them all: PRICES\n"
+    "To save a whole list: PRICES, then one price a line, or send a photo of your price list with the caption PRICES"
 )
 
 
 def price_reply(client, details):
-    """Save, change or delete one of the client's standard prices."""
+    """Save, change or delete one of the client's standard prices. Several lines save a whole list."""
+    if "\n" in details.strip():
+        return save_price_list(client, details.splitlines())
     name, _, last_word = details.strip().rpartition(" ")
     if name.strip() == "":
         return Reply(PRICE_HELP)
@@ -376,8 +380,48 @@ def price_reply(client, details):
     return Reply(f"Saved: {name.strip().lower()}, {money(pence)}.")
 
 
-def prices_reply(client):
-    """List the client's standard prices."""
+def save_price_list(client, lines):
+    """Save every price in a list, one a line, and say which lines couldn't be read."""
+    saved, skipped = [], []
+    for line in (line.strip() for line in lines if line.strip()):
+        found = read_price_line(line)
+        if found is None:
+            skipped.append(line)
+        else:
+            set_price(client.id, *found)
+            saved.append(found)
+    text = f"Saved {len(saved)} price{'' if len(saved) == 1 else 's'}:\n" + "\n".join(
+        f"{name}: {money(pence)}" for name, pence in saved)
+    if skipped:
+        text += "\n\nThese need a price at the end, like boiler service 85:\n" + "\n".join(skipped)
+    return Reply(text if saved else text.split("\n\n", 1)[-1])
+
+
+def prices_from_photo(client):
+    """Read a price list from a photo, show it, and only save it when the tradesperson says YES."""
+    found = read_price_list()
+    if found is None:
+        return Reply("Sorry, I couldn't read that photo just now. Try again, or type them: PRICES, then one price a line.")
+    if not found:
+        return Reply("I couldn't find any clear prices in that photo. Try a closer, brighter photo, or type them: "
+                     "PRICES, then one price a line.")
+    # The list is kept as a typed PRICES message, so YES runs exactly what a typed list would.
+    listing = "\n".join(f"{name} {pence / 100:.2f}" for name, pence in found)
+    ask_question(client.id, "confirm:PRICES\n" + listing, 0)
+    shown = "\n".join(f"{name}: {money(pence)}" for name, pence in found)
+    return Reply(
+        f"I read {len(found)} price{'' if len(found) == 1 else 's'} from your photo:\n{shown}\n\n"
+        "Photos can be misread, so check them. Reply YES to save them all, "
+        "or send PRICES with the list corrected."
+    )
+
+
+def prices_reply(client, details=""):
+    """List the client's standard prices. With a list typed after it, or a photo, save prices instead."""
+    if details.strip():
+        return save_price_list(client, details.splitlines())
+    if ai.current_photos.get():
+        return prices_from_photo(client)
     prices = get_prices(client.id)
     if not prices:
         return Reply("You haven't saved any prices yet.\n" + PRICE_HELP)
@@ -923,7 +967,7 @@ COMMANDS = {
     "FINAL": lambda client, rest: final_reply(client, rest),
     "INVOICE": lambda client, rest: invoice_reply(client, rest),
     "PRICE": lambda client, rest: price_reply(client, rest),
-    "PRICES": lambda client, rest: prices_reply(client),
+    "PRICES": lambda client, rest: prices_reply(client, rest),
     "MARKUP": lambda client, rest: markup_reply(client, rest),
     "HELP": lambda client, rest: Reply(HELP_TEXT),
     "ALERTS": lambda client, rest: alerts_reply(client, rest),
@@ -949,7 +993,8 @@ PHOTO_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 
 PHOTO_HELP = (
     "Got your photo. What should I do with it? Send it again with a caption, like:\n"
-    "QUOTE Mrs Jones bathroom, 3 days, 650 materials\nLOG Mrs Jones, leaking radiator"
+    "QUOTE Mrs Jones bathroom, 3 days, 650 materials\nLOG Mrs Jones, leaking radiator\n"
+    "PRICES (for a photo of your price list)"
 )
 VOICE_NOT_YET = "Sorry, I couldn't make out that voice note. Please type it out, like: QUOTE Mrs Jones bathroom 1250"
 OTHER_FILES = "I can only read photos and messages for now. Please type it out, or send a photo."

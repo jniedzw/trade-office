@@ -29,7 +29,7 @@ MESSAGE = "bathroom for mrs jones, rip out old suite, new basin and loo, 1,250 a
 def use_fake_claude(monkeypatch, draft):
     """Make ask_claude return draft instead of calling the real AI."""
     monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "test-key")
-    monkeypatch.setattr(ai, "ask_claude", lambda message, system, shape: draft)
+    monkeypatch.setattr(ai, "ask_claude", lambda message, system, shape, photo_note=True: draft)
 
 
 def good_draft(**changes):
@@ -90,7 +90,7 @@ def test_read_quote_when_claude_refuses(monkeypatch):
 def test_read_quote_when_the_ai_is_down(monkeypatch, capsys):
     monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "test-key")
 
-    def broken(message, system, shape):
+    def broken(message, system, shape, photo_note=True):
         request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
         raise anthropic.APIConnectionError(request=request)
 
@@ -312,3 +312,28 @@ def test_route_message_refuses_unknown_commands(monkeypatch):
     for command in ["NONE", "ALERTS", "DELETE"]:
         use_fake_claude(monkeypatch, RouteDraft(command=command, details=""))
         assert ai.route_message("something") is None
+
+
+def test_prices_read_from_a_photo_go_through_the_same_check_as_typed_ones(monkeypatch):
+    found = ai.PriceList(items=[
+        ai.PriceListItem(name="Boiler service", price="£85"),
+        ai.PriceListItem(name="Copper pipe 15mm", price="4.50"),
+        ai.PriceListItem(name="Mystery item", price="ask"),
+        ai.PriceListItem(name="Free gift", price="0"),
+    ])
+    monkeypatch.setattr(ai, "safely_ask_claude", lambda message, system, shape, photo_note: found)
+
+    assert ai.read_price_list() == [("boiler service", 8500), ("copper pipe 15mm", 450)]
+
+
+def test_reading_a_price_list_turns_off_the_no_prices_from_photos_rule(monkeypatch):
+    seen = {}
+
+    def fake(message, system, shape, photo_note):
+        seen.update(system=system, photo_note=photo_note)
+        return ai.PriceList(items=[])
+
+    monkeypatch.setattr(ai, "safely_ask_claude", fake)
+    ai.read_price_list()
+
+    assert seen == {"system": ai.PRICE_LIST_INSTRUCTIONS, "photo_note": False}

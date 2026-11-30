@@ -1541,3 +1541,62 @@ def test_starter_clients_can_still_switch_alerts(monkeypatch, tmp_path):
 
     assert text.startswith("Done. Missed-call alerts will come here.")
     assert database.whatsapp_alerts_on(1)
+
+
+def test_a_typed_list_of_prices_is_saved_in_one_go(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+
+    text, link, buttons = whatsapp.whatsapp_reply(
+        f"whatsapp:{OWNER}", "PRICES\nBoiler service 85\nDay rate: £250\ncall out charge\nRadiator valve - 12.50")
+
+    assert database.get_prices(1) == [("boiler service", 8500), ("day rate", 25000), ("radiator valve", 1250)]
+    assert text.startswith("Saved 3 prices:")
+    assert text.endswith("These need a price at the end, like boiler service 85:\ncall out charge")
+
+
+def test_price_with_several_lines_saves_a_list_too(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+
+    whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "PRICE\ntap 10\nvalve 5")
+
+    assert database.get_prices(1) == [("tap", 1000), ("valve", 500)]
+
+
+def test_a_photo_of_prices_is_only_saved_after_yes(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    monkeypatch.setattr(whatsapp, "read_price_list", lambda: [("boiler service", 8500), ("copper pipe 15mm", 450)])
+
+    text, link, buttons = whatsapp.whatsapp_reply(
+        f"whatsapp:{OWNER}", "PRICES", [("https://api.twilio.com/media/ME1", "image/jpeg")])
+
+    assert "I read 2 prices from your photo:\nboiler service: £85.00\ncopper pipe 15mm: £4.50" in text
+    assert "Reply YES" in text
+    assert database.get_prices(1) == []
+
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "yes")
+
+    assert text.startswith("Saved 2 prices:")
+    assert database.get_prices(1) == [("boiler service", 8500), ("copper pipe 15mm", 450)]
+
+
+def test_saying_no_to_a_photo_list_saves_nothing(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    monkeypatch.setattr(whatsapp, "read_price_list", lambda: [("boiler service", 8500)])
+    whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "PRICES", [("https://api.twilio.com/media/ME1", "image/jpeg")])
+
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "no")
+
+    assert text == "OK, I won't."
+    assert database.get_prices(1) == []
+
+
+def test_a_photo_with_no_prices_or_a_failed_read_says_so(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    photo = [("https://api.twilio.com/media/ME1", "image/jpeg")]
+
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "PRICES", photo)
+    assert text.startswith("Sorry, I couldn't read that photo")
+
+    monkeypatch.setattr(whatsapp, "read_price_list", lambda: [])
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "PRICES", photo)
+    assert text.startswith("I couldn't find any clear prices")

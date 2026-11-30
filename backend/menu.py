@@ -59,7 +59,7 @@ HELP_TEXT = (
     "REMIND to text overdue customers a polite reminder\n"
     "PAID INV-0244, or PAID and the customer's name\n"
     "PRICE boiler service 85 to save a price\n"
-    "PRICES to see your prices\n"
+    "PRICES to see your prices, or PRICES and a list (one a line) or a photo to save lots\n"
     "MARKUP 15 to add 15% to materials\n"
     "EXPORT for all your data as a spreadsheet\n"
     "PAGE for a link to your web page\n"
