@@ -33,7 +33,7 @@ MENU_CHOICES = [choice for title, choices in MENU_GROUPS.values() for choice in 
 # Commands reached another way: by buttons, or typed with a quote number.
 NOT_IN_MENU = [
     "FINAL", "CHANGE", "INVOICE", "PRICE", "MARKUP", "ALERTS", "EXPORT",
-    "MOVE", "CANCEL", "UNDO", "SEND", "REMIND", "MENU", "MONTH", "SETUP",
+    "MOVE", "CANCEL", "UNDO", "SEND", "REMIND", "MENU", "MONTH", "SETUP", "NUDGE", "REMINDERS",
 ]
 
 def group_text(group):
@@ -48,9 +48,11 @@ HELP_TEXT = (
     "CHANGE Q6 and what to change\n"
     "FINAL Q6, or FINAL and the customer's name\n"
     "SEND Q6 to text a final quote to the customer\n"
+    "NUDGE Q6 to send the customer a friendly follow-up about a quote\n"
     "INVOICE Q6, or INVOICE and the customer's name\n"
     "BOOK and the job and when, to book it in\n"
     "WEEK to see what's on\n"
+    "REMINDERS OFF to stop texting customers the day before a job (REMINDERS ON to start again)\n"
     "DONE J4, or DONE and the customer's name, when a job's finished\n"
     "MOVE J4 Thursday 2pm, or MOVE Mrs Jones to Thursday 2pm\n"
     "CANCEL J4, or CANCEL and the customer's name\n"

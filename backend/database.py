@@ -84,6 +84,10 @@ NEW_COLUMNS = [
     ("businessdetails", "show_breakdown", "BOOLEAN NOT NULL DEFAULT 0"),
     ("businessdetails", "pdf_style", "VARCHAR NOT NULL DEFAULT 'bold'"),
     ("businessdetails", "header_colour", "VARCHAR NOT NULL DEFAULT '#1a1a1a'"),
+    ("client", "reminders_on", "BOOLEAN NOT NULL DEFAULT 1"),
+    ("quote", "nudge_asked_at", "DATETIME"),
+    ("quote", "nudged_at", "DATETIME"),
+    ("job", "reminder_sent_at", "DATETIME"),
 ]
 
 
@@ -506,6 +510,8 @@ def book_job(job_id, starts_at, ends_on=None):
         job = session.get(Job, job_id)
         job.starts_at = starts_at.astimezone(timezone.utc)
         job.ends_on = ends_on
+        # A new time means a new reminder for the customer.
+        job.reminder_sent_at = None
         # A job that's already been invoiced or paid keeps that status.
         if job.status in ("logged", "quoted"):
             job.status = "booked"
@@ -941,6 +947,66 @@ def mark_review_asked(job_id):
         session.commit()
 
 
+# Quotes not accepted this many days after they were sent: Jack asks the owner about chasing them.
+NUDGE_AFTER_DAYS = 3
+# Older than this, and it's too late to chase, so Jack doesn't ask.
+NUDGE_WITHIN_DAYS = 14
+
+
+def quotes_to_chase(now):
+    """Return sent quotes the customer hasn't accepted after a few days, that Jack hasn't asked about."""
+    with Session(engine) as session:
+        statement = (
+            select(Quote)
+            .where(Quote.status == "final", Quote.sent_at != None, Quote.accepted_at == None)  # noqa: E711
+            .where(Quote.nudge_asked_at == None, Quote.nudged_at == None)  # noqa: E711
+            .where(Quote.sent_at <= now - timedelta(days=NUDGE_AFTER_DAYS))
+            .where(Quote.sent_at >= now - timedelta(days=NUDGE_WITHIN_DAYS))
+        )
+        return session.exec(statement).all()
+
+
+def mark_quote(quote_id, field):
+    """Record now in one of a quote's follow-up fields: nudge_asked_at or nudged_at."""
+    with Session(engine) as session:
+        quote = session.get(Quote, quote_id)
+        setattr(quote, field, now_utc())
+        session.add(quote)
+        session.commit()
+
+
+def bookings_to_remind(now):
+    """Return booked jobs starting in the next two days whose customer hasn't had a reminder.
+
+    The caller picks out tomorrow's, in UK time.
+    """
+    with Session(engine) as session:
+        statement = (
+            select(Job)
+            .where(Job.status == "booked", Job.reminder_sent_at == None)  # noqa: E711
+            .where(Job.starts_at > now, Job.starts_at <= now + timedelta(days=2))
+        )
+        return session.exec(statement).all()
+
+
+def mark_reminder_sent(job_id):
+    """Record that the customer was reminded about their booking, so it's only sent once."""
+    with Session(engine) as session:
+        job = session.get(Job, job_id)
+        job.reminder_sent_at = now_utc()
+        session.add(job)
+        session.commit()
+
+
+def set_reminders(client_id, on):
+    """Turn a client's day-before reminders to customers on or off."""
+    with Session(engine) as session:
+        client = session.get(Client, client_id)
+        client.reminders_on = on
+        session.add(client)
+        session.commit()
+
+
 def update_job(job_id, work, customer_phone, address, starts_at, ends_on):
     """Save a job's details as edited on the web page.
 
@@ -950,6 +1016,9 @@ def update_job(job_id, work, customer_phone, address, starts_at, ends_on):
         job = session.get(Job, job_id)
         job.work, job.customer_phone, job.address = work, customer_phone, address
         if starts_at is not None:
+            # A new time means a new reminder for the customer.
+            if job.starts_at is None or starts_at.astimezone(timezone.utc) != as_utc(job.starts_at):
+                job.reminder_sent_at = None
             job.starts_at, job.ends_on = starts_at.astimezone(timezone.utc), ends_on
             if job.status in ("logged", "quoted"):
                 job.status = "booked"

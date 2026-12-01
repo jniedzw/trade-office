@@ -61,11 +61,13 @@ from database import (
     save_quote,
     set_markup,
     set_price,
+    set_reminders,
     set_whatsapp_alerts,
     unpaid_invoices,
     update_quote,
 )
 from details_form import check_details
+from followups import send_nudge
 from diary import day_name, uk_now, week_ahead, week_days, when
 from menu import HELP_TEXT, MENU_GROUPS, command_for_title, group_text
 from quotes import (
@@ -1048,6 +1050,46 @@ def starter_reply(client, body):
     return Reply(STARTER_TEXT)
 
 
+def nudge_reply(client, details):
+    """Text a customer one friendly follow-up about a quote they haven't accepted."""
+    quote, problem = find_quote(client, details, "final")
+    if problem:
+        return problem
+    if quote is None:
+        return Reply("To chase a quote, send NUDGE and its number, like NUDGE Q12.")
+    label = quote_label(quote.number)
+    if quote.accepted_at is not None:
+        return Reply(f"{quote.customer_name} has already accepted quote {label}.")
+    if quote.sent_at is None:
+        return Reply(f"Quote {label} hasn't been sent yet. Send SEND {label} to text it to {quote.customer_name}.")
+    # Once is friendly; more than that starts to feel like pestering.
+    if quote.nudged_at is not None:
+        return Reply(f"I've already sent {quote.customer_name} a follow-up about quote {label}. Best to give them a ring.")
+    phone = customer_mobile(quote)
+    if is_opted_out(client.id, phone):
+        return Reply(f"{quote.customer_name} replied STOP to your texts, so I can't text them.")
+    if not send_nudge(client, quote, phone):
+        alert_james(client, "couldn't text a quote follow-up to a customer.")
+        return Reply("Sorry, that text didn't go through. We've been told.")
+    return Reply(f"Done. I've sent {quote.customer_name} a friendly follow-up about quote {label}.")
+
+
+def reminders_reply(client, details):
+    """Turn the day-before reminders to customers on or off."""
+    choice = details.strip().upper()
+    if choice in ("ON", "OFF"):
+        set_reminders(client.id, choice == "ON")
+    if choice == "ON":
+        return Reply("Done. I'll text customers a reminder the day before their job.")
+    if choice == "OFF":
+        return Reply("Done. No more reminders to customers. Send REMINDERS ON to start again.")
+    state = "on" if client.reminders_on else "off"
+    return Reply(
+        f"Reminders are {state}: the day before a job, I text the customer when you're booked to see them. "
+        "Send REMINDERS ON or REMINDERS OFF."
+    )
+
+
 def alerts_reply(client, details):
     """Turn WhatsApp alerts on or off."""
     if details.strip().upper() == "ON":
@@ -1071,6 +1113,8 @@ COMMANDS = {
     "MARKUP": lambda client, rest: markup_reply(client, rest),
     "HELP": lambda client, rest: Reply(HELP_TEXT),
     "ALERTS": lambda client, rest: alerts_reply(client, rest),
+    "NUDGE": lambda client, rest: nudge_reply(client, rest),
+    "REMINDERS": lambda client, rest: reminders_reply(client, rest),
     "PAID": lambda client, rest: paid_reply(client, rest),
     "OWED": lambda client, rest: owed_reply(client),
     "BOOK": lambda client, rest: book_reply(client, rest),

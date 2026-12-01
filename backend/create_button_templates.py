@@ -3,7 +3,7 @@
 Then put the IDs it prints in .env and in Render's Environment.
 
 Most are only sent as replies inside WhatsApp's 24-hour window, which Twilio
-says needs no approval. The weekly, quote-accepted and monthly ones are the exceptions:
+says needs no approval. The weekly, quote-accepted, monthly and nudge ones are the exceptions:
 name each on its own (python create_button_templates.py WHATSAPP_ACCEPTED_TEMPLATE)
 to create it and submit it to Meta.
 """
@@ -93,6 +93,24 @@ MONTHLY = {
 }
 
 
+# Sent a few days after a quote went out, if the customer hasn't accepted it. {{2}} is the quote
+# number, so the button sends NUDGE Q12 back to us.
+NUDGE = {
+    "body": "{{1}} hasn't replied to quote {{2}} yet. Want me to send them a friendly follow-up?",
+    "actions": [{"title": "Send nudge", "id": "NUDGE {{2}}"}],
+}
+
+
+def nudge_template():
+    """Return what the Content API needs to create the quote-nudge template."""
+    return {
+        "friendly_name": "quote_nudge",
+        "language": "en",
+        "variables": {"1": "Mrs Jones", "2": "Q12"},
+        "types": {"twilio/quick-reply": NUDGE},
+    }
+
+
 def monthly_template():
     """Return what the Content API needs to create the monthly round-up template."""
     return {
@@ -129,6 +147,7 @@ NEEDS_APPROVAL = {
     "WHATSAPP_WEEKLY_TEMPLATE": ("weekly_update", weekly_template),
     "WHATSAPP_ACCEPTED_TEMPLATE": ("quote_accepted", accepted_template),
     "WHATSAPP_MONTHLY_TEMPLATE": ("monthly_summary", monthly_template),
+    "WHATSAPP_NUDGE_TEMPLATE": ("quote_nudge", nudge_template),
 }
 
 

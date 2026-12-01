@@ -24,6 +24,8 @@ class Client(SQLModel, table=True):
     owner_name: str = ""
     # "starter" (missed calls only) or "pro" (everything, including Jack on WhatsApp).
     plan: str = "pro"
+    # Text customers the day before a booked job. On unless the owner sends REMINDERS OFF.
+    reminders_on: bool = True
 
 
 def now_utc():
@@ -106,6 +108,9 @@ class Quote(SQLModel, table=True):
     review_ok: bool = False
     # The parts of the price, as JSON, when Jack worked it out from saved prices: "" if typed.
     breakdown: str = ""
+    # When Jack asked the owner about chasing it, and when the customer was nudged: once each.
+    nudge_asked_at: datetime | None = None
+    nudged_at: datetime | None = None
 
 
 class QuoteLine(SQLModel, table=True):
@@ -191,6 +196,8 @@ class Job(SQLModel, table=True):
     done_at: datetime | None = None
     # When the customer was asked for a review, so it only happens once.
     review_asked_at: datetime | None = None
+    # When the customer was texted a reminder about the booking. Moving the job clears it.
+    reminder_sent_at: datetime | None = None
 
 
 class PriceItem(SQLModel, table=True):

@@ -13,6 +13,7 @@ Built with Python, FastAPI, SQLModel and Twilio, with Claude for reading rough m
 - **Quotes:** from a typed message, a voice note or a photo of notes, with the tradesperson's saved prices. Quotes are PDFs with the trade's own logo and colours, and invoice numbers carry on from theirs. Each trade chooses whether customers see just the total or a price for each part. They pick a Bold or Clean style and up to two colours, and any colour is darkened just enough to stay readable. Setup can start from a photo of an old invoice: Jack reads the trade's details and bank details off it, and saves them only after a YES. The customer gets a private link to view and accept the quote. Prices can be saved one at a time, as a pasted list, or from a photo of a price list (checked by the tradesperson before saving).
 - **Invoices and money:** turn a final quote into an invoice, see who owes what, mark payments, and text overdue customers a polite reminder.
 - **Reviews:** one review request the day after a job, only if the customer ticked a box saying yes.
+- **Follow-ups:** if a quote hasn't been accepted after 3 days, Jack asks the tradesperson whether to send one friendly nudge. Customers booked in for tomorrow get a one-text reminder (REMINDERS OFF stops them).
 - **A monthly round-up** on the 1st: missed calls caught, quotes sent and accepted, and money paid, so customers see what Ask Jack did for them.
 - **A morning briefing** with the day's jobs and what's owed, and short menus (Jobs, Money, More) instead of commands to remember.
 - **UNDO** for the last change, from WhatsApp or the web.
@@ -96,6 +97,7 @@ backend/
   export.py        # a client's data as an Excel spreadsheet
   weekly.py        # the Sunday 6pm week-ahead update
   summary.py       # the monthly round-up on the 1st: missed calls caught, quotes, money
+  followups.py     # one nudge about an unanswered quote, and day-before booking reminders
   reviews.py       # one review request after a job, only with the customer's consent
   voice.py         # voice notes to text, with AssemblyAI's EU service
   ai.py            # read rough messages (quotes, jobs, bookings) with Claude
