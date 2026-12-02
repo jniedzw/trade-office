@@ -609,7 +609,7 @@ def test_accepting_tells_the_tradesperson_once(monkeypatch, tmp_path):
 
     assert "you've accepted this quote" in first
     assert database.get_quote(1).accepted_at is not None
-    assert texts == [(OWNER, "Good news: Mrs Jones accepted quote Q1 for £1,250.50. Message Jack to book it in.")]
+    assert texts == [(OWNER, "Good news: Mrs Jones accepted quote Q1 for £1,250.50. Send BOOK Q1 to Jack to book it in.")]
 
 
 def test_a_changed_or_old_customer_link_doesnt_work(monkeypatch, tmp_path):
@@ -655,7 +655,7 @@ def test_accepting_texts_the_tradesperson_if_whatsapp_fails(monkeypatch, tmp_pat
 
     client.post(path)
 
-    assert texts == ["Good news: Mrs Jones accepted quote Q1 for £1,250.50. Message Jack to book it in."]
+    assert texts == ["Good news: Mrs Jones accepted quote Q1 for £1,250.50. Send BOOK Q1 to Jack to book it in."]
 
 
 def test_ticking_the_review_box_records_consent(monkeypatch, tmp_path):

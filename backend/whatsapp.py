@@ -801,6 +801,10 @@ def book_reply(client, details):
             return Reply(f"There's no job {job_label(job_number)} for {client.business_name}.")
         ask_question(client.id, "book_job", job.id)
         return Reply(f"When's {job.customer_name}'s job? Like: Monday 9am, or Mon to Fri for a longer job.")
+    # A quote's number, like "BOOK Q3" from the Book it in button, maybe with the time after it.
+    first, _, when_text = details.strip().partition(" ")
+    if read_number(first, ("Q",), need_prefix=True) is not None:
+        return book_quote(client, first, when_text)
     if details.strip() == "":
         ask_question(client.id, "new_booking", 0)
         return Reply("Tell me the job and when: who it's for, the work, and the day and time.")
@@ -812,6 +816,21 @@ def book_reply(client, details):
     if job is None:
         return Reply(BOOK_HELP)
     return book_from_answer(client, save_job(client.id, **job), details)
+
+
+def book_quote(client, ref, when_text):
+    """Book in the job for a quote, making the job from the quote if it hasn't got one."""
+    quote, problem = find_quote(client, ref, "final")
+    if problem:
+        return problem
+    job_id = quote.job_id
+    if job_id is None:
+        job_id = save_job(client.id, quote.customer_name, quote.title, customer_phone=quote.customer_phone)
+        link_quote_to_job(quote.id, job_id)
+    if when_text.strip():
+        return book_from_answer(client, job_id, when_text)
+    ask_question(client.id, "book_job", job_id)
+    return Reply(f"When's {quote.customer_name}'s job? Like: Monday 9am, or Mon to Fri for a longer job.")
 
 
 def book_from_answer(client, job_id, answer):

@@ -161,7 +161,7 @@ def accept(request: Request, quote_id: int, expires: int = 0, sig: str = "", rev
 def tell_owner_accepted(client, quote):
     """Tell the owner a customer accepted, on WhatsApp if we can, otherwise by text."""
     label, total = quote_label(quote.number), money(quote.total_pence)
-    text = f"Good news: {quote.customer_name} accepted quote {label} for {total}. Message Jack to book it in."
+    text = f"Good news: {quote.customer_name} accepted quote {label} for {total}. Send BOOK {label} to Jack to book it in."
     if settings.WHATSAPP_NUMBER and settings.WHATSAPP_ACCEPTED_TEMPLATE and whatsapp_alerts_on(client.id):
         try:
             message_sid = send_template(

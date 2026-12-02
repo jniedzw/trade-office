@@ -827,6 +827,62 @@ def test_a_client_cant_book_another_clients_job(monkeypatch, tmp_path):
     assert text == "There's no job J1 for Other Plumbing."
 
 
+def accepted_test_quote(phone="+447700900123"):
+    """Save quote Q1 for Mrs Patel, sent to her mobile and accepted, and return its ID."""
+    quote_id = database.save_quote(1, "Mrs Patel", "Bathroom refit", "BR", 149750)
+    database.finish_quote(1, quote_id)
+    database.mark_quote_sent(quote_id, phone)
+    database.accept_quote(quote_id)
+    return quote_id
+
+
+def test_book_it_in_from_an_accepted_quote(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    quote_id = accepted_test_quote()
+    monkeypatch.setattr(whatsapp, "read_booking", lambda message, now_uk: (MONDAY_9AM, None))
+
+    # What the Book it in button sends: no need to type the customer in again.
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "BOOK Q1")
+    assert text.startswith("When's Mrs Patel's job?")
+
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "monday 9am")
+    assert text == "Booked: Mrs Patel, Bathroom refit, Mon 9 Nov, 9am."
+    job = database.get_job(1)
+    # The job has her mobile for the day-before reminder, and is linked to the quote.
+    assert job.status == "booked" and job.customer_phone == "+447700900123"
+    assert database.get_quote(quote_id).job_id == job.id
+
+
+def test_book_a_quote_and_its_time_in_one_message(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    accepted_test_quote()
+    monkeypatch.setattr(whatsapp, "read_booking", lambda message, now_uk: (MONDAY_9AM, None))
+
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "book q1 monday 9am")
+
+    assert text == "Booked: Mrs Patel, Bathroom refit, Mon 9 Nov, 9am."
+
+
+def test_booking_a_quote_from_a_job_uses_that_job(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    job_id = log_test_job()
+    quote_id = database.save_quote(1, "Mrs Jones", "Radiator", "RAD", 25000, job_id=job_id)
+    monkeypatch.setattr(whatsapp, "read_booking", lambda message, now_uk: (MONDAY_9AM, None))
+
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", f"BOOK Q{quote_id} monday 9am")
+
+    assert text == "Booked: Mrs Jones, Leaking radiator, Mon 9 Nov, 9am."
+    assert database.get_job(2) is None
+
+
+def test_booking_a_quote_that_isnt_theirs(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "BOOK Q7")
+
+    assert text == "There's no quote Q7 for Test Plumbing."
+
+
 def test_week_lists_booked_jobs(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
     log_test_job()

@@ -55,6 +55,8 @@ def test_accepted_template_follows_whatsapps_rules():
     assert not body.startswith("{{") and not body.endswith("}}")
     assert all(whatsapp.is_new_command(button["id"]) for button in ACCEPTED["actions"])
     assert set(accepted_template()["variables"]) == {"1", "2", "3"}
+    # The button sends the quote number back, so Jack knows which job to book.
+    assert ACCEPTED["actions"][0]["id"] == "BOOK {{2}}"
 
 
 def test_monthly_template_follows_whatsapps_rules():

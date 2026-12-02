@@ -80,9 +80,10 @@ WEEKLY = {
 
 
 # Sent when a customer accepts a quote on their quote page. Jack messages first here too.
+# {{2}} is the quote number, so the button sends BOOK Q12 and Jack knows which job.
 ACCEPTED = {
     "body": "Good news: {{1}} accepted quote {{2}} for {{3}}. Tap below to book it in.",
-    "actions": [{"title": "Book it in", "id": "BOOK"}],
+    "actions": [{"title": "Book it in", "id": "BOOK {{2}}"}],
 }
 
 
