@@ -1338,7 +1338,7 @@ def test_send_asks_for_a_mobile_when_there_isnt_one(monkeypatch, tmp_path):
     database.finish_quote(1, 1)
 
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "SEND Q1")
-    assert text == "What's Mrs Jones's mobile number? I'll text them the quote."
+    assert text == "What's Mrs Jones's mobile number? Type it or share their contact, and I'll text them the quote."
 
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "0151 496 0000")
     assert text.startswith("That doesn't look like a UK mobile")
@@ -1346,6 +1346,44 @@ def test_send_asks_for_a_mobile_when_there_isnt_one(monkeypatch, tmp_path):
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "07700 900456")
     assert text.startswith("Sent quote Q1 to Mrs Jones (+447700900456)")
     assert [to for to, body in texts] == ["+447700900456"]
+
+
+# A contact shared from an iPhone, as WhatsApp sends it: a landline and a mobile.
+CONTACT_CARD = (
+    b"BEGIN:VCARD\r\nVERSION:3.0\r\nN:Jones;Mrs;;;\r\nFN:Mrs Jones\r\n"
+    b"TEL;type=HOME:0151 496 0000\r\nitem1.TEL;type=CELL;waid=447700900456:+44 7700 900456\r\nEND:VCARD\r\n"
+)
+
+
+def test_mobile_from_a_contact_card():
+    assert whatsapp.mobile_from_card(CONTACT_CARD) == "+447700900456"
+    assert whatsapp.mobile_from_card(b"BEGIN:VCARD\nTEL:0151 496 0000\nEND:VCARD") is None
+    assert whatsapp.mobile_from_card(None) is None
+
+
+def test_a_shared_contact_answers_whats_their_mobile(monkeypatch, tmp_path):
+    use_quote_links(monkeypatch, tmp_path)
+    texts = use_sms_log(monkeypatch)
+    database.finish_quote(1, 1)
+    monkeypatch.setattr(whatsapp, "download_media", lambda link, max_bytes=None: CONTACT_CARD)
+    whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "SEND Q1")
+
+    card = [("https://api.twilio.com/card", "text/vcard")]
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "", card)
+
+    assert text.startswith("Sent quote Q1 to Mrs Jones (+447700900456)")
+    assert [to for to, body in texts] == ["+447700900456"]
+
+
+def test_a_contact_with_no_mobile_or_nothing_asked(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    card = [("https://api.twilio.com/card", "text/vcard")]
+
+    monkeypatch.setattr(whatsapp, "download_media", lambda link, max_bytes=None: b"TEL:0151 496 0000")
+    assert whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "", card).text == whatsapp.CARD_NO_MOBILE
+
+    monkeypatch.setattr(whatsapp, "download_media", lambda link, max_bytes=None: CONTACT_CARD)
+    assert whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "", card).text == whatsapp.CARD_NOT_ASKED
 
 
 def test_a_draft_cant_be_sent(monkeypatch, tmp_path):

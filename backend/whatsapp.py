@@ -933,7 +933,7 @@ def send_reply(client, details):
     phone = customer_mobile(quote)
     if phone is None:
         ask_question(client.id, "customer_mobile", quote.id)
-        return Reply(f"What's {quote.customer_name}'s mobile number? I'll text them the quote.")
+        return Reply(f"What's {quote.customer_name}'s mobile number? Type it or share their contact, and I'll text them the quote.")
     return send_quote_to(client, quote, phone)
 
 
@@ -1185,6 +1185,30 @@ COMMANDS = {
 
 # Photo types Claude can read.
 PHOTO_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
+# A contact shared on WhatsApp arrives as a small vCard file.
+CONTACT_TYPES = {"text/vcard", "text/x-vcard"}
+MAX_CARD_BYTES = 100 * 1024
+CARD_NO_MOBILE = "I couldn't find a UK mobile in that contact. Please type the number, like 07700 900123."
+CARD_NOT_ASKED = (
+    "Thanks, but I wasn't asking for a number just then. Share the contact when I ask for a "
+    "customer's mobile, or type it with the job, like: LOG Mrs Jones, leaking tap, 07700 900123"
+)
+
+
+def mobile_from_card(card):
+    """Return the first UK mobile in a vCard, as +447..., or None.
+
+    Phone lines look like "TEL;TYPE=CELL:+44 7700 900123", sometimes with "item1." in front.
+    """
+    if not card:
+        return None
+    for line in card.decode("utf-8", errors="ignore").splitlines():
+        name, _, value = line.partition(":")
+        if name.split(".")[-1].upper().startswith("TEL"):
+            mobile = uk_mobile(value, value)
+            if mobile is not None:
+                return mobile
+    return None
 
 # Commands that can use photos sent just before them without a caption.
 USES_HELD_PHOTOS = {"PRICES", "PRICE", "SETUP", "QUOTE", "LOG"}
@@ -1253,6 +1277,15 @@ def whatsapp_reply(sender, body="", media=()):
     # Any AI calls for this message are logged against this client.
     ai.current_client_id.set(client.id)
 
+    # A shared contact counts as its mobile typed out, so it can answer "What's their mobile?".
+    cards = [link for link, kind in media if kind in CONTACT_TYPES]
+    if cards:
+        mobile = mobile_from_card(download_media(cards[0], max_bytes=MAX_CARD_BYTES))
+        if mobile is None:
+            return Reply(CARD_NO_MOBILE)
+        body = f"{body.strip()} {mobile}".strip()
+        media = [(link, kind) for link, kind in media if kind not in CONTACT_TYPES]
+
     voice_notes = [(link, kind) for link, kind in media if kind.startswith("audio/")]
     if voice_notes and not body.strip():
         return voice_reply(sender, *voice_notes[0])
@@ -1282,6 +1315,8 @@ def whatsapp_reply(sender, body="", media=()):
     question = pop_question(client.id)
     if question is not None and not is_new_command(command):
         return answer_question(client, question, body)
+    if cards and question is None:
+        return Reply(CARD_NOT_ASKED)
 
     # The first word picks the command, so it can be followed by a space or a new line.
     first_word = command.split()[0] if command else ""
