@@ -966,6 +966,29 @@ def quotes_to_chase(now):
         return session.exec(statement).all()
 
 
+# Accepted quotes older than this aren't offered by BOOK: they've been dealt with some other way.
+BOOK_WITHIN_DAYS = 60
+
+
+def quotes_to_book(client_id):
+    """Return recent quotes customers have accepted whose job isn't booked or invoiced yet, newest first."""
+    with Session(engine) as session:
+        statement = (
+            select(Quote)
+            .where(Quote.client_id == client_id, Quote.accepted_at != None)  # noqa: E711
+            .where(Quote.accepted_at >= now_utc() - timedelta(days=BOOK_WITHIN_DAYS))
+            .order_by(Quote.accepted_at.desc())
+        )
+        quotes = session.exec(statement).all()
+        invoiced = set(session.exec(select(Invoice.quote_id).where(Invoice.client_id == client_id)).all())
+        # A quote made from a job counts until that job is booked; one with no job until it's invoiced.
+        return [
+            quote for quote in quotes
+            if quote.id not in invoiced
+            and (quote.job_id is None or session.get(Job, quote.job_id).status in ("logged", "quoted"))
+        ]
+
+
 def mark_quote(quote_id, field):
     """Record now in one of a quote's follow-up fields: nudge_asked_at or nudged_at."""
     with Session(engine) as session:

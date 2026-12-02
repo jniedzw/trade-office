@@ -18,6 +18,7 @@ from alerts import alert_james, try_send, warn_bank_change
 from database import (
     create_admin_link,
     quotes_for_job,
+    quotes_to_book,
     mark_reminded,
     is_opted_out,
     mark_quote_sent,
@@ -607,6 +608,8 @@ def answer_question(client, question, answer):
         return book_from_answer(client, quote_id, answer)
     if asked == "new_booking":
         return book_reply(client, answer)
+    if asked == "book_choice":
+        return book_choice_answer(client, answer)
     if asked == "job_done":
         return done_reply(client, answer)
     if asked == "customer_mobile":
@@ -806,8 +809,7 @@ def book_reply(client, details):
     if read_number(first, ("Q",), need_prefix=True) is not None:
         return book_quote(client, first, when_text)
     if details.strip() == "":
-        ask_question(client.id, "new_booking", 0)
-        return Reply("Tell me the job and when: who it's for, the work, and the day and time.")
+        return book_choices(client)
 
     # A new job and its time in one message, like "Mrs Jones, leaking rad, Monday 9am".
     if too_many_jobs(client):
@@ -816,6 +818,35 @@ def book_reply(client, details):
     if job is None:
         return Reply(BOOK_HELP)
     return book_from_answer(client, save_job(client.id, **job), details)
+
+
+# How many accepted quotes BOOK offers to choose from.
+MAX_BOOK_CHOICES = 5
+
+
+def book_choices(client):
+    """For a bare BOOK, offer the accepted quotes that aren't booked yet, so nothing needs remembering."""
+    waiting = quotes_to_book(client.id)
+    if len(waiting) == 1:
+        return book_quote(client, quote_label(waiting[0].number), "")
+    if not waiting:
+        ask_question(client.id, "new_booking", 0)
+        return Reply("Tell me the job and when: who it's for, the work, and the day and time.")
+    ask_question(client.id, "book_choice", 0)
+    lines = [
+        f"{place}. {quote.customer_name}, {quote.title} ({quote_label(quote.number)})"
+        for place, quote in enumerate(waiting[:MAX_BOOK_CHOICES], start=1)
+    ]
+    return Reply("Which job do you want to book in?\n" + "\n".join(lines) + "\nReply with its number, or tell me a new job and when.")
+
+
+def book_choice_answer(client, answer):
+    """Book the quote picked from the BOOK list by its place, like "2", or treat the answer as a booking."""
+    waiting = quotes_to_book(client.id)[:MAX_BOOK_CHOICES]
+    first, _, when_text = answer.strip().partition(" ")
+    if first.isdigit() and 1 <= int(first) <= len(waiting):
+        return book_quote(client, quote_label(waiting[int(first) - 1].number), when_text)
+    return book_reply(client, answer)
 
 
 def book_quote(client, ref, when_text):

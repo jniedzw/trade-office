@@ -875,6 +875,49 @@ def test_booking_a_quote_from_a_job_uses_that_job(monkeypatch, tmp_path):
     assert database.get_job(2) is None
 
 
+def test_book_on_its_own_picks_the_only_accepted_quote(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    accepted_test_quote()
+
+    # What today's Book it in button sends.
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "BOOK")
+
+    assert text.startswith("When's Mrs Patel's job?")
+
+
+def test_book_on_its_own_lists_accepted_quotes_to_pick(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    accepted_test_quote()
+    second = database.save_quote(1, "Mr Khan", "New boiler", "BLR", 220000)
+    database.finish_quote(1, second)
+    database.mark_quote_sent(second, "+447700900124")
+    database.accept_quote(second)
+    # Already booked, so it isn't offered.
+    booked = database.save_quote(1, "Mrs Jones", "Radiator", "RAD", 25000, job_id=log_test_job())
+    database.accept_quote(booked)
+    database.book_job(1, MONDAY_9AM)
+    monkeypatch.setattr(whatsapp, "read_booking", lambda message, now_uk: (MONDAY_9AM, None))
+
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "BOOK")
+    assert text == (
+        "Which job do you want to book in?\n1. Mr Khan, New boiler (Q2)\n"
+        "2. Mrs Patel, Bathroom refit (Q1)\nReply with its number, or tell me a new job and when."
+    )
+
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "2 monday 9am")
+    assert text == "Booked: Mrs Patel, Bathroom refit, Mon 9 Nov, 9am."
+
+
+def test_book_with_nothing_accepted_asks_for_the_job(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    # Already invoiced, so the job's been done: nothing to book.
+    database.save_invoice(1, accepted_test_quote(), "1 Test Street")
+
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "BOOK")
+
+    assert text == "Tell me the job and when: who it's for, the work, and the day and time."
+
+
 def test_booking_a_quote_that_isnt_theirs(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
 
