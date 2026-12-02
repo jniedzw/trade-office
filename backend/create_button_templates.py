@@ -125,7 +125,7 @@ def monthly_template():
 def accepted_template():
     """Return what the Content API needs to create the quote-accepted template."""
     return {
-        "friendly_name": "quote_accepted",
+        "friendly_name": "quote_accepted_book",
         "language": "en",
         "variables": {"1": "Mrs Jones", "2": "Q12", "3": "£1,250.50"},
         "types": {"twilio/quick-reply": ACCEPTED},
@@ -146,7 +146,7 @@ def weekly_template():
 # Templates Jack sends first, which Meta must approve: their name at Meta, and how to make them.
 NEEDS_APPROVAL = {
     "WHATSAPP_WEEKLY_TEMPLATE": ("weekly_update", weekly_template),
-    "WHATSAPP_ACCEPTED_TEMPLATE": ("quote_accepted", accepted_template),
+    "WHATSAPP_ACCEPTED_TEMPLATE": ("quote_accepted_book", accepted_template),
     "WHATSAPP_MONTHLY_TEMPLATE": ("monthly_summary", monthly_template),
     "WHATSAPP_NUDGE_TEMPLATE": ("quote_nudge", nudge_template),
 }
