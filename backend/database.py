@@ -1109,11 +1109,13 @@ OPEN_WITHIN_DAYS = 60
 
 
 def open_quotes(client_id):
-    """Return this client's recent quotes the customer hasn't accepted yet, newest first."""
+    """Return this client's recent quotes not accepted or invoiced yet, newest first."""
     with Session(engine) as session:
+        invoiced = select(Invoice.quote_id).where(Invoice.client_id == client_id)
         statement = (
             select(Quote)
             .where(Quote.client_id == client_id, Quote.accepted_at == None)  # noqa: E711
+            .where(Quote.id.not_in(invoiced))
             .where(Quote.time >= now_utc() - timedelta(days=OPEN_WITHIN_DAYS))
             .order_by(Quote.id.desc())
         )

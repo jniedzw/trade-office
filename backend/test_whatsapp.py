@@ -1614,7 +1614,7 @@ def test_a_group_title_typed_or_tapped_works_too(monkeypatch, tmp_path):
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "money")
 
     # No template set up, so the plain-text version of the Money menu.
-    assert text == "Money:\nOWED: Unpaid invoices, oldest first\nPAID: Record a payment"
+    assert text == "Money:\nOWED: Unpaid invoices, oldest first\nPAID: Record a payment\nQUOTES: Drafts, ready to send, and waiting"
 
 
 def test_the_briefing_shows_today_and_whats_owed(monkeypatch, tmp_path):

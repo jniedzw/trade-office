@@ -12,6 +12,7 @@ from fastapi.templating import Jinja2Templates
 import settings
 from alerts import try_send, warn_bank_change
 from database import (
+    open_quotes,
     accept_quote,
     get_client,
     get_quote,
@@ -337,6 +338,7 @@ def money_page(request: Request):
         owed_total=money(sum(invoice["total_pence"] for invoice in unpaid_invoices(client.id))),
         paid_this_month=money(paid), money=money, invoice_label=invoice_label,
         day_name=lambda moment: day_name(to_uk(moment)),
+        quotes=open_quotes(client.id), quote_label=quote_label,
     )
 
 

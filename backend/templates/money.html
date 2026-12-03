@@ -21,6 +21,21 @@
   {% endfor %}
 </div>
 
+<h2>Open quotes</h2>
+<div class="card">
+  {% for quote in quotes %}
+  <div class="job money-line">
+    <span><strong>{{ quote.customer_name }}</strong>: <a class="name" href="/my/quotes/{{ quote.id }}.pdf">{{ quote.title }}</a><br>
+      {% if quote.sent_at %}<span class="muted">Sent {{ day_name(quote.sent_at) }}</span>
+      {% elif quote.status == "final" %}<span class="tag">Ready to send</span>
+      {% else %}<span class="tag">Draft</span>{% endif %}</span>
+    <span><strong>{{ money(quote.total_pence) }}</strong> <span class="tag">{{ quote_label(quote.number) }}</span></span>
+  </div>
+  {% else %}
+  <p class="muted">No open quotes.</p>
+  {% endfor %}
+</div>
+
 <h2>All invoices</h2>
 <div class="card">
   {% for invoice, quote in invoices %}

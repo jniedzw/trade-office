@@ -539,6 +539,11 @@ def test_money_page(monkeypatch, tmp_path):
     assert '<span class="big">£1,250.50</span><span class="small">owed to you' in text
     assert '<span class="big">£85.00</span><span class="small">paid this month' in text
     assert 'INV-0002</a>: Mr Smith, £85.00' in text
+    # Invoiced quotes are done with, so only the new draft is an open quote.
+    assert "No open quotes." in text
+    database.save_quote(1, "Mr Khan", "New boiler", "BLR", 220000)
+    text = client.get("/money", headers=as_cookie(log_in())).text
+    assert ">New boiler</a>" in text and '<span class="tag">Draft</span>' in text and "Mrs Jones</strong>: " not in text
 
 
 def test_download_gives_a_spreadsheet_file(monkeypatch, tmp_path):

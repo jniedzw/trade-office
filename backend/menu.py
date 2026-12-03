@@ -19,6 +19,7 @@ MENU_GROUPS = {
     "MONEY": ("Money", [
         ("Who owes me", "OWED", "Unpaid invoices, oldest first"),
         ("Mark as paid", "PAID", "Record a payment"),
+        ("My quotes", "QUOTES", "Drafts, ready to send, and waiting"),
     ]),
     "MORE": ("More", [
         ("My prices", "PRICES", "See your saved prices"),
@@ -33,7 +34,7 @@ MENU_CHOICES = [choice for title, choices in MENU_GROUPS.values() for choice in 
 # Commands reached another way: by buttons, or typed with a quote number.
 NOT_IN_MENU = [
     "FINAL", "CHANGE", "INVOICE", "PRICE", "MARKUP", "ALERTS", "EXPORT",
-    "MOVE", "CANCEL", "UNDO", "SEND", "QUOTES", "REMIND", "MENU", "MONTH", "SETUP", "NUDGE", "REMINDERS",
+    "MOVE", "CANCEL", "UNDO", "SEND", "REMIND", "MENU", "MONTH", "SETUP", "NUDGE", "REMINDERS",
 ]
 
 def group_text(group):
