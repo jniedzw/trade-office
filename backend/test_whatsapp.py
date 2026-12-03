@@ -245,6 +245,37 @@ def test_invoice_without_an_address_asks_for_one(monkeypatch, tmp_path):
     assert database.get_invoice_for_quote(1).customer_address == "12 Test Road\nLiverpool"
 
 
+def test_invoice_on_its_own_offers_quotes_accepted_first(monkeypatch, tmp_path):
+    use_final_quote(monkeypatch, tmp_path)
+    accepted = database.save_quote(1, "Mr Khan", "New boiler", "BLR", 220000)
+    database.finish_quote(1, accepted)
+    database.accept_quote(accepted)
+    database.save_quote(1, "Mrs Patel", "Shower", "SHW", 60000)  # a draft, so not offered
+
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "invoice")
+    assert text == (
+        "Which quote shall I make an invoice for?\n1. Q2 Mr Khan, New boiler, £2,200.00, accepted\n"
+        "2. Q1 Mrs Jones, Bathroom refit, £1,250.50\nReply with its number."
+    )
+
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "2")
+    assert text.startswith("What's Mrs Jones's address?")
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "12 Test Road\nLiverpool")
+    assert text.startswith("Invoice INV-0001 saved for Mrs Jones")
+
+    # Invoiced, so it isn't offered again.
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "INVOICE")
+    assert "Mrs Jones" not in text and "1. Q2 Mr Khan" in text
+
+
+def test_invoice_with_nothing_ready(monkeypatch, tmp_path):
+    use_quote_links(monkeypatch, tmp_path)
+
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "INVOICE")
+
+    assert text == "No quotes are ready to invoice. Send QUOTES to see your quotes."
+
+
 def test_a_command_instead_of_an_answer_forgets_the_question(monkeypatch, tmp_path):
     use_final_quote(monkeypatch, tmp_path)
     whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "INVOICE 1")
@@ -1614,7 +1645,7 @@ def test_a_group_title_typed_or_tapped_works_too(monkeypatch, tmp_path):
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "money")
 
     # No template set up, so the plain-text version of the Money menu.
-    assert text == "Money:\nOWED: Unpaid invoices, oldest first\nPAID: Record a payment\nQUOTES: Drafts, ready to send, and waiting"
+    assert text == "Money:\nOWED: Unpaid invoices, oldest first\nPAID: Record a payment\nQUOTES: Drafts, ready to send, and waiting\nINVOICE: From a final quote"
 
 
 def test_the_briefing_shows_today_and_whats_owed(monkeypatch, tmp_path):

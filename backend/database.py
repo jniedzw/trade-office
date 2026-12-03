@@ -1122,6 +1122,22 @@ def open_quotes(client_id):
         return session.exec(statement).all()
 
 
+def quotes_to_invoice(client_id):
+    """Return recent final quotes with no invoice yet: accepted ones first, then newest first."""
+    with Session(engine) as session:
+        invoiced = select(Invoice.quote_id).where(Invoice.client_id == client_id)
+        statement = (
+            select(Quote)
+            .where(Quote.client_id == client_id, Quote.status == "final")
+            .where(Quote.id.not_in(invoiced))
+            .where(Quote.time >= now_utc() - timedelta(days=OPEN_WITHIN_DAYS))
+            .order_by(Quote.id.desc())
+        )
+        quotes = session.exec(statement).all()
+    # sorted keeps the newest-first order within each part.
+    return sorted(quotes, key=lambda quote: quote.accepted_at is None)
+
+
 def quotes_waiting(client_id):
     """Return this client's quotes sent to a customer but not yet accepted, oldest first."""
     with Session(engine) as session:

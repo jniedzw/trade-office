@@ -20,6 +20,7 @@ from database import (
     quotes_for_job,
     open_quotes,
     quotes_to_book,
+    quotes_to_invoice,
     mark_reminded,
     is_opted_out,
     mark_quote_sent,
@@ -310,12 +311,36 @@ def invoice_reply(client, details):
     With no address, as when the tradesperson taps Make invoice, Jack asks for one.
     """
     first_line, *address_lines = details.strip().splitlines() or [""]
+    if all(word in NOT_A_QUOTE for word in first_line.upper().split()):
+        return invoice_choices(client)
     quote, problem = find_quote(client, first_line, "final")
     if problem:
         return problem
     if quote is None:
         return Reply(INVOICE_HELP)
     return invoice_for(client, quote, address_from(address_lines))
+
+
+def invoice_choices(client):
+    """Offer the final quotes with no invoice yet, accepted ones first, so nothing needs remembering."""
+    ready = quotes_to_invoice(client.id)[:MAX_LISTED]
+    if not ready:
+        return Reply("No quotes are ready to invoice. Send QUOTES to see your quotes.")
+    ask_question(client.id, "invoice_choice", 0)
+    lines = [
+        f"{place}. {quote_line(quote)}{', accepted' if quote.accepted_at else ''}"
+        for place, quote in enumerate(ready, start=1)
+    ]
+    return Reply("Which quote shall I make an invoice for?\n" + "\n".join(lines) + "\nReply with its number.")
+
+
+def invoice_choice_answer(client, answer):
+    """Invoice the quote picked from the INVOICE list by its place, like "2", or treat the answer as INVOICE."""
+    ready = quotes_to_invoice(client.id)[:MAX_LISTED]
+    picked = answer.strip()
+    if picked.isdigit() and 1 <= int(picked) <= len(ready):
+        return invoice_for(client, ready[int(picked) - 1], "")
+    return invoice_reply(client, answer)
 
 
 def invoice_for(client, quote, address):
@@ -355,7 +380,7 @@ def is_new_command(command):
     to 1300"), so only messages that can't be an answer count as commands.
     """
     words = command.split()
-    if command in ("QUOTES", "ALERTS ON", "ALERTS OFF", "PRICES", "HELP", "OWED", "PAID", "WEEK", "EXPORT", "PAGE", "DONE", "UNDO", "REMIND", "MONTH", "MONTH LAST", "SETUP"):
+    if command in ("QUOTES", "INVOICE", "ALERTS ON", "ALERTS OFF", "PRICES", "HELP", "OWED", "PAID", "WEEK", "EXPORT", "PAGE", "DONE", "UNDO", "REMIND", "MONTH", "MONTH LAST", "SETUP"):
         return True
     if words[:1] == ["MENU"]:
         return True
@@ -613,6 +638,8 @@ def answer_question(client, question, answer):
         return book_choice_answer(client, answer)
     if asked == "send_choice":
         return send_choice_answer(client, answer)
+    if asked == "invoice_choice":
+        return invoice_choice_answer(client, answer)
     if asked == "job_done":
         return done_reply(client, answer)
     if asked == "customer_mobile":

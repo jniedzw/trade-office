@@ -20,6 +20,7 @@ MENU_GROUPS = {
         ("Who owes me", "OWED", "Unpaid invoices, oldest first"),
         ("Mark as paid", "PAID", "Record a payment"),
         ("My quotes", "QUOTES", "Drafts, ready to send, and waiting"),
+        ("Make an invoice", "INVOICE", "From a final quote"),
     ]),
     "MORE": ("More", [
         ("My prices", "PRICES", "See your saved prices"),
@@ -33,7 +34,7 @@ MENU_CHOICES = [choice for title, choices in MENU_GROUPS.values() for choice in 
 
 # Commands reached another way: by buttons, or typed with a quote number.
 NOT_IN_MENU = [
-    "FINAL", "CHANGE", "INVOICE", "PRICE", "MARKUP", "ALERTS", "EXPORT",
+    "FINAL", "CHANGE", "PRICE", "MARKUP", "ALERTS", "EXPORT",
     "MOVE", "CANCEL", "UNDO", "SEND", "REMIND", "MENU", "MONTH", "SETUP", "NUDGE", "REMINDERS",
 ]
 
@@ -51,7 +52,7 @@ HELP_TEXT = (
     "QUOTES to see your open quotes\n"
     "SEND Q6 to text a final quote to the customer, or SEND on its own to pick one\n"
     "NUDGE Q6 to send the customer a friendly follow-up about a quote\n"
-    "INVOICE Q6, or INVOICE and the customer's name\n"
+    "INVOICE Q6, or INVOICE and the customer's name, or INVOICE on its own to pick one\n"
     "BOOK and the job and when, to book it in\n"
     "WEEK to see what's on\n"
     "REMINDERS OFF to stop texting customers the day before a job (REMINDERS ON to start again)\n"
