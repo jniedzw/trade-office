@@ -1,6 +1,6 @@
 import whatsapp
 from create_button_templates import (
-    ACCEPTED, MAIN_MENU, MENU_NAMES, TEMPLATES, WEEKLY, accepted_template, menu_template, template,
+    ACCEPTED, MAIN_MENU, MENU_NAMES, MONTHLY, NUDGE, TEMPLATES, WEEKLY, accepted_template, menu_template, template,
 )
 
 
@@ -65,3 +65,10 @@ def test_monthly_template_follows_whatsapps_rules():
     assert not body.startswith("{{") and not body.endswith("}}")
     assert all(whatsapp.is_new_command(button["id"]) for button in MONTHLY["actions"])
     assert set(monthly_template()["variables"]) == {"1", "2"}
+
+
+def test_no_template_meta_approves_starts_or_ends_with_a_gap():
+    # Meta rejected the first nudge template for starting with {{1}}.
+    for made in (WEEKLY, ACCEPTED, MONTHLY, NUDGE):
+        body = made["body"].strip()
+        assert not body.startswith("{{") and not body.endswith("}}"), body

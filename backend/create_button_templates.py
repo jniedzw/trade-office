@@ -97,7 +97,8 @@ MONTHLY = {
 # Sent a few days after a quote went out, if the customer hasn't accepted it. {{2}} is the quote
 # number, so the button sends NUDGE Q12 back to us.
 NUDGE = {
-    "body": "{{1}} hasn't replied to quote {{2}} yet. Want me to send them a friendly follow-up?",
+    # Meta rejects a template that starts or ends with a gap, so it starts with "Hi".
+    "body": "Hi, it's Jack. {{1}} hasn't replied to quote {{2}} yet. Want me to send them a friendly follow-up?",
     "actions": [{"title": "Send nudge", "id": "NUDGE {{2}}"}],
 }
 
@@ -105,7 +106,7 @@ NUDGE = {
 def nudge_template():
     """Return what the Content API needs to create the quote-nudge template."""
     return {
-        "friendly_name": "quote_nudge",
+        "friendly_name": "quote_nudge_jack",
         "language": "en",
         "variables": {"1": "Mrs Jones", "2": "Q12"},
         "types": {"twilio/quick-reply": NUDGE},
@@ -148,7 +149,7 @@ NEEDS_APPROVAL = {
     "WHATSAPP_WEEKLY_TEMPLATE": ("weekly_update", weekly_template),
     "WHATSAPP_ACCEPTED_TEMPLATE": ("quote_accepted_book", accepted_template),
     "WHATSAPP_MONTHLY_TEMPLATE": ("monthly_summary", monthly_template),
-    "WHATSAPP_NUDGE_TEMPLATE": ("quote_nudge", nudge_template),
+    "WHATSAPP_NUDGE_TEMPLATE": ("quote_nudge_jack", nudge_template),
 }
 
 
