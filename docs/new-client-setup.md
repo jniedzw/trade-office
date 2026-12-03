@@ -11,7 +11,8 @@ Tick each box as you go. Never paste a client's real numbers, bank details or ad
 Do these before asking the client for anything, so it's clearly a business arrangement from the start.
 
 - [ ] Your own checks done: insurance in place, ICO fee paid, business address on the website
-- [ ] Send the agreement from hello@askjack.uk (same wording as askjack.uk/terms), and get it signed
+- [ ] Fill in the top of the agreement PDF (`Ask-Jack-customer-agreement-BLANK.pdf`): their name, business, plan, any agreed price, start date. Sign and date both "for Ask Jack" and "for the Processor" lines
+- [ ] Email it from hello@askjack.uk. They fill in their email, sign both "by you" and "for the Controller" lines, and send it back. On a phone: open the PDF, tap the pen or Markup icon, and sign with a finger
 - [ ] Send the Stripe payment link, and see the first payment or trial start in Stripe
 
 ## 1. A week before: collect what you need
@@ -101,11 +102,11 @@ Book it for a time that suits them in UK time (UK is 5 hours ahead of New York, 
 ### a. Divert missed calls to Jack
 
 - [ ] They dial this and press call, using their new Twilio number in full:
-      `**61*+447XXXXXXXXX#`
-      This sends calls they don't answer to Jack. It replaces their voicemail.
-- [ ] If calls ring for too short a time, use `**61*+447XXXXXXXXX*11*20#` instead (rings for 20 seconds first).
-- [ ] Optional, if they want them too:
-  - busy (they decline or are on a call): `**67*+447XXXXXXXXX#`
+      `**004*+447XXXXXXXXX#`
+      This sends calls they miss, decline, or get while their phone is off to Jack, as the agreement says. It replaces their voicemail.
+- [ ] If their network rejects it, set the three one at a time instead:
+  - not answered: `**61*+447XXXXXXXXX#` (or `**61*+447XXXXXXXXX*11*20#` to ring for 20 seconds first)
+  - declined or on a call: `**67*+447XXXXXXXXX#`
   - phone off or no signal: `**62*+447XXXXXXXXX#`
 - [ ] Check it worked: dial `*#61#` and press call. It should show the new number.
 
