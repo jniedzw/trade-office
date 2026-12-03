@@ -6,6 +6,14 @@ Tick each box as you go. Never paste a client's real numbers, bank details or ad
 
 ---
 
+## 0. First: your side and the paperwork
+
+Do these before asking the client for anything, so it's clearly a business arrangement from the start.
+
+- [ ] Your own checks done: insurance in place, ICO fee paid, business address on the website
+- [ ] Send the agreement from hello@askjack.uk (same wording as askjack.uk/terms), and get it signed
+- [ ] Send the Stripe payment link, and see the first payment or trial start in Stripe
+
 ## 1. A week before: collect what you need
 
 Send the client this list and ask them to reply in one message (or fill it in together on a call).
@@ -31,12 +39,6 @@ Pro only, for quotes and invoices:
 - [ ] Logo (PNG or JPG) and a colour, if they have them
 - [ ] Their Google review link, if they want review requests
 - [ ] Their price list: a photo, a list, or a few common jobs and prices
-
-Paperwork:
-
-- [ ] Agreement signed (same wording as askjack.uk/terms)
-- [ ] Payment set up (Stripe payment link)
-- [ ] Your own checks done: insurance in place, ICO fee paid, business address on the website
 
 ### Message to send them
 
@@ -142,10 +144,28 @@ Pro only:
 
 ## 5. After the call
 
+- [ ] Send the welcome message below the same day
 - [ ] Note the setup date, plan and price in Notion
 - [ ] Message them the next day: "Any missed calls yet? All OK?"
 - [ ] For the first week, check Render's logs once a day for anything red
 - [ ] Only deploy in the evening from now on, as a deploy drops calls for 1–2 minutes
+
+### Welcome message
+
+Copy this into WhatsApp after the call, so they have everything in one place.
+
+```
+Thanks {first name}, you're all set up! From now on, any call you don't answer gets a text back from {business} within seconds, and you'll get a WhatsApp alert saying who rang.
+
+A few things worth keeping:
+- Say "hi" to Jack any time for your day and the menu
+- Send HELP to Jack for everything you can ask him
+- Send UNDO if Jack gets something wrong
+- The full guide: askjack.uk/guide
+- To switch it off, dial ##002# and press call
+
+Anything at all, message me here or email hello@askjack.uk. I'll check in tomorrow to see how it's going.
+```
 
 ## If something doesn't work
 
