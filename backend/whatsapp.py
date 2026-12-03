@@ -18,6 +18,7 @@ from alerts import alert_james, try_send, warn_bank_change
 from database import (
     create_admin_link,
     quotes_for_job,
+    open_quotes,
     quotes_to_book,
     mark_reminded,
     is_opted_out,
@@ -354,7 +355,7 @@ def is_new_command(command):
     to 1300"), so only messages that can't be an answer count as commands.
     """
     words = command.split()
-    if command in ("ALERTS ON", "ALERTS OFF", "PRICES", "HELP", "OWED", "PAID", "WEEK", "EXPORT", "PAGE", "DONE", "UNDO", "REMIND", "MONTH", "MONTH LAST", "SETUP"):
+    if command in ("QUOTES", "ALERTS ON", "ALERTS OFF", "PRICES", "HELP", "OWED", "PAID", "WEEK", "EXPORT", "PAGE", "DONE", "UNDO", "REMIND", "MONTH", "MONTH LAST", "SETUP"):
         return True
     if words[:1] == ["MENU"]:
         return True
@@ -610,6 +611,8 @@ def answer_question(client, question, answer):
         return book_reply(client, answer)
     if asked == "book_choice":
         return book_choice_answer(client, answer)
+    if asked == "send_choice":
+        return send_choice_answer(client, answer)
     if asked == "job_done":
         return done_reply(client, answer)
     if asked == "customer_mobile":
@@ -920,8 +923,61 @@ def cancel_reply(client, details):
     return Reply(f"Cancelled {label}: {job.customer_name}, {job.work}. It's off your diary. Send UNDO if that was a mistake.")
 
 
+# How many quotes a list shows in each part.
+MAX_LISTED = 5
+
+
+def quote_line(quote):
+    """Return one quote as a line for a list, like "Q3 Mrs Patel, Bathroom, £1,497.50"."""
+    return f"{quote_label(quote.number)} {quote.customer_name}, {quote.title}, {money(quote.total_pence)}"
+
+
+def quotes_reply(client):
+    """List the client's open quotes: drafts to check, ones ready to send, and ones waiting for a reply."""
+    quotes = open_quotes(client.id)
+    parts = [
+        ("Drafts to check (FINAL)", [q for q in quotes if q.status == "draft"]),
+        ("Ready to send (SEND)", [q for q in quotes if q.status == "final" and q.sent_at is None]),
+        ("Waiting for a reply (NUDGE)", [q for q in quotes if q.sent_at is not None]),
+    ]
+    lines = []
+    for heading, listed in parts:
+        if listed:
+            lines += ["", f"{heading}:"] + [quote_line(quote) for quote in listed[:MAX_LISTED]]
+            if len(listed) > MAX_LISTED:
+                lines.append(f"...and {len(listed) - MAX_LISTED} more")
+    if not lines:
+        return Reply("No open quotes. Send QUOTE and the job to make one.")
+    return Reply("Your open quotes:\n" + "\n".join(lines) + "\n\nSend the word and the number, like SEND Q3.")
+
+
+# Words that don't say which quote, so "send quote" or "send a quote" means "which one?".
+NOT_A_QUOTE = {"A", "THE", "QUOTE", "QUOTES", "MY", "IT"}
+
+
+def send_choices(client):
+    """Offer the final quotes not sent yet, so nothing needs remembering. Texting needs a pick, even for one."""
+    ready = [q for q in open_quotes(client.id) if q.status == "final" and q.sent_at is None][:MAX_LISTED]
+    if not ready:
+        return Reply("No quotes are ready to send. Send QUOTES to see your drafts.")
+    ask_question(client.id, "send_choice", 0)
+    lines = [f"{place}. {quote_line(quote)}" for place, quote in enumerate(ready, start=1)]
+    return Reply("Which quote shall I text to the customer?\n" + "\n".join(lines) + "\nReply with its number.")
+
+
+def send_choice_answer(client, answer):
+    """Send the quote picked from the SEND list by its place, like "2", or treat the answer as SEND."""
+    ready = [q for q in open_quotes(client.id) if q.status == "final" and q.sent_at is None][:MAX_LISTED]
+    picked = answer.strip()
+    if picked.isdigit() and 1 <= int(picked) <= len(ready):
+        return send_reply(client, quote_label(ready[int(picked) - 1].number))
+    return send_reply(client, answer)
+
+
 def send_reply(client, details):
     """Text a final quote to the customer, asking for their mobile if Jack doesn't have it."""
+    if all(word in NOT_A_QUOTE for word in details.upper().split()):
+        return send_choices(client)
     quote, problem = find_quote(client, details, "final")
     if problem:
         return problem
@@ -1176,6 +1232,7 @@ COMMANDS = {
     "CANCEL": lambda client, rest: cancel_reply(client, rest),
     "UNDO": lambda client, rest: undo_reply(client),
     "SEND": lambda client, rest: send_reply(client, rest),
+    "QUOTES": lambda client, rest: quotes_reply(client),
     "REMIND": lambda client, rest: remind_reply(client, rest),
     "MENU": lambda client, rest: group_reply(client, rest),
     "MONTH": lambda client, rest: Reply(month_reply_text(client, rest, now_utc())),

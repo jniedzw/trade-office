@@ -1104,6 +1104,22 @@ def month_stats(client_id, start, end):
         }
 
 
+# Quotes older than this without an answer have gone cold, so QUOTES and SEND leave them out.
+OPEN_WITHIN_DAYS = 60
+
+
+def open_quotes(client_id):
+    """Return this client's recent quotes the customer hasn't accepted yet, newest first."""
+    with Session(engine) as session:
+        statement = (
+            select(Quote)
+            .where(Quote.client_id == client_id, Quote.accepted_at == None)  # noqa: E711
+            .where(Quote.time >= now_utc() - timedelta(days=OPEN_WITHIN_DAYS))
+            .order_by(Quote.id.desc())
+        )
+        return session.exec(statement).all()
+
+
 def quotes_waiting(client_id):
     """Return this client's quotes sent to a customer but not yet accepted, oldest first."""
     with Session(engine) as session:

@@ -1386,6 +1386,46 @@ def test_a_contact_with_no_mobile_or_nothing_asked(monkeypatch, tmp_path):
     assert whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "", card).text == whatsapp.CARD_NOT_ASKED
 
 
+def test_quotes_lists_open_quotes_by_what_to_do_next(monkeypatch, tmp_path):
+    use_quote_links(monkeypatch, tmp_path)
+    database.mark_quote_sent(final_job_quote(), "+447700900123")
+    ready = database.save_quote(1, "Mr Khan", "New boiler", "BLR", 220000)
+    database.finish_quote(1, ready)
+    accepted = database.save_quote(1, "Mrs Patel", "Shower", "SHW", 60000)
+    database.accept_quote(accepted)
+
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "quotes")
+
+    assert text == (
+        "Your open quotes:\n\nDrafts to check (FINAL):\nQ1 Mrs Jones, Bathroom refit, £1,250.50\n"
+        "\nReady to send (SEND):\nQ3 Mr Khan, New boiler, £2,200.00\n"
+        "\nWaiting for a reply (NUDGE):\nQ2 Mrs Jones, Radiator, £450.00\n"
+        "\nSend the word and the number, like SEND Q3."
+    )
+
+
+def test_send_quote_offers_the_quotes_ready_to_send(monkeypatch, tmp_path):
+    use_quote_links(monkeypatch, tmp_path)
+    texts = use_sms_log(monkeypatch)
+    final_job_quote()
+
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "send quote")
+    assert text == "Which quote shall I text to the customer?\n1. Q2 Mrs Jones, Radiator, £450.00\nReply with its number."
+    # Nothing goes to a customer until the trade picks.
+    assert texts == []
+
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "1")
+    assert text.startswith("Sent quote Q2 to Mrs Jones (+447700900123)")
+
+
+def test_send_with_nothing_ready(monkeypatch, tmp_path):
+    use_quote_links(monkeypatch, tmp_path)
+
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "SEND")
+
+    assert text == "No quotes are ready to send. Send QUOTES to see your drafts."
+
+
 def test_a_draft_cant_be_sent(monkeypatch, tmp_path):
     use_quote_links(monkeypatch, tmp_path)
 
