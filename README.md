@@ -147,6 +147,10 @@ To receive real calls, expose the app with ngrok and set your Twilio number's "A
 - Logins come from one-time links that work for 15 minutes, and only a hash of each token is stored. Admin logins last 12 hours.
 - Call records are deleted after 12 months by a background job (APScheduler) that runs nightly and at every start. Opt-outs are kept, so a STOP is never forgotten. The job also counts the old records Twilio still holds, as a dry run before it starts deleting those too.
 
+## Setting up a client
+
+The step-by-step checklist for onboarding a new tradesperson, from buying their Twilio number to the live test call, is in [docs/new-client-setup.md](docs/new-client-setup.md).
+
 ## Roadmap
 
 - **Now:** a first trial with a real tradesperson, then a 7-day reliability run
