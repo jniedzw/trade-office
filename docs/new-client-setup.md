@@ -38,6 +38,29 @@ Paperwork:
 - [ ] Payment set up (Stripe payment link)
 - [ ] Your own checks done: insurance in place, ICO fee paid, business address on the website
 
+### Message to send them
+
+Copy this into WhatsApp. It asks for everything above in plain words. Bank details aren't asked for here: they come from the invoice photo on the call, or they tell you on the call.
+
+```
+Hi {first name}, looking forward to getting you set up with Jack. Before our call, could you send me these when you get a minute:
+
+1. Your business name, as customers know it
+2. Which network your mobile's on (EE, O2, Vodafone, Three, giffgaff...) and whether it's an iPhone or Android
+3. What should a missed caller get by text? Or are you happy with: "Hi, it's {business}. Sorry we missed your call. What can we help with? We'll call you back today."
+4. Any family or friends' numbers that should never get that text
+
+For quotes and invoices:
+5. A photo of one of your old invoices (Jack reads your details off it on the call)
+6. Your last invoice number, so the new ones carry on from it
+7. How many days customers get to pay (most use 14)
+8. Your logo, if you have one, and a colour you like
+9. Your Google review link, if you'd like customers asked for reviews
+10. Your prices: a photo of a price list, or just a few common jobs and what you charge
+
+Don't worry if you haven't got some of these. We can sort the rest on the call.
+```
+
 ## 2. Before the call: Twilio number (about 10 minutes)
 
 In the Twilio Console:
