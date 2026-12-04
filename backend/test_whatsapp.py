@@ -60,7 +60,7 @@ def test_owner_can_save_a_quote_by_whatsapp(monkeypatch, tmp_path):
 
     assert reply == whatsapp.Reply(
         "Draft quote Q1 saved: Bathroom refit for Mrs Jones, £1,250.50, 0 lines of work. "
-        "Check it, then send FINAL Q1 for the version to send."
+        "Check it, then tap Make final (or send FINAL Q1)."
     )
     assert database.get_quote(1).total_pence == 125050
 

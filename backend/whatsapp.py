@@ -236,7 +236,7 @@ def draft_reply(quote_id, quote):
     text = (
         f"Draft quote {quote_label(number)} saved: {quote['title']} for "
         f"{quote['customer_name']}, {money(quote['total_pence'])}, {lines} of work. "
-        f"Check it, then send FINAL {quote_label(number)} for the version to send."
+        f"Check it, then tap Make final (or send FINAL {quote_label(number)})."
     )
     return with_pdf(text, "quote", quote_id, buttons_for(settings.WHATSAPP_DRAFT_BUTTONS, number))
 
