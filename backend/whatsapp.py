@@ -715,10 +715,12 @@ def owed_reply(client):
         )
     total = sum(invoice["total_pence"] for invoice in invoices)
     text = "Who owes you:\n" + "\n".join(lines) + f"\nTotal: {money(total)}"
-    if not any(days_overdue(client, invoice) > 0 for invoice in invoices):
+    overdue = [invoice for invoice in invoices if days_overdue(client, invoice) > 0]
+    if not overdue:
         return Reply(text)
-    # Something's overdue, so offer to chase it.
-    text += "\n\nTap Send reminders to text everyone overdue a polite reminder, or send REMIND INV-0244 for one."
+    # Something's overdue, so offer to chase it. The example is one of theirs, oldest first.
+    example = invoice_label(overdue[0]["number"])
+    text += f"\n\nTap Send reminders to text everyone overdue a polite reminder, or send REMIND {example} for one."
     buttons = (settings.WHATSAPP_OWED_BUTTONS, {}) if settings.WHATSAPP_OWED_BUTTONS else None
     return Reply(text, None, buttons)
 
@@ -1132,9 +1134,13 @@ def done_reply(client, details):
         text += f" {job.customer_name} said yes to a review request, so I'll text them tomorrow."
     quote = quote_to_invoice(client, job)
     if quote is not None and quote.status == "final":
-        # The Make invoice button, since that's usually what comes next.
-        text += f" Tap Make invoice to bill {job.customer_name} for quote {quote_label(quote.number)}."
-        return Reply(text, None, buttons_for(settings.WHATSAPP_FINAL_BUTTONS, quote.number))
+        # Invoicing is what comes next. Only the Make invoice button: the quote's long been sent.
+        label = quote_label(quote.number)
+        if settings.WHATSAPP_INVOICE_BUTTONS:
+            text += f" Tap Make invoice to bill {job.customer_name} for quote {label}."
+            return Reply(text, None, buttons_for(settings.WHATSAPP_INVOICE_BUTTONS, quote.number))
+        text += f" Send INVOICE {label} to bill {job.customer_name} for it."
+        return Reply(text)
     if quote is not None:
         label = quote_label(quote.number)
         text += f" Quote {label} is still a draft. Send FINAL {label}, then you can invoice it."

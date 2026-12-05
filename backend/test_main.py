@@ -71,6 +71,7 @@ def use_fakes(monkeypatch, tmp_path, active=True, failing=()):
     monkeypatch.setattr(whatsapp, "change_quote", lambda quote, lines, change: None)
     monkeypatch.setattr(settings, "WHATSAPP_DRAFT_BUTTONS", None)
     monkeypatch.setattr(settings, "WHATSAPP_FINAL_BUTTONS", None)
+    monkeypatch.setattr(settings, "WHATSAPP_INVOICE_BUTTONS", None)
     monkeypatch.setattr(settings, "WHATSAPP_MENU", None)
     monkeypatch.setattr(settings, "WHATSAPP_JOB_BUTTONS", None)
     monkeypatch.setattr(settings, "WHATSAPP_OWED_BUTTONS", None)

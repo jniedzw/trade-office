@@ -750,6 +750,8 @@ def test_who_owes_me_lists_unpaid_invoices_oldest_first(monkeypatch, tmp_path):
         "INV-0001: Mr Smith, £85.00\n"
         "Total: £1,335.50\n\nTap Send reminders"
     )
+    # The example is their own overdue invoice, not a made-up number.
+    assert text.endswith("or send REMIND INV-0002 for one.")
 
 
 def test_nobody_owes_anything(monkeypatch, tmp_path):
@@ -1137,6 +1139,7 @@ def test_typed_labels_count_as_new_commands():
 
 def test_done_marks_a_job_finished_and_offers_an_invoice(monkeypatch, tmp_path):
     use_final_quote(monkeypatch, tmp_path)
+    monkeypatch.setattr(settings, "WHATSAPP_INVOICE_BUTTONS", "HX_INVOICE")
     sent = use_buttons(monkeypatch)
     log_test_job()
     database.finish_quote(1, database.save_quote(1, "Mrs Jones", "Radiator", "RAD", 45000, job_id=1))
@@ -1145,13 +1148,13 @@ def test_done_marks_a_job_finished_and_offers_an_invoice(monkeypatch, tmp_path):
 
     job = database.get_job(1)
     assert job.status == "done" and job.done_at is not None
-    # The Make invoice button, for quote Q2 (Q1 came from use_final_quote).
-    assert sent == [("HX_FINAL", "2")]
+    # Just the Make invoice button, for quote Q2 (Q1 came from use_final_quote).
+    assert sent == [("HX_INVOICE", "2")]
 
 
 def test_done_offers_an_invoice_for_a_quote_made_without_the_job(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
-    monkeypatch.setattr(settings, "WHATSAPP_FINAL_BUTTONS", "HX_FINAL")
+    monkeypatch.setattr(settings, "WHATSAPP_INVOICE_BUTTONS", "HX_INVOICE")
     sent = use_buttons(monkeypatch)
     log_test_job()
     # Made with QUOTE, so it isn't linked to J1.
@@ -1160,8 +1163,19 @@ def test_done_offers_an_invoice_for_a_quote_made_without_the_job(monkeypatch, tm
 
     signed_whatsapp(OWNER, "DONE J1")
 
-    assert sent == [("HX_FINAL", "1")]
+    assert sent == [("HX_INVOICE", "1")]
     assert database.get_quote(quote_id).job_id == 1
+
+
+def test_done_without_the_button_says_how_to_invoice(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    log_test_job()
+    database.finish_quote(1, database.save_quote(1, "Mrs Jones", "Radiator", "RAD", 45000, job_id=1))
+
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "DONE J1")
+
+    assert text.endswith("Nice one. Send INVOICE Q1 to bill Mrs Jones for it.")
+    assert buttons is None
 
 
 def test_done_says_if_the_quote_is_still_a_draft(monkeypatch, tmp_path):

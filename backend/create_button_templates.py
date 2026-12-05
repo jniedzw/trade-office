@@ -28,6 +28,10 @@ TEMPLATES = {
         {"title": "Send to customer", "id": "SEND {{2}}"},
         {"title": "Make invoice", "id": "INVOICE {{2}}"},
     ],
+    # Under DONE, once a job's finished: the quote was sent long ago, so only invoicing is left.
+    "WHATSAPP_INVOICE_BUTTONS": [
+        {"title": "Make invoice", "id": "INVOICE {{2}}"},
+    ],
     # Under Who owes me, when something's overdue. No number: it reminds everyone overdue.
     "WHATSAPP_OWED_BUTTONS": [
         {"title": "Send reminders", "id": "REMIND"},
