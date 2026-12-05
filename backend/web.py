@@ -95,6 +95,16 @@ def flash_for(request):
         "added": f"{number} price{'' if number == 1 else 's'} saved.",
         "price_deleted": "Price deleted.",
         "markup": "Markup saved.",
+        "drafted": f"Draft {quote_label(number)} saved. Tap it to check it, then tap Make final.",
+        "quote_failed": "Sorry, I couldn't work out a quote from that. Say the work and the price, like: Bathroom refit, 3 days, 650 materials.",
+        "quote_limit": "That's the most quotes for one day. Try again tomorrow.",
+        "final": f"{quote_label(number)} is final. Send it to the customer, or make the invoice when the job's done.",
+        "sent": f"{quote_label(number)} texted to the customer. Jack will tell you if they accept.",
+        "no_mobile": "Add their mobile under Details, then tap Send to customer again.",
+        "not_sent": "That text didn't go through, or they've replied STOP. Forward the PDF yourself.",
+        "invoiced": f"{invoice_label(number)} made. Tap it to open it, then forward it to them.",
+        "no_address": "Add their address under Details, then tap Make invoice again.",
+        "no_details": "Your invoice details aren't set up yet. Fill them in on Settings first.",
         "undone": "Undone.",
         "nothing": "There was nothing to undo.",
     }.get(did)
@@ -308,6 +318,94 @@ def customer_details(request: Request, customer_id: int, phone: str = Form(""), 
     # Blank lines dropped, so the address is the same shape as one sent on WhatsApp.
     save_customer_details(client.id, customer_id, number or None, tidy_address(address) or None)
     return RedirectResponse(f"/customers/{customer_id}?saved=details", status_code=303)
+
+
+# Quotes and invoices from a customer's page. Each does the same as its WhatsApp command,
+# so the checks, the texts and UNDO all work the same way.
+
+@router.post("/customers/{customer_id}/quote")
+def customer_new_quote(request: Request, customer_id: int, job: str = Form("")):
+    """Make a draft quote for this customer from the work and price, in their own words."""
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    customer = get_customer(client.id, customer_id)
+    back = f"/customers/{customer_id}"
+    if customer is None or not job.strip():
+        return back_to(back, "quote_failed")
+    if whatsapp.count_quotes_today(client.id) >= whatsapp.MAX_QUOTES_PER_DAY:
+        whatsapp.alert_james(client, "hit the daily quote limit.")
+        return back_to(back, "quote_limit")
+    words = f"{customer['name']}: {job.strip()[:2000]}"
+    quote = whatsapp.parse_quote(words) or whatsapp.read_quote(
+        words, prices=whatsapp.get_prices(client.id), markup_percent=client.markup_percent
+    )
+    if quote is None:
+        return back_to(back, "quote_failed")
+    # Always this customer, so the quote shows on their page whatever the AI made of the name.
+    quote["customer_name"] = customer["name"]
+    quote_id = whatsapp.save_quote(client.id, **quote)
+    return back_to(back, "drafted", get_quote(quote_id).number)
+
+
+def customers_quote(client, customer_id, number):
+    """Return this customer and one of their quotes by number, or (None, None)."""
+    customer = get_customer(client.id, customer_id)
+    if customer is None:
+        return None, None
+    # Only one of this customer's own quotes, so nobody can reach another's.
+    quote = next((quote for quote in customer["quote_list"] if quote.number == number), None)
+    return (customer, quote) if quote else (None, None)
+
+
+@router.post("/customers/{customer_id}/quotes/{number}/final")
+def customer_quote_final(request: Request, customer_id: int, number: int):
+    """The Make final button: the same as sending FINAL Q3."""
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    customer, quote = customers_quote(client, customer_id, number)
+    if quote is not None and quote.status == "draft":
+        whatsapp.final_reply(client, quote_label(number))
+    return back_to(f"/customers/{customer_id}", "final", number)
+
+
+@router.post("/customers/{customer_id}/quotes/{number}/send")
+def customer_quote_send(request: Request, customer_id: int, number: int):
+    """The Send to customer button: texts them a link to the quote, like SEND Q3."""
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    back = f"/customers/{customer_id}"
+    customer, quote = customers_quote(client, customer_id, number)
+    if quote is None or quote.status != "final":
+        return back_to(back, "not_sent")
+    phone = whatsapp.customer_mobile(quote) or whatsapp.uk_mobile(customer["phone"] or "", customer["phone"] or "")
+    if phone is None:
+        return back_to(back, "no_mobile")
+    reply = whatsapp.send_quote_to(client, quote, phone)
+    return back_to(back, "sent" if reply.text.startswith("Sent") else "not_sent", number)
+
+
+@router.post("/customers/{customer_id}/quotes/{number}/invoice")
+def customer_quote_invoice(request: Request, customer_id: int, number: int):
+    """The Make invoice button: the same as INVOICE Q3, with the address from their details."""
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    back = f"/customers/{customer_id}"
+    customer, quote = customers_quote(client, customer_id, number)
+    if quote is None or quote.status != "final":
+        return back_to(back, "none")
+    if get_business_details(client.id) is None:
+        return back_to(back, "no_details")
+    job = whatsapp.get_job(quote.job_id) if quote.job_id else None
+    address = customer["address"] or (job.address if job else "") or ""
+    if not address:
+        return back_to(back, "no_address")
+    whatsapp.invoice_for(client, quote, address)
+    invoice = whatsapp.get_invoice_for_quote(quote.id)
+    return back_to(back, "invoiced", invoice.number if invoice else 0)
 
 
 @router.get("/money", response_class=HTMLResponse)

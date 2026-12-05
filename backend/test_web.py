@@ -899,3 +899,100 @@ def test_leaving_the_last_numbers_blank_keeps_them(monkeypatch, tmp_path):
 
     details = database.get_business_details(1)
     assert (details.invoice_start, details.quote_start) == (244, 88)
+
+
+# Quotes and invoices from a customer's page.
+
+def flash_after(response, cookie):
+    """Follow a button's redirect and return the page it lands on."""
+    assert response.status_code == 303
+    return client.get(response.headers["location"], headers=cookie).text
+
+
+def test_a_new_quote_from_the_customer_page(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_job(1, "Mrs Jones", "Radiator")
+    asked = []
+
+    def fake_read_quote(words, prices, markup_percent):
+        asked.append(words)
+        # The AI got the name slightly wrong: the quote still goes to this customer.
+        return {"customer_name": "Jones", "title": "Bathroom refit", "job_code": "BR", "total_pence": 125000, "lines": []}
+
+    monkeypatch.setattr(whatsapp, "read_quote", fake_read_quote)
+    cookie = as_cookie(log_in())
+    path = f"/customers/{customer_id()}"
+
+    text = flash_after(client.post(f"{path}/quote", data={"job": "Bathroom refit, 1250"}, headers=cookie,
+                                   follow_redirects=False), cookie)
+
+    assert asked == ["Mrs Jones: Bathroom refit, 1250"]
+    assert database.get_quote(1).customer_name == "Mrs Jones"
+    assert "Draft Q1 saved" in text and "Bathroom refit" in text and "Make final" in text
+
+
+def test_a_quote_the_ai_cant_read_says_how(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_job(1, "Mrs Jones", "Radiator")
+    monkeypatch.setattr(whatsapp, "read_quote", lambda *args, **kwargs: None)
+    cookie = as_cookie(log_in())
+
+    text = flash_after(client.post(f"/customers/{customer_id()}/quote", data={"job": "erm"}, headers=cookie,
+                                   follow_redirects=False), cookie)
+
+    assert "couldn&#39;t work out a quote" in text
+    assert database.get_quote(1) is None
+
+
+def test_final_send_and_invoice_from_the_customer_page(monkeypatch, tmp_path):
+    texted = use_fakes(monkeypatch, tmp_path)
+    monkeypatch.setattr(settings, "QUOTE_LINK_SECRET", "test-secret")
+    database.save_business_details(1, legal_name="Test", address="1 Test Street", ref_letters="TP", bank_details="Bank")
+    job_id = database.save_job(1, "Mrs Jones", "Radiator", customer_phone="+447700900123", address="12 Test Road")
+    database.save_quote(1, "Mrs Jones", "New radiator", "NR", 42000, job_id=job_id)
+    cookie = as_cookie(log_in())
+    path = f"/customers/{customer_id()}"
+
+    final = flash_after(client.post(f"{path}/quotes/1/final", headers=cookie, follow_redirects=False), cookie)
+    assert database.get_quote(1).status == "final"
+    assert "Q1 is final" in final and "Send to customer" in final and "Make invoice" in final
+
+    sent = flash_after(client.post(f"{path}/quotes/1/send", headers=cookie, follow_redirects=False), cookie)
+    assert texted == ["+447700900123"]
+    assert "Q1 texted to the customer" in sent and "Send to customer" not in sent
+
+    invoiced = flash_after(client.post(f"{path}/quotes/1/invoice", headers=cookie, follow_redirects=False), cookie)
+    assert "INV-0001 made" in invoiced and "Make invoice" not in invoiced
+    assert database.get_invoice_for_quote(1).customer_address == "12 Test Road"
+
+
+def test_send_and_invoice_say_what_detail_is_missing(monkeypatch, tmp_path):
+    texted = use_fakes(monkeypatch, tmp_path)
+    database.save_business_details(1, legal_name="Test", address="1 Test Street", ref_letters="TP", bank_details="Bank")
+    quote_id = database.save_quote(1, "Mrs Jones", "New radiator", "NR", 42000)
+    database.finish_quote(1, quote_id)
+    cookie = as_cookie(log_in())
+    path = f"/customers/{customer_id()}"
+
+    sent = flash_after(client.post(f"{path}/quotes/1/send", headers=cookie, follow_redirects=False), cookie)
+    invoiced = flash_after(client.post(f"{path}/quotes/1/invoice", headers=cookie, follow_redirects=False), cookie)
+
+    assert "Add their mobile" in sent and texted == []
+    assert "Add their address" in invoiced and database.get_invoice_for_quote(quote_id) is None
+
+
+def test_nobody_can_quote_for_another_clients_customer(monkeypatch, tmp_path):
+    texted = use_fakes(monkeypatch, tmp_path)
+    add_other_client()
+    job_id = database.save_job(2, "Their Customer", "Their job", customer_phone="+447700900222")
+    quote_id = database.save_quote(2, "Their Customer", "Their quote", "TQ", 1000, job_id=job_id)
+    theirs = customer_id("Their Customer", client_id=2)
+    cookie = as_cookie(log_in(OWNER))
+
+    for action in ["final", "send", "invoice"]:
+        client.post(f"/customers/{theirs}/quotes/1/{action}", headers=cookie, follow_redirects=False)
+    client.post(f"/customers/{theirs}/quote", data={"job": "Boiler | 100"}, headers=cookie, follow_redirects=False)
+
+    assert database.get_quote(quote_id).status == "draft"
+    assert texted == []
+    assert len(database.open_quotes(1)) == 0

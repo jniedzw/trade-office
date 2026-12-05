@@ -71,6 +71,7 @@ sequenceDiagram
 | GET, POST | `/login/{token}` | Logs a tradesperson in from a one-time WhatsApp link |
 | GET | `/me`, `/customers`, `/customers/{id}`, `/money` | The tradesperson's own pages: Today, Customers, one customer, Money |
 | POST | `/customers/{id}/notes`, `/customers/{id}/details` | Save a customer's notes, or correct their phone or address |
+| POST | `/customers/{id}/quote`, `/customers/{id}/quotes/{n}/final`, `.../send`, `.../invoice` | Quote, finish, send and invoice from a customer's page, doing the same as the WhatsApp commands |
 | POST | `/jobs/{number}/done`, `/invoices/{number}/paid`, `/undo` | The Job done, Mark as paid and Undo buttons |
 | GET | `/my/quotes/{id}.pdf`, `/my/invoices/{id}.pdf` | PDFs for the logged-in tradesperson |
 | GET | `/download` | All the tradesperson's data as a spreadsheet |
