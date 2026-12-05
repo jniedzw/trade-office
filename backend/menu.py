@@ -44,9 +44,15 @@ def group_text(group):
     return f"{title}:\n" + "\n".join(f"{command}: {description}" for _, command, description in choices)
 
 HELP_TEXT = (
-    "Things you can send me:\n"
+    "Just tell me what you need, in your own words or a voice note. Like:\n"
+    "Quote Mrs Patel bathroom, 3 days, 650 materials\n"
+    "Book Mrs Jones boiler service Tuesday 9am\n"
+    "Mrs Jones paid\n"
+    "Who owes me?\n"
+    "You can send photos too: your notes, a price list or an old invoice.\n\n"
+    "Shortcuts, if you like them:\n"
     "LOG and the job, to save a new job\n"
-    "QUOTE and the job, in your own words\n"
+    "QUOTE and the job\n"
     "CHANGE Q6 and what to change\n"
     "FINAL Q6, or FINAL and the customer's name\n"
     "QUOTES to see your open quotes\n"

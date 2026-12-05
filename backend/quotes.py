@@ -8,7 +8,14 @@ from decimal import Decimal, InvalidOperation
 
 import settings
 
+# When the AI couldn't read a quote: say it again in plain words.
 QUOTE_HELP = (
+    "Sorry, I couldn't work out a quote from that. Tell me who it's for, the work and the price, like:\n"
+    "Quote Mrs Patel bathroom, 3 days, 650 materials\n"
+    "Or send it as a voice note."
+)
+# When there's no AI at all, only the exact typed format works.
+QUOTE_FORMAT_HELP = (
     "To make a quote, send:\n"
     "QUOTE Mrs Jones | Bathroom refit | BR | 1250.50\n"
     "- Remove old suite\n"

@@ -75,6 +75,7 @@ from diary import day_name, uk_now, week_ahead, week_days, when
 from menu import HELP_TEXT, MENU_GROUPS, command_for_title, group_text
 from quotes import (
     CUSTOMER_LINK_DAYS,
+    QUOTE_FORMAT_HELP,
     QUOTE_HELP,
     customer_quote_link,
     invoice_label,
@@ -195,7 +196,7 @@ def quote_reply(client, details):
         details, prices=get_prices(client.id), markup_percent=client.markup_percent
     )
     if quote is None:
-        return Reply(QUOTE_HELP)
+        return Reply(QUOTE_HELP if settings.ANTHROPIC_API_KEY else QUOTE_FORMAT_HELP)
     return draft_reply(save_quote(client.id, **quote), quote)
 
 
@@ -295,8 +296,8 @@ def final_reply(client, ref):
 
 
 INVOICE_HELP = (
-    "To make an invoice, send INVOICE and the quote's number or the customer's name, "
-    "then their address if Jack doesn't have it:\nINVOICE Q3\n12 Elm Road\nLiverpool L1 0AA"
+    "Tell me which quote to invoice, by its number or the customer's name. "
+    "If I don't have their address, put it on the next lines, like:\nInvoice Q3\n12 Elm Road\nLiverpool L1 0AA"
 )
 
 
@@ -566,7 +567,7 @@ def markup_reply(client, details):
     return Reply(f"Saved: {percent}% added to materials on your quotes.")
 
 
-CHANGE_HELP = "To change a quote, send CHANGE, its number and what to change, like:\nCHANGE Q3 price is 1300"
+CHANGE_HELP = "Tell me which quote and what to change, like:\nChange Q3 price is 1300"
 
 
 def change_reply(client, details):
@@ -656,8 +657,9 @@ def answer_question(client, question, answer):
 
 
 LOG_HELP = (
-    "To log a job, send LOG and the job in your own words, like:\n"
-    "LOG Mrs Jones, 12 Elm Road, 07700 900123, leaking radiator in the kitchen"
+    "Sorry, I couldn't make out the job. Tell me who it's for and the work, "
+    "with their address and number if you have them, like:\n"
+    "Log Mrs Jones, 12 Elm Road, 07700 900123, leaking radiator in the kitchen"
 )
 
 
@@ -824,7 +826,7 @@ def paid_reply(client, details):
     return Reply(f"{label} marked as paid.")
 
 
-BOOK_HELP = "To book a job, send BOOK, the job and when, like:\nBOOK Mrs Jones, leaking radiator, Monday 9am"
+BOOK_HELP = "Tell me the job and when, like:\nBook Mrs Jones, leaking radiator, Monday 9am"
 
 
 def book_reply(client, details):
@@ -914,7 +916,7 @@ def book_from_answer(client, job_id, answer):
     return Reply(f"{verb}: {job.customer_name}, {job.work}, {when(starts_at, ends_on)}.")
 
 
-MOVE_HELP = "To move a job, send MOVE, the job and the new time, like:\nMOVE J4 Thursday 2pm\nMOVE Mrs Jones to Thursday 2pm"
+MOVE_HELP = "Tell me the job and the new time, like:\nMove J4 to Thursday 2pm\nMove Mrs Jones to Thursday 2pm"
 
 
 def move_reply(client, details):
@@ -1326,7 +1328,7 @@ def held_reply(client, held_ids):
     )
 
 
-VOICE_NOT_YET = "Sorry, I couldn't make out that voice note. Please type it out, like: QUOTE Mrs Jones bathroom 1250"
+VOICE_NOT_YET = "Sorry, I couldn't make out that voice note. Could you send it again, or type it out?"
 OTHER_FILES = "I can only read photos and messages for now. Please type it out, or send a photo."
 
 
@@ -1434,7 +1436,8 @@ def plain_message_reply(client, body):
     routed = route_message(body)
     if routed is None:
         return Reply(
-            "Sorry, I didn't catch what you need. Tap a button, or start with QUOTE, LOG, BOOK or PAID.",
+            "Sorry, I didn't catch that. Could you say it another way, like \"Quote Mrs Patel bathroom, "
+            "3 days, 650 materials\"? Or tap a button.",
             None,
             (settings.WHATSAPP_MENU, {}) if settings.WHATSAPP_MENU else None,
         )

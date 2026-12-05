@@ -592,7 +592,7 @@ def test_whatsapp_recognises_a_client(monkeypatch, tmp_path):
     assert response.headers["content-type"] == "application/xml"
     # Twilio gets an empty answer at once, and the reply follows on WhatsApp.
     assert "<Message>" not in response.text
-    assert "Things you can send me" in last_reply()
+    assert "Just tell me what you need" in last_reply()
     assert texted_numbers == []  # on WhatsApp, not by SMS
 
 

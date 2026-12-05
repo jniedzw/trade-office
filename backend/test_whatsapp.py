@@ -1632,7 +1632,7 @@ def test_a_voice_note_without_a_command_says_how_to_start(monkeypatch, tmp_path)
 
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "", VOICE)
 
-    assert text.startswith('I heard: "Mrs Jones rang about her boiler"\n\nSorry, I didn\'t catch what you need')
+    assert text.startswith('I heard: "Mrs Jones rang about her boiler"\n\nSorry, I didn\'t catch that')
 
 
 def test_a_voice_note_that_cant_be_heard(monkeypatch, tmp_path):
@@ -1995,3 +1995,12 @@ def test_a_command_with_its_own_photo_ignores_held_ones(monkeypatch, tmp_path):
     whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "PRICES", [("https://api.twilio.com/media/NEW", "image/jpeg")])
 
     assert downloaded == ["https://api.twilio.com/media/NEW"]
+
+
+def test_without_the_ai_a_bad_quote_gets_the_exact_format(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    monkeypatch.setattr(whatsapp.settings, "ANTHROPIC_API_KEY", None)
+
+    reply = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "QUOTE bathroom about 1250")
+
+    assert reply == whatsapp.Reply(whatsapp.QUOTE_FORMAT_HELP)
