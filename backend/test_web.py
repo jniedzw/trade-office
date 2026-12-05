@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timedelta
 from io import BytesIO
 
@@ -1103,3 +1104,31 @@ def test_whatsapp_can_start_a_quote_with_no_price(monkeypatch, tmp_path):
 
     assert text.startswith("Draft quote Q1 saved: New tap for Andy, no price yet. Add the costs on My page")
     assert link is None and buttons is None
+
+
+def test_a_saved_price_is_added_with_a_quantity(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.set_price(1, "day rate", 25000)
+    database.save_quote(1, "Andy", "Bathroom", "BA", 0)
+    cookie = as_cookie(log_in())
+
+    assert "Day rate" in client.get("/quote/1", headers=cookie).text
+    client.post("/quote/1/costs", data={"saved": "day rate", "quantity": "2.5"}, headers=cookie)
+
+    quote = database.get_quote(1)
+    assert quote.total_pence == 62500
+    assert json.loads(quote.breakdown) == [{"item": "day rate", "quantity": "2.5", "unit_pence": 25000, "pence": 62500}]
+
+
+def test_a_saved_price_must_be_theirs_and_the_quantity_sensible(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.set_price(1, "day rate", 25000)
+    database.save_quote(1, "Andy", "Bathroom", "BA", 0)
+    cookie = as_cookie(log_in())
+
+    for data in [{"saved": "gold tap", "quantity": "1"}, {"saved": "day rate", "quantity": "0"},
+                 {"saved": "day rate", "quantity": "lots"}, {"saved": "day rate", "quantity": "1000"}]:
+        response = client.post("/quote/1/costs", data=data, headers=cookie, follow_redirects=False)
+        assert response.headers["location"] == "/quote/1?did=cost_bad&n=0"
+
+    assert database.get_quote(1).total_pence == 0

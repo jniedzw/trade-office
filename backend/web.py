@@ -474,15 +474,16 @@ def quote_edit_page(request: Request, number: int):
                     text="It may have been invoiced already. Invoiced quotes can't change.")
     return page(
         request, "quote_edit.html", client=client, quote=quote, tab="customers", label=quote_label(number),
-        costs=quote_costs(quote), lines=get_quote_lines(quote.id), money=money,
+        costs=quote_costs(quote), lines=get_quote_lines(quote.id), money=money, prices=get_prices(client.id),
         customer_id=customer_id_for(client, quote.customer_name),
     )
 
 
 @router.post("/quote/{number}/costs")
 def quote_add_cost(request: Request, number: int, item: str = Form(""), amount: str = Form(""),
-                   kind: str = Form("labour")):
-    """Add one cost, like "Labour, 90" or "Tap, 45" as materials, which get the markup."""
+                   kind: str = Form("labour"), saved: str = Form(""), quantity: str = Form("1")):
+    """Add one cost: one of their saved prices times a quantity, or one they type,
+    like "Labour, 90" or "Tap, 45" as materials, which get the markup."""
     client = logged_in_client(request)
     if client is None:
         return logged_out(request)
@@ -490,6 +491,17 @@ def quote_add_cost(request: Request, number: int, item: str = Form(""), amount: 
     if quote is None:
         return back_to("/me", "none")
     back = f"/quote/{number}"
+    if saved:
+        # The price comes from their own saved list, never from the form.
+        unit = dict(get_prices(client.id)).get(saved)
+        hundredths = to_pence(quantity)
+        if unit is None or hundredths is None or hundredths > 100 * 100:
+            return back_to(back, "cost_bad")
+        part = {"item": saved, "quantity": f"{Decimal(hundredths) / 100:g}", "unit_pence": unit,
+                "pence": to_penny(unit * Decimal(hundredths) / 100)}
+        save_quote_changes(client, quote, f"the cost added to quote {quote_label(number)}",
+                           costs=quote_costs(quote) + [part])
+        return back_to(back, "cost_added")
     item = " ".join(item.split())[:COST_NAME_MAX]
     pence = to_pence(amount)
     if not item or pence is None or pence > COST_MAX_PENCE or kind not in COST_KINDS:

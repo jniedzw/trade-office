@@ -26,20 +26,40 @@
   <div class="total-line"><strong>Total</strong><strong>{{ money(quote.total_pence) if quote.total_pence else "£0.00" }}</strong></div>
 </div>
 
+<h2>Add a cost</h2>
+{% if prices %}
+<div class="card">
+  <p style="margin-top:0"><strong>From your prices</strong> <span class="muted">· tap Add</span></p>
+  {% if prices|length > 6 %}
+  <input type="search" placeholder="Search your prices" aria-label="Search your prices" style="margin-bottom:8px"
+    oninput="for (const row of document.querySelectorAll('.saved-price')) row.hidden = !row.dataset.name.includes(this.value.toLowerCase())">
+  {% endif %}
+  {% for name, pence in prices %}
+  <form class="job money-line saved-price" data-name="{{ name | lower }}" method="post" action="/quote/{{ quote.number }}/costs">
+    <input type="hidden" name="saved" value="{{ name }}">
+    <span>{{ name | capitalize }}<br><span class="muted">{{ money(pence) }} each</span></span>
+    <span style="display:flex; gap:6px; align-items:center;">
+      <input name="quantity" value="1" inputmode="decimal" aria-label="How many" style="width:3.5rem; text-align:center">
+      <button class="small" type="submit">Add</button></span>
+  </form>
+  {% endfor %}
+</div>
+{% endif %}
+
 <form class="card" method="post" action="/quote/{{ quote.number }}/costs">
+  <p style="margin-top:0"><strong>{% if prices %}Something else{% else %}Type a cost{% endif %}</strong></p>
   <div class="cost-form">
-    <div class="field"><label for="item">Add a cost</label>
+    <div class="field"><label for="item">What for</label>
       <input id="item" name="item" maxlength="80" required placeholder="Labour, 2 hours"></div>
     <div class="field"><label for="amount">£</label>
       <input id="amount" name="amount" inputmode="decimal" required placeholder="90"></div>
-    <div class="field wide"><label for="kind">What is it?</label>
-      <select id="kind" name="kind">
-        <option value="labour">Labour</option>
-        <option value="materials">Materials{% if client.markup_percent %} (your {{ client.markup_percent }}% markup is added){% endif %}</option>
-        <option value="other">Something else, like parking or a skip</option>
-      </select></div>
+    {% if client.markup_percent %}
+    <label class="wide" style="font-weight:400; display:flex; gap:8px; align-items:center;">
+      <input type="checkbox" name="kind" value="materials"> It's materials: add my {{ client.markup_percent }}% markup</label>
+    {% endif %}
   </div>
   <button type="submit">Add cost</button>
+  {% if not prices %}<p class="hint muted" style="font-size:.8rem">Tip: <a href="/prices">save your usual prices</a> and they'll show here to tap.</p>{% endif %}
 </form>
 
 {% if quote.status == "draft" %}
