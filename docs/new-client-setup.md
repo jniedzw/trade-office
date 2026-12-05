@@ -45,7 +45,7 @@ Pro only, for quotes and invoices:
 
 - [ ] Admin page → Setup forms → type who it's for (like "Dave, plumber") → **Make a setup form link**. Copy the link straight away: it's only shown once.
 - [ ] Send them the message below. You get a text when they've filled it in, and their answers show on the admin page.
-- [ ] Copy the answers into Twilio and their client page, then **Delete** the form.
+- [ ] When it comes back: buy their Twilio number (step 2), then on their form type the number and tap **Add as a client**. Check their client page, do the "Still to do" list, then tap **Done: delete the form**.
 
 ```
 Hi {first name}, looking forward to getting you set up with Jack. Before our call, could you fill in this short form? It takes about 5 minutes, and you can skip anything you haven't got to hand.

@@ -29,6 +29,8 @@ def fill_up(client_id):
     customer = database.customers_for(client_id)[0]
     database.save_customer_notes(client_id, customer["id"], "Side gate")
     database.hold_photo(client_id, "https://api.twilio.com/media/ME1", "image/jpeg")
+    database.create_setup_form(f"Client {client_id}")
+    database.link_setup_form(database.all_setup_forms()[0].id, client_id)
 
 
 def rows_for(client_id):

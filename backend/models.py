@@ -334,3 +334,5 @@ class SetupForm(SQLModel, table=True):
     # Their answers as JSON, empty until they send the form.
     answers: str = ""
     sent_at: datetime | None = None
+    # The client made from this form, once James has added them. Until then None.
+    client_id: int | None = None

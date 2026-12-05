@@ -58,6 +58,7 @@ from models import (  # noqa: F401  (kept here so `from database import Job` sti
 
 
 NEW_COLUMNS = [
+    ("setupform", "client_id", "INTEGER"),
     ("businessdetails", "brand_colour", "VARCHAR NOT NULL DEFAULT '#b8975a'"),
     ("businessdetails", "contact", "VARCHAR NOT NULL DEFAULT ''"),
     ("quote", "job_id", "INTEGER"),
@@ -1574,3 +1575,24 @@ def delete_setup_form(form_id):
         if form is not None:
             session.delete(form)
             session.commit()
+
+
+def get_setup_form_by_id(form_id):
+    """Return the setup form with this ID, or None."""
+    with Session(engine) as session:
+        return session.get(SetupForm, form_id)
+
+
+def link_setup_form(form_id, client_id):
+    """Remember which client was made from this setup form."""
+    with Session(engine) as session:
+        form = session.get(SetupForm, form_id)
+        form.client_id = client_id
+        session.add(form)
+        session.commit()
+
+
+def setup_form_for_client(client_id):
+    """Return the setup form this client was made from, or None if there isn't one (or it's deleted)."""
+    with Session(engine) as session:
+        return session.exec(select(SetupForm).where(SetupForm.client_id == client_id)).first()

@@ -22,6 +22,9 @@ from database import (
     add_client,
     add_skip_number,
     all_setup_forms,
+    get_setup_form_by_id,
+    link_setup_form,
+    setup_form_for_client,
     create_setup_form,
     delete_setup_form,
     ai_calls_since,
@@ -42,7 +45,7 @@ from database import (
 from details_form import check_details
 from diary import to_uk, uk_now
 from logos import MAX_UPLOAD_BYTES, clean_logo
-from setup_form import FIELDS, FORM_PAGE
+from setup_form import FIELDS, FORM_PAGE, default_text_back, details_from, family_numbers, still_to_do
 from summary import month_range
 from quotes import invoice_label, money, quote_label
 from web import page, pdf_response, sample_quote_pdf
@@ -119,7 +122,7 @@ def clients_page(request: Request, error: str = ""):
     if (blocked := admin_only(request)) is not None:
         return blocked
     rows, _ = client_rows()
-    forms_sent = sum(1 for form in all_setup_forms() if form.sent_at)
+    forms_sent = sum(1 for form in all_setup_forms() if form.sent_at and form.client_id is None)
     return page(request, "admin.html", tab="clients", rows=rows, error=error, plans=PLANS, forms_sent=forms_sent)
 
 
@@ -156,6 +159,12 @@ def setup_view(form):
     return {"form": form, "answers": pairs, "created": to_uk(form.created_at)}
 
 
+def form_answers(form):
+    """A sent setup form's answers as a dict, with every question there (blank if skipped)."""
+    answers = json.loads(form.answers) if form.answers else {}
+    return {key: answers.get(key, "") for key, _, _, _ in FIELDS}
+
+
 @router.get("/setup-forms", response_class=HTMLResponse)
 def setup_forms_page(request: Request):
     if (blocked := admin_only(request)) is not None:
@@ -175,13 +184,48 @@ def new_setup_form(request: Request, label: str = Form("")):
     return show_setup_forms(request, new_link=f"{FORM_PAGE}?code={code}")
 
 
+@router.post("/setup-forms/{form_id}/client")
+def client_from_setup_form(request: Request, form_id: int, twilio_number: str = Form("")):
+    """Add a client from a sent setup form: only their Twilio number needs typing.
+
+    Their name, mobile, plan, text-back, family numbers and (if all there) invoice details
+    are filled in. Anything that can't be, like prices, shows on their page to do by hand.
+    """
+    if (blocked := admin_only(request)) is not None:
+        return blocked
+    form = get_setup_form_by_id(form_id)
+    if form is None or form.sent_at is None or form.client_id is not None:
+        return back_to("/admin/setup-forms")
+    answers = form_answers(form)
+    number = twilio_number.replace(" ", "")
+    if not (number.startswith("+44") and number[1:].isdigit()):
+        return show_setup_forms(request, error="Type their Twilio number, starting +44.")
+    name = answers["business_name"]
+    message = answers["text_back"] or default_text_back(name)
+    client_id = add_client(name, answers["mobile"], number, message, answers["plan"].lower())
+    if client_id is None:
+        return show_setup_forms(request, error="That Twilio number already belongs to a client.")
+    set_owner_name(client_id, answers["your_name"])
+    numbers, _ = family_numbers(answers["family_numbers"])
+    for phone in numbers:
+        add_skip_number(client_id, phone)
+    details = details_from(answers)
+    if details is not None:
+        problem, checked = check_details(details)
+        if problem is None:
+            save_business_details(client_id, **checked)
+    link_setup_form(form_id, client_id)
+    return back_to(f"/admin/clients/{client_id}?saved=added")
+
+
 @router.post("/setup-forms/{form_id}/delete")
-def remove_setup_form(request: Request, form_id: int):
+def remove_setup_form(request: Request, form_id: int, back: str = Form("")):
     """Delete a setup form and its answers, once they're copied into the client."""
     if (blocked := admin_only(request)) is not None:
         return blocked
     delete_setup_form(form_id)
-    return back_to("/admin/setup-forms")
+    # Only ever back to an admin page, never somewhere a form could send us.
+    return back_to(back if back.startswith("/admin/clients/") and back[15:].isdigit() else "/admin/setup-forms")
 
 
 @router.get("/backup")
@@ -212,11 +256,7 @@ def new_client(
         return clients_page(request, error="Please pick Starter or Pro.")
     if not business_name.strip() or mobile is None or not (number.startswith("+44") and number[1:].isdigit()):
         return clients_page(request, error="Please give a business name, a UK mobile, and a +44 Twilio number.")
-    message = (
-        f"Hi, it's {business_name.strip()}. Sorry we missed your call. "
-        "What can we help with? We'll call you back today."
-    )
-    client_id = add_client(business_name.strip(), mobile, number, message, plan)
+    client_id = add_client(business_name.strip(), mobile, number, default_text_back(business_name.strip()), plan)
     if client_id is None:
         return clients_page(request, error="That Twilio number already belongs to a client.")
     return back_to(f"/admin/clients/{client_id}")
@@ -235,7 +275,18 @@ def client_page(request: Request, client_id: int, error: str = "", saved: str = 
         request, "admin_client.html", tab="clients", client_row=client, details=get_business_details(client_id),
         plans=PLANS, next_numbers=upcoming_numbers(client_id), invoice_label=invoice_label, quote_label=quote_label,
         skip=skip_numbers(client_id), error=error, saved=saved, month=month_stats(client_id, month_start, now_utc()),
+        from_form=from_form(client_id),
     )
+
+
+def from_form(client_id):
+    """What's left to do by hand from the setup form this client was made from, or None."""
+    form = setup_form_for_client(client_id)
+    if form is None:
+        return None
+    answers = form_answers(form)
+    _, unread = family_numbers(answers["family_numbers"])
+    return {"form": form, "to_do": still_to_do(answers, get_business_details(client_id) is not None, unread)}
 
 
 @router.post("/clients/{client_id}")

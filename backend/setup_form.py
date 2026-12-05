@@ -113,3 +113,71 @@ async def send_form(request: Request, code: str):
         message = f"Ask Jack: {answers['business_name']} sent their setup form. It's on the admin page."
         try_send(settings.ALERT_MOBILE, message, settings.WHATSAPP_NUMBER)
     return {"ok": True}
+
+
+# Turning a sent form into a client, from the admin page.
+
+def default_text_back(business_name):
+    """The text a missed caller gets, unless the client gives their own."""
+    return f"Hi, it's {business_name}. Sorry we missed your call. What can we help with? We'll call you back today."
+
+
+def ref_letters_for(business_name):
+    """Make 2 to 4 reference letters from a business name, like DP for Dave's Plumbing."""
+    words = ["".join(c for c in word if c.isascii() and c.isalpha()) for word in business_name.split()]
+    letters = "".join(word[0] for word in words if word).upper()[:4]
+    if len(letters) < 2:
+        # One word, like "Sparkies": use its first letters instead.
+        letters = "".join(c for c in business_name if c.isascii() and c.isalpha()).upper()[:3]
+    return letters if len(letters) >= 2 else "AJ"
+
+
+def family_numbers(text):
+    """Return (the UK numbers found, one a line, and the lines that didn't have one)."""
+    found, unread = [], []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        digits = "".join(c for c in line if c.isdigit())
+        number = uk_mobile(digits, line)
+        if number is None and digits.startswith("44") and len(digits) == 12:
+            number = "+" + digits
+        elif number is None and digits.startswith("0") and len(digits) == 11:
+            number = "+44" + digits[1:]
+        if number:
+            found.append(number)
+        else:
+            unread.append(line.strip())
+    return found, unread
+
+
+def details_from(answers):
+    """Return the quote and invoice details to check and save, or None if some are missing.
+
+    Legal name, address and bank details are all needed, like on the client page.
+    """
+    if not (answers["legal_name"] and answers["address"] and answers["bank_details"]):
+        return None
+    last = answers["last_invoice"]
+    return {
+        "legal_name": answers["legal_name"], "address": answers["address"],
+        "ref_letters": ref_letters_for(answers["business_name"]),
+        "payment_days": answers["payment_days"] or "14", "bank_details": answers["bank_details"],
+        "contact": answers["customer_contact"], "brand_colour": "#b8975a",
+        "invoice_start": str(int(last) + 1) if last else "1", "quote_start": "1",
+        "review_link": answers["review_link"], "show_breakdown": "", "pdf_style": "bold", "header_colour": "",
+    }
+
+
+# Answers that can't be filled in for James: he reads these on the client page.
+STILL_TO_DO = ("email", "network", "phone", "colour", "prices", "notes")
+DETAIL_KEYS = ("legal_name", "address", "customer_contact", "bank_details", "last_invoice", "payment_days", "review_link")
+
+
+def still_to_do(answers, details_saved, unread_lines):
+    """Return (question, answer) pairs James still needs to deal with by hand."""
+    keys = STILL_TO_DO if details_saved else STILL_TO_DO + DETAIL_KEYS
+    pairs = [(LABELS[key], answers[key]) for key, _, _, _ in FIELDS if key in keys and answers.get(key)]
+    if unread_lines:
+        pairs.append(("Family numbers I couldn't read", "\n".join(unread_lines)))
+    return pairs

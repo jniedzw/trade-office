@@ -22,7 +22,25 @@
   <span class="muted">this month</span>
 </div>
 {% if error %}<div class="problem">{{ error }}</div>{% endif %}
-{% if saved %}<div class="notice">Saved.</div>{% endif %}
+{% if saved %}<div class="notice">{{ "Added from their setup form." if saved == "added" else "Saved." }}</div>{% endif %}
+
+{% if from_form %}
+<div class="card needs-you">
+  <h2>Still to do from their setup form</h2>
+  {% if from_form.to_do %}
+  <p class="muted">Filled in for you: their name, mobile, plan, text-back, family numbers{% if details %} and quote and invoice details (check them below){% endif %}. These need doing by hand:</p>
+  <dl class="answers">
+    {% for question, answer in from_form.to_do %}<dt>{{ question }}</dt><dd>{{ answer }}</dd>{% endfor %}
+  </dl>
+  {% else %}
+  <p class="muted">Everything from their form is filled in. Check it below.</p>
+  {% endif %}
+  <form method="post" action="/admin/setup-forms/{{ from_form.form.id }}/delete" onsubmit="return confirm('Delete their setup form? Their answers above will be gone.')">
+    <input type="hidden" name="back" value="/admin/clients/{{ client_row.id }}">
+    <button type="submit" class="small light">Done: delete the form</button>
+  </form>
+</div>
+{% endif %}
 
 <details class="card section"{{ opened("client") }}>
 <summary><span>Client and text-back</span><span class="summary-note">{{ client_row.owner_name or "No name" }}, {{ plans[client_row.plan] }}</span></summary>

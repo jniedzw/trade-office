@@ -1,4 +1,5 @@
 import database
+import setup_form
 from setup_form import check_answers
 from test_admin import admin_cookie
 from test_main import JAMES, client, use_fakes
@@ -141,3 +142,117 @@ def test_the_clients_page_says_when_a_form_comes_back(monkeypatch, tmp_path):
     text = client.get("/admin", headers=admin_cookie()).text
 
     assert "1 setup form sent back" in text
+
+
+# A made-up Pro customer who filled in everything.
+FULL = {
+    **ANSWERS,
+    "text_back": "Hi, Sam's Sparks here. Back to you soon!",
+    "family_numbers": "Mum 07700 900501\nDad +44 7700 900502\nNan (ask her)",
+    "legal_name": "Sam Test t/a Sam's Sparks",
+    "address": "1 Test Street\nLiverpool",
+    "customer_contact": "07700 900789",
+    "bank_details": "Sort code 00-00-00\nAccount 00000000",
+    "last_invoice": "41",
+    "payment_days": "30",
+    "review_link": "https://g.page/r/test",
+    "prices": "Fuse board 450",
+    "colour": "Navy",
+}
+
+
+def sent_form(answers):
+    """Make a setup form, send the answers, and return the form's ID."""
+    code = database.create_setup_form("Sam, electrician")
+    client.post(f"/setup-form/{code}", json=answers)
+    return database.get_setup_form(code).id
+
+
+def test_ref_letters_come_from_the_business_name():
+    assert setup_form.ref_letters_for("Dave's Plumbing") == "DP"
+    assert setup_form.ref_letters_for("A1 Gas & Heating Ltd") == "AGHL"
+    assert setup_form.ref_letters_for("Sparkies") == "SPA"
+
+
+def test_family_numbers_are_read_one_a_line():
+    found, unread = setup_form.family_numbers("Mum 07700 900111\nHome 0151 496 0000\n\nNan")
+
+    assert found == ["+447700900111", "+441514960000"]
+    assert unread == ["Nan"]
+
+
+def test_a_form_becomes_a_client(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = admin_cookie()
+    form_id = sent_form(FULL)
+
+    response = client.post(f"/admin/setup-forms/{form_id}/client", data={"twilio_number": "+44 7700 900999"},
+                           headers=cookie, follow_redirects=False)
+
+    new = database.get_client_by_number("+447700900999")
+    assert response.headers["location"] == f"/admin/clients/{new.id}?saved=added"
+    assert (new.business_name, new.owner_name, new.owner_mobile, new.plan) == ("Sam's Sparks", "Sam Test", "+447700900789", "pro")
+    assert new.text_back_message == "Hi, Sam's Sparks here. Back to you soon!"
+    assert database.skip_numbers(new.id) == ["+447700900501", "+447700900502"]
+    details = database.get_business_details(new.id)
+    assert (details.ref_letters, details.invoice_start, details.payment_days) == ("SS", 42, 30)
+    page = client.get(f"/admin/clients/{new.id}", headers=cookie).text
+    assert "Still to do from their setup form" in page
+    assert "Fuse board 450" in page and "Nan (ask her)" in page
+    # The invoice details were saved, so they aren't on the to-do list.
+    assert "Sort code" not in page.split("Still to do")[1].split("</dl>")[0]
+
+
+def test_a_starter_form_gets_the_usual_text_back(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    form_id = sent_form({**ANSWERS, "plan": "Starter"})
+
+    client.post(f"/admin/setup-forms/{form_id}/client", data={"twilio_number": "+447700900999"}, headers=admin_cookie())
+
+    new = database.get_client_by_number("+447700900999")
+    assert new.plan == "starter"
+    assert new.text_back_message.startswith("Hi, it's Sam's Sparks. Sorry we missed your call.")
+    assert database.get_business_details(new.id) is None
+
+
+def test_a_form_needs_a_proper_twilio_number(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    form_id = sent_form(ANSWERS)
+
+    text = client.post(f"/admin/setup-forms/{form_id}/client", data={"twilio_number": "07700"}, headers=admin_cookie()).text
+
+    assert "starting +44" in text
+    assert database.get_setup_form_by_id(form_id).client_id is None
+
+
+def test_a_form_is_only_added_once(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = admin_cookie()
+    form_id = sent_form(ANSWERS)
+    client.post(f"/admin/setup-forms/{form_id}/client", data={"twilio_number": "+447700900998"}, headers=cookie)
+
+    client.post(f"/admin/setup-forms/{form_id}/client", data={"twilio_number": "+447700900999"}, headers=cookie)
+
+    assert database.get_client_by_number("+447700900999") is None
+    assert "1 setup form sent back" not in client.get("/admin", headers=cookie).text
+
+
+def test_deleting_from_the_client_page_goes_back_there(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = admin_cookie()
+    form_id = sent_form(ANSWERS)
+
+    response = client.post(f"/admin/setup-forms/{form_id}/delete", data={"back": "/admin/clients/1"},
+                           headers=cookie, follow_redirects=False)
+    elsewhere = client.post("/admin/setup-forms/99/delete", data={"back": "https://example.com"},
+                            headers=cookie, follow_redirects=False)
+
+    assert response.headers["location"] == "/admin/clients/1"
+    assert elsewhere.headers["location"] == "/admin/setup-forms"
+
+
+def test_adding_from_a_form_needs_an_admin_login(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    form_id = sent_form(ANSWERS)
+
+    assert client.post(f"/admin/setup-forms/{form_id}/client", data={"twilio_number": "+447700900999"}).status_code == 401

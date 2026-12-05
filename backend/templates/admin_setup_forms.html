@@ -22,12 +22,24 @@
 
 <h2>Forms ({{ setup_forms|length }})</h2>
 {% for item in setup_forms %}
-<details class="card setup-form"{% if item.form.sent_at %} open{% endif %}>
+<details class="card setup-form"{% if item.form.sent_at and not item.form.client_id %} open{% endif %}>
   <summary class="row">
     <strong style="flex: 1;">{{ item.form.label }}</strong>
     <span class="muted small-text">made {{ item.created.strftime("%-d %b") }}</span>
-    <span class="pill {{ 'on' if item.form.sent_at else 'plan' }}">{{ "Sent" if item.form.sent_at else "Waiting" }}</span>
+    {% if item.form.client_id %}<span class="pill plan">Added</span>
+    {% else %}<span class="pill {{ 'on' if item.form.sent_at else 'plan' }}">{{ "Sent" if item.form.sent_at else "Waiting" }}</span>{% endif %}
   </summary>
+  {% if item.form.client_id %}
+  <p><a href="/admin/clients/{{ item.form.client_id }}" class="name">Added as a client: open their page →</a></p>
+  {% elif item.form.sent_at %}
+  <form method="post" action="/admin/setup-forms/{{ item.form.id }}/client" class="add-from-form">
+    <label for="twilio-{{ item.form.id }}"><strong>Add as a client.</strong> Buy their Twilio number first, then type it here. Everything else is filled in from their answers.</label>
+    <div class="row stack">
+      <input id="twilio-{{ item.form.id }}" name="twilio_number" placeholder="+447..." required>
+      <button type="submit">Add as a client</button>
+    </div>
+  </form>
+  {% endif %}
   {% if item.answers %}
   <dl class="answers">
     {% for question, answer in item.answers %}<dt>{{ question }}</dt><dd>{{ answer }}</dd>{% endfor %}
@@ -42,5 +54,5 @@
 {% else %}
 <div class="card"><p class="muted" style="margin: 0;">No setup forms. Make a link above for your next customer.</p></div>
 {% endfor %}
-<p class="tip">Copy the answers into their client page, then delete the form.</p>
+<p class="tip">Add them as a client from their answers. Anything left to do shows on their page.</p>
 {% endblock %}
