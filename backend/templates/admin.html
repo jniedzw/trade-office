@@ -6,9 +6,14 @@
 {% if error %}<div class="problem">{{ error }}</div>{% endif %}
 
 {% set paused = rows | rejectattr("client.active") | list %}
-{% if forms_sent or paused %}
+{% set low = checks.balance and checks.balance[1] %}
+{% if forms_sent or paused or checks.backup or low or checks.problems or checks.quiet %}
 <div class="card needs-you">
   <h2>Needs you</h2>
+  {% if low %}<p><strong>Twilio balance is {{ checks.balance[0] }}.</strong> Top it up, or missed-call texts stop for everyone.</p>{% endif %}
+  {% if checks.backup %}<p><a href="#backup">Backup due</a>: the last one was {{ checks.backup }}.</p>{% endif %}
+  {% if checks.problems %}<p><a href="#problems">{{ checks.problems | length }} problem{{ "s" if checks.problems | length != 1 }} this week</a>.</p>{% endif %}
+  {% for client in checks.quiet %}<p><a href="/admin/clients/{{ client.id }}">{{ client.business_name }}</a> hasn't messaged Jack for {{ quiet_days }}+ days. Worth a check-in?</p>{% endfor %}
   {% if forms_sent %}<p><a href="/admin/setup-forms">{{ forms_sent }} setup form{{ "s" if forms_sent != 1 }} sent back</a>: copy the answers in, then delete.</p>{% endif %}
   {% for row in paused %}<p><a href="/admin/clients/{{ row.client.id }}">{{ row.client.business_name }}</a> is paused.</p>{% endfor %}
 </div>
@@ -27,7 +32,7 @@
 <a class="client-line" href="/admin/clients/{{ row.client.id }}">
   <span class="client-main">
     <strong>{{ row.client.business_name }}</strong>
-    <span class="who">{{ row.client.owner_name or "No name" }} · {{ row.client.owner_mobile }}</span>
+    <span class="who">{{ row.client.owner_name or "No name" }} · {{ row.client.owner_mobile }}{% if row.seen %} · on WhatsApp {{ row.seen }}{% endif %}</span>
   </span>
   <span class="client-side">
     <span class="month"><strong>{{ row.month.calls }}</strong> missed call{{ "s" if row.month.calls != 1 }}</span>
@@ -57,7 +62,17 @@
   <button type="submit">Add client</button>
 </form>
 
-<h2>Backup</h2>
+{% if checks.problems %}
+<h2 id="problems">Problems this week</h2>
+<div class="card list">
+  {% for problem in checks.problems %}
+  <div class="client-line"><span class="client-main"><strong style="font-size:.95rem">{{ problem.text }}</strong>
+    <span class="who">{% if problem.who %}{{ problem.who }} · {% endif %}{{ problem.when }}</span></span></div>
+  {% endfor %}
+</div>
+{% endif %}
+
+<h2 id="backup">Backup</h2>
 <div class="card row backup">
   <p class="muted" style="flex: 1; margin: 0;">Download one every week onto encrypted storage. Delete each after four weeks (the agreement promises it). Never email it or put it on GitHub.</p>
   <a href="/admin/backup"><button type="button">Download a backup</button></a>

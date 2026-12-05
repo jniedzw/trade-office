@@ -52,6 +52,7 @@ from database import (
     save_business_details,
     get_client_by_owner,
     get_invoice_for_quote,
+    mark_client_seen,
     get_job,
     get_prices,
     get_quote,
@@ -1386,6 +1387,7 @@ def whatsapp_reply(sender, body="", media=()):
     client = get_client_by_owner(number)
     if client is None or not client.active:
         return Reply(WHATSAPP_NOT_A_CLIENT)
+    mark_client_seen(client.id)
     # Starter is missed calls only: no jobs, quotes or AI.
     if client.plan == "starter":
         return starter_reply(client, body)

@@ -11,6 +11,7 @@
   <div class="tile"><span class="big">{{ totals.paid }}</span><span class="small">paid on their invoices</span></div>
 </div>
 <p class="muted small-text">AI cost, last 30 days (roughly, it's billed in dollars): <strong>{{ totals.ai_cost }}</strong></p>
+<p class="muted small-text">Twilio balance: {% if balance %}<strong{% if balance[1] %} class="late"{% endif %}>{{ balance[0] }}</strong>{% if balance[1] %}, low: top it up{% endif %}{% else %}couldn't check just now{% endif %}</p>
 
 <h2>Each client</h2>
 <div class="card table-card">

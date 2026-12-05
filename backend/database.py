@@ -34,6 +34,8 @@ ADMIN_SESSION_HOURS = 12
 from models import (  # noqa: F401  (kept here so `from database import Job` still works)
     AdminLogin,
     AiCall,
+    Backup,
+    Problem,
     BusinessDetails,
     Call,
     Client,
@@ -58,6 +60,7 @@ from models import (  # noqa: F401  (kept here so `from database import Job` sti
 
 
 NEW_COLUMNS = [
+    ("client", "last_seen_at", "DATETIME"),
     ("setupform", "stripe_session_hash", "VARCHAR"),
     ("setupform", "client_id", "INTEGER"),
     ("businessdetails", "brand_colour", "VARCHAR NOT NULL DEFAULT '#b8975a'"),
@@ -1617,3 +1620,47 @@ def setup_form_for_client(client_id):
     """Return the setup form this client was made from, or None if there isn't one (or it's deleted)."""
     with Session(engine) as session:
         return session.exec(select(SetupForm).where(SetupForm.client_id == client_id)).first()
+
+
+# For the admin page: backups, problems, and when each client was last on WhatsApp.
+
+# Problems older than this are deleted, since they're only for spotting what's wrong now.
+PROBLEM_DAYS = 30
+
+
+def record_backup():
+    """Note that James just downloaded a backup."""
+    with Session(engine) as session:
+        session.add(Backup())
+        session.commit()
+
+
+def last_backup_at():
+    """Return when the last backup was downloaded, or None if there never was one."""
+    with Session(engine) as session:
+        return session.exec(select(Backup.taken_at).order_by(Backup.taken_at.desc())).first()
+
+
+def save_problem(client_id, text):
+    """Keep a note of something that went wrong, and clear out old ones."""
+    with Session(engine) as session:
+        session.add(Problem(client_id=client_id, text=text[:300]))
+        session.exec(delete(Problem).where(Problem.at < now_utc() - timedelta(days=PROBLEM_DAYS)))
+        session.commit()
+
+
+def recent_problems(days=7):
+    """Return the problems from the last few days, newest first."""
+    with Session(engine) as session:
+        statement = select(Problem).where(Problem.at >= now_utc() - timedelta(days=days)).order_by(Problem.at.desc())
+        return session.exec(statement).all()
+
+
+def mark_client_seen(client_id):
+    """Note that a client just messaged Jack."""
+    with Session(engine) as session:
+        client = session.get(Client, client_id)
+        if client is not None:
+            client.last_seen_at = now_utc()
+            session.add(client)
+            session.commit()

@@ -73,6 +73,8 @@ def use_fakes(monkeypatch, tmp_path, active=True, failing=()):
     monkeypatch.setattr(settings, "WHATSAPP_FINAL_BUTTONS", None)
     monkeypatch.setattr(settings, "WHATSAPP_INVOICE_BUTTONS", None)
     monkeypatch.setattr(settings, "STRIPE_SECRET_KEY", None)
+    # Never ask the real Twilio for the balance in a test.
+    monkeypatch.setattr("sms.account_balance", lambda: None)
     monkeypatch.setattr(settings, "WHATSAPP_MENU", None)
     monkeypatch.setattr(settings, "WHATSAPP_JOB_BUTTONS", None)
     monkeypatch.setattr(settings, "WHATSAPP_OWED_BUTTONS", None)

@@ -4,6 +4,15 @@ import settings
 from sms import send_sms
 
 
+def note_problem(client_id, text):
+    """Keep the problem for the admin page. Never lets a database error stop the real work."""
+    try:
+        from database import save_problem  # here, not at the top, so texting never depends on the database
+        save_problem(client_id, text)
+    except Exception as error:
+        print(f"Couldn't save a problem: {type(error).__name__}", flush=True)
+
+
 def try_send(to, body, from_number):
     """Send a text and return True, or False if it failed.
 
@@ -16,6 +25,7 @@ def try_send(to, body, from_number):
         # Only the error's type and code: its message can include a customer's number.
         code = getattr(error, "code", "no code")
         print(f"Text failed: {type(error).__name__} ({code})", flush=True)
+        note_problem(None, f"A text didn't send (Twilio error {code}).")
         return False
 
 
@@ -23,6 +33,7 @@ def alert_james(client, problem, detail=""):
     """Tell James something failed: always in the logs, and by text if we can."""
     # detail can hold a customer's number, so it goes in the text but not the logs.
     print(f"Problem for {client.business_name}: {problem}", flush=True)
+    note_problem(client.id, problem)
     if settings.ALERT_MOBILE:
         message = f"Ask Jack problem, {client.business_name}: {problem} {detail}"
         try_send(settings.ALERT_MOBILE, message.strip(), client.twilio_number)

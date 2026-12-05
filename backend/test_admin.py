@@ -1,8 +1,14 @@
 import sqlite3
+from datetime import timedelta
+from decimal import Decimal
+
+from sqlmodel import Session
+
+import alerts
 
 import database
 import whatsapp
-from test_main import JAMES, OWNER, client, use_fakes
+from test_main import JAMES, OUR_NUMBER, OWNER, client, use_fakes
 from test_web import log_in
 
 
@@ -234,3 +240,57 @@ def test_a_clients_page_opens_the_part_just_saved(monkeypatch, tmp_path):
     assert response.headers["location"] == "/admin/clients/1?saved=family"
     assert '<details class="card section" open>\n<summary><span>Family and friends' in text
     assert "1 number<" in text
+
+
+# The Needs you box: backups, the Twilio balance, problems and quiet clients.
+
+def test_needs_you_asks_for_a_backup_until_one_is_taken(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = admin_cookie()
+
+    assert "Backup due</a>: the last one was never" in client.get("/admin", headers=cookie).text
+    client.get("/admin/backup", headers=cookie)
+
+    assert "Backup due" not in client.get("/admin", headers=cookie).text
+
+
+def test_a_low_twilio_balance_is_flagged(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    monkeypatch.setattr("sms.account_balance", lambda: (Decimal("6.2"), "GBP"))
+    cookie = admin_cookie()
+
+    assert "Twilio balance is £6.20" in client.get("/admin", headers=cookie).text
+    assert "£6.20" in client.get("/admin/stats", headers=cookie).text
+
+    monkeypatch.setattr("sms.account_balance", lambda: (Decimal("40"), "USD"))
+    assert "Twilio balance is" not in client.get("/admin", headers=cookie).text
+    assert "$40.00" in client.get("/admin/stats", headers=cookie).text
+
+
+def test_problems_show_on_the_admin_page(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path, failing=("+447700900999",))
+    alerts.alert_james(database.get_client(1), "hit the daily quote limit.")
+    alerts.try_send("+447700900999", "Hi", OUR_NUMBER)
+
+    text = client.get("/admin", headers=admin_cookie()).text
+
+    assert "problems this week" in text
+    assert "hit the daily quote limit." in text and "A text didn&#39;t send" in text
+    # Nothing about who the text was to.
+    assert "900999" not in text
+
+
+def test_a_quiet_client_is_flagged(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "hi")
+    cookie = admin_cookie()
+    assert "on WhatsApp today" in client.get("/admin", headers=cookie).text
+    assert "hasn't messaged Jack" not in client.get("/admin", headers=cookie).text
+
+    with Session(database.engine) as session:
+        owner = session.get(database.Client, 1)
+        owner.last_seen_at = database.now_utc() - timedelta(days=20)
+        session.add(owner)
+        session.commit()
+
+    assert "hasn't messaged Jack for 14+ days" in client.get("/admin", headers=cookie).text

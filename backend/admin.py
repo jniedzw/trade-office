@@ -4,14 +4,18 @@ Logged into from a one-time link Jack sends when James messages ADMIN from his a
 """
 
 import json
-from datetime import timedelta
+from datetime import timedelta, timezone
 
 from fastapi import APIRouter, File, Form, Request, Response, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from ai import uk_mobile
 from ai_costs import POUNDS_PER_DOLLAR, cost_in_dollars
+import sms
 from database import (
+    last_backup_at,
+    record_backup,
+    recent_problems,
     upcoming_numbers,
     set_logo,
     month_stats,
@@ -107,8 +111,52 @@ def client_rows():
             "client": client, "jobs": len(data["jobs"]), "quotes": len(data["quotes"]),
             "invoices": len(data["invoices"]), "ai_cost": in_pounds(costs.get(client.id, 0)),
             "month": month_stats(client.id, month_start, now_utc()),
+            "seen": ago(client.last_seen_at) if client.last_seen_at else "",
         })
     return rows, in_pounds(sum(costs.values()))
+
+
+# When the admin page starts nagging.
+BACKUP_DAYS = 7
+LOW_BALANCE = 10
+QUIET_DAYS = 14
+CURRENCY_SIGNS = {"GBP": "£", "USD": "$", "EUR": "€"}
+
+
+def days_since(moment):
+    """Return how many whole days ago a time was. The database gives times back without a zone."""
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return (now_utc() - moment).days
+
+
+def ago(moment):
+    """Say how long ago, like "today", "yesterday" or "9 days ago"."""
+    days = days_since(moment)
+    return "today" if days == 0 else "yesterday" if days == 1 else f"{days} days ago"
+
+
+def twilio_balance():
+    """Return the Twilio balance as (text like "£12.34", True if it's low), or None if Twilio didn't answer."""
+    balance = sms.account_balance()
+    if balance is None:
+        return None
+    amount, currency = balance
+    return f"{CURRENCY_SIGNS.get(currency, currency + ' ')}{amount:.2f}", amount < LOW_BALANCE
+
+
+def checks(rows):
+    """What the Needs you box should mention, besides setup forms and paused clients."""
+    backup = last_backup_at()
+    names = {row["client"].id: row["client"].business_name for row in rows}
+    return {
+        "backup": "never" if backup is None else ago(backup) if days_since(backup) >= BACKUP_DAYS else None,
+        "balance": twilio_balance(),
+        "problems": [{"text": problem.text, "who": names.get(problem.client_id, ""), "when": ago(problem.at)}
+                     for problem in recent_problems()],
+        "quiet": [row["client"] for row in rows if row["client"].active and row["client"].plan == "pro"
+                  and row["client"].last_seen_at and days_since(row["client"].last_seen_at) >= QUIET_DAYS],
+    }
 
 
 def in_pounds(dollars):
@@ -123,7 +171,8 @@ def clients_page(request: Request, error: str = ""):
         return blocked
     rows, _ = client_rows()
     forms_sent = sum(1 for form in all_setup_forms() if form.sent_at and form.client_id is None)
-    return page(request, "admin.html", tab="clients", rows=rows, error=error, plans=PLANS, forms_sent=forms_sent)
+    return page(request, "admin.html", tab="clients", rows=rows, error=error, plans=PLANS, forms_sent=forms_sent,
+                checks=checks(rows), quiet_days=QUIET_DAYS)
 
 
 @router.get("/stats", response_class=HTMLResponse)
@@ -143,7 +192,8 @@ def stats_page(request: Request):
         "paid": money(sum(row["month"]["paid_pence"] for row in rows)),
         "ai_cost": ai_cost,
     }
-    return page(request, "admin_stats.html", tab="stats", rows=rows, totals=totals, plans=PLANS, money=money)
+    return page(request, "admin_stats.html", tab="stats", rows=rows, totals=totals, plans=PLANS, money=money,
+                balance=twilio_balance())
 
 
 def show_setup_forms(request, error="", new_link=""):
@@ -234,6 +284,7 @@ def backup(request: Request):
     if (blocked := admin_only(request)) is not None:
         return blocked
     filename = f"ask-jack-backup-{now_utc():%Y-%m-%d}.db"
+    record_backup()
     return Response(
         content=backup_bytes(), media_type="application/vnd.sqlite3",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},

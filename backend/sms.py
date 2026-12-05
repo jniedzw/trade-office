@@ -1,4 +1,5 @@
 import json
+from decimal import Decimal
 import time
 
 import requests
@@ -124,3 +125,26 @@ def count_old_twilio_records(cutoff) -> tuple[int, int]:
     messages = client.messages.list(date_sent_before=cutoff)
     calls = client.calls.list(start_time_before=cutoff)
     return len(messages), len(calls)
+
+
+# How long a Twilio balance is remembered, so the admin page doesn't ask Twilio every time.
+BALANCE_CACHE_SECONDS = 600
+_balance_cache = {"at": 0.0, "value": None}
+
+
+def account_balance():
+    """Return the Twilio balance as (amount, currency), like (Decimal("12.34"), "GBP"), or None.
+
+    None means Twilio didn't answer. It's only for the admin page, so it never raises.
+    """
+    if time.monotonic() - _balance_cache["at"] < BALANCE_CACHE_SECONDS and _balance_cache["value"]:
+        return _balance_cache["value"]
+    url = f"https://api.twilio.com/2010-04-01/Accounts/{settings.TWILIO_ACCOUNT_SID}/Balance.json"
+    try:
+        response = requests.get(url, auth=(settings.TWILIO_API_KEY_SID, settings.TWILIO_API_KEY_SECRET), timeout=5)
+        data = response.json()
+        value = (Decimal(data["balance"]), data["currency"])
+    except Exception:
+        return None
+    _balance_cache.update(at=time.monotonic(), value=value)
+    return value

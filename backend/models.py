@@ -26,6 +26,8 @@ class Client(SQLModel, table=True):
     plan: str = "pro"
     # Text customers the day before a booked job. On unless the owner sends REMINDERS OFF.
     reminders_on: bool = True
+    # When they last messaged Jack on WhatsApp, so James can see who's gone quiet.
+    last_seen_at: datetime | None = None
 
 
 def now_utc():
@@ -338,3 +340,22 @@ class SetupForm(SQLModel, table=True):
     stripe_session_hash: str | None = None
     # The client made from this form, once James has added them. Until then None.
     client_id: int | None = None
+
+
+class Backup(SQLModel, table=True):
+    """Each time James downloads a backup, so the admin page can remind him when one's due."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    taken_at: datetime = Field(default_factory=now_utc)
+
+
+class Problem(SQLModel, table=True):
+    """Something that went wrong, like a text that didn't send, for the admin page.
+
+    Never a customer's name or number: just what happened, and for which client if known.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    client_id: int | None = Field(default=None, index=True)
+    text: str
+    at: datetime = Field(default_factory=now_utc)
