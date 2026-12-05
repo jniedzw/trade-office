@@ -44,8 +44,8 @@ def test_parse_quote_reads_all_four_parts():
     }
 
 
-def test_parse_quote_needs_four_parts():
-    assert parse_quote("Mrs Jones | Bathroom refit | 1250") is None
+def test_parse_quote_needs_three_or_four_parts():
+    assert parse_quote("Mrs Jones | 1250") is None
     assert parse_quote("Mrs Jones | Bathroom refit | BR | 1250 | extra") is None
 
 
@@ -135,3 +135,14 @@ def test_tidy_address_puts_each_part_on_its_own_line():
     assert tidy_address("12 Test Road, Liverpool") == "12 Test Road\nLiverpool"
     assert tidy_address("Unit 4b") == "Unit 4b"
     assert tidy_address("") == ""
+
+
+def test_the_job_code_can_be_left_out():
+    quote = parse_quote("Mrs Jones | Bathroom refit | 1250.50")
+
+    assert (quote["customer_name"], quote["title"], quote["job_code"], quote["total_pence"]) == (
+        "Mrs Jones", "Bathroom refit", "BR", 125050,
+    )
+    assert parse_quote("Mrs Jones | 2 new radiators | 300")["job_code"] == "NR"
+    assert parse_quote("Mrs Jones | 123 | 300")["job_code"] == "JOB"
+    assert parse_quote("Mrs Jones | | 300") is None

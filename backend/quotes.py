@@ -17,7 +17,7 @@ QUOTE_HELP = (
 # When there's no AI at all, only the exact typed format works.
 QUOTE_FORMAT_HELP = (
     "To make a quote, send:\n"
-    "QUOTE Mrs Jones | Bathroom refit | BR | 1250.50\n"
+    "QUOTE Mrs Jones | Bathroom refit | 1250.50\n"
     "- Remove old suite\n"
     "- Fit new basin and toilet"
 )
@@ -87,14 +87,23 @@ def parse_scope(lines):
     return scope
 
 
+def code_for(title):
+    """Make a job code from a job's name, like BR for Bathroom refit, or JOB if it has no letters."""
+    letters = "".join(word[0] for word in title.split() if word[:1].isascii() and word[:1].isalpha())
+    return letters.upper()[:4] or "JOB"
+
+
 def parse_quote(details):
-    """Read "Mrs Jones | Bathroom refit | BR | 1250.50" and any "- " lines
-    under it into a dict, or None if it isn't written that way."""
+    """Read "Mrs Jones | Bathroom refit | 1250.50" and any "- " lines under it into a dict,
+    or None if it isn't written that way. A job code can go before the price, like
+    "| BR | 1250.50"; without one, it's made from the job's name."""
     first_line, *other_lines = details.strip().splitlines() or [""]
     scope = parse_scope(other_lines)
     if scope is None:
         return None
     parts = [part.strip() for part in first_line.split("|")]
+    if len(parts) == 3 and "" not in parts:
+        parts.insert(2, code_for(parts[1]))
     if len(parts) != 4 or "" in parts:
         return None
     customer_name, title, job_code, price = parts
