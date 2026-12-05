@@ -1132,3 +1132,16 @@ def test_a_saved_price_must_be_theirs_and_the_quantity_sensible(monkeypatch, tmp
         assert response.headers["location"] == "/quote/1?did=cost_bad&n=0"
 
     assert database.get_quote(1).total_pence == 0
+
+
+def test_every_page_has_a_plain_title(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_job(1, "Mrs Jones", "Radiator")
+    database.save_quote(1, "Mrs Jones", "New radiator", "NR", 42000)
+    cookie = as_cookie(log_in())
+
+    for path in ["/me", "/jobs", "/jobs/1", "/customers", f"/customers/{customer_id()}", "/money", "/settings",
+                 "/prices", "/quote/1"]:
+        title = client.get(path, headers=cookie).text.split("<title>")[1].split("</title>")[0]
+        # Only words: a form or heading in here would mean a block went in the wrong place.
+        assert "<" not in title and len(title) < 100, path

@@ -175,6 +175,32 @@
       border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; }
     a.name { color: var(--brand-text); text-decoration: none; font-weight: 600; }
     .tip { font-size: .85rem; color: var(--muted); text-align: center; margin: 24px 0 8px; }
+    /* A cleaner look for the tradesperson's pages (not admin). */
+    body:not(.admin) .card { border-radius: 14px; padding: 14px 16px; }
+    body:not(.admin) h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 22px 0 8px; }
+    body:not(.admin) h2 .hint { text-transform: none; letter-spacing: 0; }
+    .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
+    .chip { display: inline-flex; align-items: center; gap: 5px; padding: 5px 11px; border-radius: 999px; font-size: .8rem;
+            font-weight: 600; text-decoration: none; color: var(--ink); background: var(--soft); border: 1px solid var(--line); }
+    .chip svg { width: 13px; height: 13px; color: var(--muted); }
+    .chips form { margin: 0; }
+    /* Buttons in lists are light, so a page of them isn't a wall of orange. */
+    body:not(.admin) button.small { background: #fff; color: var(--brand-text); border: 1px solid #fdba74; padding: 5px 12px;
+                                    border-radius: 999px; font-size: .8rem; }
+    body:not(.admin) button.small.light { color: var(--ink); border-color: #cbd5e1; }
+    /* Form buttons sit at their own size, not the full width. */
+    body:not(.admin) form.card > button[type=submit], body:not(.admin) details form > button[type=submit] { width: auto; padding: 11px 22px; }
+    /* Parts of a page that fold away, like Notes, with a short preview when closed. */
+    details.fold { background: #fff; border: 1px solid var(--line); border-radius: 14px; margin-bottom: 10px; }
+    details.fold > summary { display: flex; align-items: center; gap: 10px; padding: 13px 16px; cursor: pointer; list-style: none; font-weight: 600; }
+    details.fold > summary::-webkit-details-marker { display: none; }
+    details.fold > summary::after { content: "›"; color: var(--muted); font-size: 1.3rem; line-height: 1; margin-left: auto; transition: transform .15s; }
+    details.fold[open] > summary::after { transform: rotate(90deg); }
+    details.fold > summary .peek { font-weight: 400; color: var(--muted); font-size: .85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+    details.fold > form, details.fold > div { padding: 0 16px 16px; }
+    .row-link { display: flex; align-items: center; gap: 10px; text-decoration: none; color: inherit; }
+    .row-link .grow { flex: 1; min-width: 0; }
+    .chevron-sm { color: var(--muted); font-size: 1.3rem; line-height: 1; }
     input[type=search] { font: inherit; width: 100%; box-sizing: border-box; padding: 10px 12px;
       border: 1px solid #cbd5e1; border-radius: 10px; margin-bottom: 12px; }
   </style>

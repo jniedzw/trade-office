@@ -1,30 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ customer.name }} · {{ client.business_name }}<h2>Notes</h2>
-<form class="card" method="post" action="/customers/{{ customer.id }}/notes">
-  <div class="field">
-    <label for="notes">Anything worth remembering <span class="hint">(like a gate code or where to park)</span></label>
-    <textarea id="notes" name="notes" rows="4" maxlength="2000">{{ customer.notes }}</textarea>
-  </div>
-  <p class="hint muted" style="font-size:.8rem">Only what you need for the job. Nothing about their health, and nothing you wouldn't want them to read.</p>
-  <button type="submit">Save notes</button>
-</form>
-
-<h2>Details</h2>
-<form class="card" method="post" action="/customers/{{ customer.id }}/details">
-  <div class="fields">
-    <div class="field">
-      <label for="phone">Phone</label>
-      <input id="phone" name="phone" type="text" inputmode="tel" autocomplete="off" value="{{ customer.phone or '' }}">
-    </div>
-    <div class="field">
-      <label for="address">Address <span class="hint">(one line each)</span></label>
-      <textarea id="address" name="address" rows="3">{{ customer.address or '' }}</textarea>
-    </div>
-  </div>
-  <p class="muted" style="font-size:.8rem">Changes go on their open jobs too. Sent invoices stay as they were.</p>
-  <button type="submit">Save details</button>
-</form>
-{% endblock %}
+{% block title %}{{ customer.name }} · {{ client.business_name }}{% endblock %}
 {% block content %}
 <style>.quote-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }</style>
 <p><a href="/customers" class="muted">← All customers</a></p>
@@ -34,12 +9,8 @@
 {% if saved %}<div class="notice">Saved.</div>{% endif %}
 {% if problem == "phone" %}<div class="problem">That doesn't look like a UK phone number, like 07700 900123. Nothing was changed.</div>{% endif %}
 
-{% if customer.phone or customer.address %}
-<div class="actions" style="margin-bottom:16px">
-  {% if customer.phone %}<a href="tel:{{ customer.phone }}">Call</a>{% endif %}
-  {% if customer.address %}<a href="https://www.google.com/maps/search/?api=1&query={{ customer.address | replace('\n', ', ') | urlencode }}">Directions</a>{% endif %}
-</div>
-{% endif %}
+{% from "contact.html" import contact_chips %}
+{{ contact_chips(customer.phone, customer.address) }}
 
 <h2>Jobs</h2>
 <div class="card">
@@ -86,14 +57,17 @@
   {% endfor %}
 </div>
 
-<form class="card" method="post" action="/customers/{{ customer.id }}/quote">
+<details class="fold">
+<summary>＋ New quote</summary>
+<form method="post" action="/customers/{{ customer.id }}/quote">
   <div class="field">
-    <label for="new-quote">New quote for {{ customer.name }} <span class="hint">(the work and the price, in your own words)</span></label>
-    <textarea id="new-quote" name="job" rows="3" maxlength="2000" required placeholder="Bathroom refit, 3 days, 650 materials"></textarea>
+    <label for="new-quote">The job, and the price if you know it <span class="hint">(in your own words)</span></label>
+    <textarea id="new-quote" name="job" rows="3" maxlength="2000" required placeholder="New kitchen tap, 120"></textarea>
   </div>
   <button type="submit">Make a draft quote</button>
-  <p class="hint muted" style="font-size:.8rem">Or send it to Jack on WhatsApp, as a message or a voice note. Same thing.</p>
+  <p class="hint muted" style="font-size:.8rem">No price yet? That's fine: add the costs on the next page.</p>
 </form>
+</details>
 
 <h2>Invoices</h2>
 <div class="card">
@@ -109,8 +83,10 @@
   <p class="muted">No invoices yet.</p>
   {% endfor %}
 </div>
-<h2>Notes</h2>
-<form class="card" method="post" action="/customers/{{ customer.id }}/notes">
+<h2>About them</h2>
+<details class="fold"{% if saved == "notes" %} open{% endif %}>
+<summary>Notes <span class="peek">{{ customer.notes or "Gate codes, parking…" }}</span></summary>
+<form method="post" action="/customers/{{ customer.id }}/notes">
   <div class="field">
     <label for="notes">Anything worth remembering <span class="hint">(like a gate code or where to park)</span></label>
     <textarea id="notes" name="notes" rows="4" maxlength="2000">{{ customer.notes }}</textarea>
@@ -118,9 +94,11 @@
   <p class="hint muted" style="font-size:.8rem">Only what you need for the job. Nothing about their health, and nothing you wouldn't want them to read.</p>
   <button type="submit">Save notes</button>
 </form>
+</details>
 
-<h2>Details</h2>
-<form class="card" method="post" action="/customers/{{ customer.id }}/details">
+<details class="fold"{% if saved == "details" or problem %} open{% endif %}>
+<summary><span style="white-space:nowrap">Phone and address</span> <span class="peek">{{ customer.phone or "" }}{% if customer.phone and customer.address %} · {% endif %}{{ (customer.address or "") | replace('\n', ', ') }}</span></summary>
+<form method="post" action="/customers/{{ customer.id }}/details">
   <div class="fields">
     <div class="field">
       <label for="phone">Phone</label>
@@ -134,4 +112,5 @@
   <p class="muted" style="font-size:.8rem">Changes go on their open jobs too. Sent invoices stay as they were.</p>
   <button type="submit">Save details</button>
 </form>
+</details>
 {% endblock %}

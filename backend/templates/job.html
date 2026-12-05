@@ -1,4 +1,5 @@
 {# One booked job. Expects "at" (its start time, or "") and "job". #}
+{% from "contact.html" import contact_chips %}
 <div class="job">
   <div class="money-line">
     <span>{% if at %}<span class="time">{{ at }}</span>{% endif %}<strong>{{ job.customer_name }}</strong>: {{ job.work }}</span>
@@ -8,12 +9,10 @@
     </span>
   </div>
   {% if job.address %}<div class="where">{{ job.address | replace('\n', ', ') }}</div>{% endif %}
-  <div class="actions">
-    {% if job.customer_phone %}<a href="tel:{{ job.customer_phone }}">Call</a>{% endif %}
-    {% if job.address %}<a href="https://www.google.com/maps/search/?api=1&query={{ job.address | replace('\n', ', ') | urlencode }}">Directions</a>{% endif %}
+  {% call contact_chips(job.customer_phone, job.address) %}
     {% if not job.done_at %}
     <form method="post" action="/jobs/{{ job.number }}/done"><input type="hidden" name="back" value="/me">
-      <button type="submit">Job done</button></form>
+      <button class="small" type="submit">Job done</button></form>
     {% endif %}
-  </div>
+  {% endcall %}
 </div>

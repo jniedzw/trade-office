@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Customers · {{ client.business_name }}{% endblock %}
 {% block content %}
+{% from "contact.html" import contact_chips %}
 <h2>Customers{% if customers %} ({{ customers | length }}){% endif %}</h2>
 {% if customers %}
 <input type="search" id="find" placeholder="Search by name, address or number" aria-label="Search customers">
@@ -8,18 +9,16 @@
 <div class="card">
   {% for customer in customers %}
   <div class="job customer">
-    <div class="money-line">
-      <a href="/customers/{{ customer.id }}" class="plain"><strong>{{ customer.name }}</strong></a>
-      <span class="muted">{{ customer.jobs }} job{{ "" if customer.jobs == 1 else "s" }} · last {{ day_name(customer.last_seen) }}</span>
-    </div>
-    {% if customer.notes %}<div class="where">📝 {{ customer.notes | truncate(60) }}</div>{% endif %}
-    {% if customer.address %}<div class="where">{{ customer.address | replace('\n', ', ') }}</div>{% endif %}
-    {% if customer.address or customer.phone %}
-    <div class="actions">
-      {% if customer.phone %}<a href="tel:{{ customer.phone }}">Call</a>{% endif %}
-      {% if customer.address %}<a href="https://www.google.com/maps/search/?api=1&query={{ customer.address | replace('\n', ', ') | urlencode }}">Directions</a>{% endif %}
-    </div>
-    {% endif %}
+    <a href="/customers/{{ customer.id }}" class="row-link">
+      <span class="grow">
+        <strong>{{ customer.name }}</strong>
+        {% if customer.address %}<span class="where" style="display:block">{{ customer.address | replace('\n', ', ') }}</span>{% endif %}
+        {% if customer.notes %}<span class="where" style="display:block">📝 {{ customer.notes | truncate(60) }}</span>{% endif %}
+        <span class="where" style="display:block">{{ customer.jobs }} job{{ "" if customer.jobs == 1 else "s" }} · last {{ day_name(customer.last_seen) }}</span>
+      </span>
+      <span class="chevron-sm" aria-hidden="true">›</span>
+    </a>
+    {{ contact_chips(customer.phone, customer.address) }}
   </div>
   {% else %}
   <p class="muted">No customers yet. Log a job on WhatsApp and they'll show here.</p>

@@ -10,12 +10,8 @@
 {% if problem == "date" %}<div class="problem">That date doesn't work: the last day can't be before the first. Nothing was changed.</div>{% endif %}
 {% if problem == "work" %}<div class="problem">Say what the job is. Nothing was changed.</div>{% endif %}
 
-{% if job.customer_phone or job.address %}
-<div class="actions" style="margin-bottom:16px">
-  {% if job.customer_phone %}<a href="tel:{{ job.customer_phone }}">Call</a>{% endif %}
-  {% if job.address %}<a href="https://www.google.com/maps/search/?api=1&query={{ job.address | replace('\n', ', ') | urlencode }}">Directions</a>{% endif %}
-</div>
-{% endif %}
+{% from "contact.html" import contact_chips %}
+{{ contact_chips(job.customer_phone, job.address) }}
 
 <h2>Details</h2>
 <form class="card" method="post" action="/jobs/{{ job.number }}/edit">
