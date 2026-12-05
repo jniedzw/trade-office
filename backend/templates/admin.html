@@ -30,7 +30,7 @@
     <span class="who">{{ row.client.owner_name or "No name" }} · {{ row.client.owner_mobile }}</span>
   </span>
   <span class="client-side">
-    <span class="month"><strong>{{ row.month.calls }}</strong> missed calls</span>
+    <span class="month"><strong>{{ row.month.calls }}</strong> missed call{{ "s" if row.month.calls != 1 }}</span>
     <span class="pill plan">{{ plans[row.client.plan] }}</span>
     <span class="pill {{ 'on' if row.client.active else 'off' }}">{{ "Active" if row.client.active else "Paused" }}</span>
     <span class="chevron" aria-hidden="true">›</span>

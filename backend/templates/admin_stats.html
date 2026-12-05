@@ -5,12 +5,12 @@
 {% block content %}
 <h2>This month</h2>
 <div class="tiles four">
-  <div class="tile"><span class="big">{{ totals.active }}</span><span class="small">active clients ({{ totals.pro }} Pro){% if totals.paused %}, {{ totals.paused }} paused{% endif %}</span></div>
-  <div class="tile"><span class="big">{{ totals.calls }}</span><span class="small">missed calls, {{ totals.texted }} texted back</span></div>
-  <div class="tile"><span class="big">{{ totals.quotes_sent }}</span><span class="small">quotes sent, {{ totals.accepted }} accepted</span></div>
+  <div class="tile"><span class="big">{{ totals.active }}</span><span class="small">active client{{ "s" if totals.active != 1 }} ({{ totals.pro }} Pro){% if totals.paused %}, {{ totals.paused }} paused{% endif %}</span></div>
+  <div class="tile"><span class="big">{{ totals.calls }}</span><span class="small">missed call{{ "s" if totals.calls != 1 }}, {{ totals.texted }} texted back</span></div>
+  <div class="tile"><span class="big">{{ totals.quotes_sent }}</span><span class="small">quote{{ "s" if totals.quotes_sent != 1 }} sent, {{ totals.accepted }} accepted</span></div>
   <div class="tile"><span class="big">{{ totals.paid }}</span><span class="small">paid on their invoices</span></div>
 </div>
-<p class="muted small-text">AI cost, last 30 days: <strong>{{ totals.ai_cost }}</strong></p>
+<p class="muted small-text">AI cost, last 30 days (roughly, it's billed in dollars): <strong>{{ totals.ai_cost }}</strong></p>
 
 <h2>Each client</h2>
 <div class="card table-card">

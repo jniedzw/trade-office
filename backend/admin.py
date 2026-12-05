@@ -10,7 +10,7 @@ from fastapi import APIRouter, File, Form, Request, Response, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from ai import uk_mobile
-from ai_costs import cost_in_dollars
+from ai_costs import POUNDS_PER_DOLLAR, cost_in_dollars
 from database import (
     upcoming_numbers,
     set_logo,
@@ -102,10 +102,15 @@ def client_rows():
         data = everything_for(client.id)
         rows.append({
             "client": client, "jobs": len(data["jobs"]), "quotes": len(data["quotes"]),
-            "invoices": len(data["invoices"]), "ai_cost": f"${costs.get(client.id, 0):.2f}",
+            "invoices": len(data["invoices"]), "ai_cost": in_pounds(costs.get(client.id, 0)),
             "month": month_stats(client.id, month_start, now_utc()),
         })
-    return rows, f"${sum(costs.values()):.2f}"
+    return rows, in_pounds(sum(costs.values()))
+
+
+def in_pounds(dollars):
+    """Show an AI cost in pounds. The AI company bills in dollars, so it's roughly right, not exact."""
+    return f"£{dollars * POUNDS_PER_DOLLAR:.2f}"
 
 
 @router.get("", response_class=HTMLResponse)
@@ -224,10 +229,12 @@ def client_page(request: Request, client_id: int, error: str = "", saved: str = 
     client = get_client(client_id)
     if client is None:
         return back_to("/admin")
+    today = uk_now(now_utc())
+    month_start, _ = month_range(today.year, today.month)
     return page(
-        request, "admin_client.html", client_row=client, details=get_business_details(client_id), plans=PLANS,
-        next_numbers=upcoming_numbers(client_id), invoice_label=invoice_label, quote_label=quote_label,
-        skip=skip_numbers(client_id), error=error, saved=saved,
+        request, "admin_client.html", tab="clients", client_row=client, details=get_business_details(client_id),
+        plans=PLANS, next_numbers=upcoming_numbers(client_id), invoice_label=invoice_label, quote_label=quote_label,
+        skip=skip_numbers(client_id), error=error, saved=saved, month=month_stats(client_id, month_start, now_utc()),
     )
 
 
@@ -254,7 +261,7 @@ def save_client(
     set_owner_name(client_id, owner_name)
     if plan:
         set_plan(client_id, plan)
-    return back_to(f"/admin/clients/{client_id}?saved=yes")
+    return back_to(f"/admin/clients/{client_id}?saved=client")
 
 
 @router.post("/clients/{client_id}/details")
@@ -286,7 +293,7 @@ def save_details(
     if problem:
         return client_page(request, client_id, error=problem)
     save_business_details(client_id, **details)
-    return back_to(f"/admin/clients/{client_id}?saved=yes")
+    return back_to(f"/admin/clients/{client_id}?saved=details")
 
 
 @router.post("/clients/{client_id}/logo")
@@ -300,7 +307,7 @@ async def upload_logo(request: Request, client_id: int, logo: UploadFile = File(
         return client_page(request, client_id, error="That logo didn't work: use a PNG or JPG picture under 2MB.")
     if not set_logo(client_id, cleaned):
         return client_page(request, client_id, error="Save their quote and invoice details first, then add the logo.")
-    return back_to(f"/admin/clients/{client_id}?saved=yes")
+    return back_to(f"/admin/clients/{client_id}?saved=logo")
 
 
 @router.post("/clients/{client_id}/logo/remove")
@@ -308,7 +315,7 @@ def remove_logo(request: Request, client_id: int):
     if (blocked := admin_only(request)) is not None:
         return blocked
     set_logo(client_id, None)
-    return back_to(f"/admin/clients/{client_id}?saved=yes")
+    return back_to(f"/admin/clients/{client_id}?saved=logo")
 
 
 @router.get("/clients/{client_id}/preview.pdf")
@@ -341,7 +348,7 @@ def add_skip(request: Request, client_id: int, number: str = Form("")):
     if phone is None:
         return client_page(request, client_id, error="Use a UK number, like 07700 900123 or +441514960000.")
     add_skip_number(client_id, phone)
-    return back_to(f"/admin/clients/{client_id}?saved=yes")
+    return back_to(f"/admin/clients/{client_id}?saved=family")
 
 
 @router.post("/clients/{client_id}/skip/remove")
@@ -349,7 +356,7 @@ def remove_skip(request: Request, client_id: int, number: str = Form("")):
     if (blocked := admin_only(request)) is not None:
         return blocked
     remove_skip_number(client_id, number)
-    return back_to(f"/admin/clients/{client_id}?saved=yes")
+    return back_to(f"/admin/clients/{client_id}?saved=family")
 
 
 @router.post("/clients/{client_id}/delete")

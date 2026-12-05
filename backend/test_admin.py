@@ -197,7 +197,7 @@ def test_admin_cards_show_this_months_missed_calls(monkeypatch, tmp_path):
 
     text = client.get("/admin", headers=admin_cookie()).text
 
-    assert "<strong>1</strong> missed calls" in text
+    assert "<strong>1</strong> missed call<" in text
 
 
 def test_the_stats_page_adds_up_every_client(monkeypatch, tmp_path):
@@ -222,3 +222,15 @@ def test_admin_can_preview_a_clients_quote_style(monkeypatch, tmp_path):
 
     assert client.get("/admin/clients/1/preview.pdf", headers=admin_cookie()).content.startswith(b"%PDF-")
     assert client.get("/admin/clients/1/preview.pdf").status_code == 401
+
+
+def test_a_clients_page_opens_the_part_just_saved(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = admin_cookie()
+
+    response = client.post("/admin/clients/1/skip", data={"number": "07700 900999"}, headers=cookie, follow_redirects=False)
+    text = client.get(response.headers["location"], headers=cookie).text
+
+    assert response.headers["location"] == "/admin/clients/1?saved=family"
+    assert '<details class="card section" open>\n<summary><span>Family and friends' in text
+    assert "1 number<" in text

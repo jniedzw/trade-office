@@ -15,6 +15,10 @@ PRICES = {
     "claude-haiku-5-5": (0.10, 0.50),
     "claude-opus-5-5": (4.00, 20.00),
 }
+# Roughly what a dollar is worth in pounds, for showing costs on the admin page.
+# Check it now and then: it only needs to be close, as it's for keeping an eye on costs.
+POUNDS_PER_DOLLAR = 0.75
+
 # Unknown models are priced like the dearest one, so costs are never understated.
 DEAREST = max(PRICES.values())
 
