@@ -44,7 +44,7 @@ from diary import to_uk, uk_now
 from logos import MAX_UPLOAD_BYTES, clean_logo
 from setup_form import FIELDS, FORM_PAGE
 from summary import month_range
-from quotes import invoice_label, quote_label
+from quotes import invoice_label, money, quote_label
 from web import page, pdf_response, sample_quote_pdf
 
 router = APIRouter(prefix="/admin")
@@ -90,21 +90,14 @@ def log_in(request: Request, token: str):
     return response
 
 
-@router.get("", response_class=HTMLResponse)
-def clients_page(request: Request, error: str = ""):
-    if (blocked := admin_only(request)) is not None:
-        return blocked
-    return show_clients(request, error=error)
-
-
-def show_clients(request, error="", new_link=""):
-    """The main admin page. new_link is a setup form link just made, shown only this once."""
+def client_rows():
+    """Every client with their numbers: this month's calls and quotes, all-time totals, AI cost."""
     costs = {}
     for call in ai_calls_since(now_utc() - timedelta(days=30)):
         costs[call.client_id] = costs.get(call.client_id, 0) + cost_in_dollars(call)
-    rows = []
     today = uk_now(now_utc())
     month_start, _ = month_range(today.year, today.month)
+    rows = []
     for client in all_clients():
         data = everything_for(client.id)
         rows.append({
@@ -112,10 +105,43 @@ def show_clients(request, error="", new_link=""):
             "invoices": len(data["invoices"]), "ai_cost": f"${costs.get(client.id, 0):.2f}",
             "month": month_stats(client.id, month_start, now_utc()),
         })
-    return page(
-        request, "admin.html", rows=rows, error=error, plans=PLANS,
-        setup_forms=[setup_view(form) for form in all_setup_forms()], new_link=new_link,
-    )
+    return rows, f"${sum(costs.values()):.2f}"
+
+
+@router.get("", response_class=HTMLResponse)
+def clients_page(request: Request, error: str = ""):
+    """The main admin page: anything that needs me, then the list of clients."""
+    if (blocked := admin_only(request)) is not None:
+        return blocked
+    rows, _ = client_rows()
+    forms_sent = sum(1 for form in all_setup_forms() if form.sent_at)
+    return page(request, "admin.html", tab="clients", rows=rows, error=error, plans=PLANS, forms_sent=forms_sent)
+
+
+@router.get("/stats", response_class=HTMLResponse)
+def stats_page(request: Request):
+    """All the numbers in one place: totals, then a table with a row for each client."""
+    if (blocked := admin_only(request)) is not None:
+        return blocked
+    rows, ai_cost = client_rows()
+    totals = {
+        "active": sum(1 for row in rows if row["client"].active),
+        "paused": sum(1 for row in rows if not row["client"].active),
+        "pro": sum(1 for row in rows if row["client"].plan == "pro" and row["client"].active),
+        "calls": sum(row["month"]["calls"] for row in rows),
+        "texted": sum(row["month"]["texted"] for row in rows),
+        "quotes_sent": sum(row["month"]["quotes_sent"] for row in rows),
+        "accepted": sum(row["month"]["accepted"] for row in rows),
+        "paid": money(sum(row["month"]["paid_pence"] for row in rows)),
+        "ai_cost": ai_cost,
+    }
+    return page(request, "admin_stats.html", tab="stats", rows=rows, totals=totals, plans=PLANS, money=money)
+
+
+def show_setup_forms(request, error="", new_link=""):
+    """The setup forms page. new_link is a link just made, shown only this once."""
+    forms = [setup_view(form) for form in all_setup_forms()]
+    return page(request, "admin_setup_forms.html", tab="setup", setup_forms=forms, error=error, new_link=new_link)
 
 
 def setup_view(form):
@@ -125,16 +151,23 @@ def setup_view(form):
     return {"form": form, "answers": pairs, "created": to_uk(form.created_at)}
 
 
+@router.get("/setup-forms", response_class=HTMLResponse)
+def setup_forms_page(request: Request):
+    if (blocked := admin_only(request)) is not None:
+        return blocked
+    return show_setup_forms(request)
+
+
 @router.post("/setup-forms")
 def new_setup_form(request: Request, label: str = Form("")):
     """Make a private setup form link for a new customer."""
     if (blocked := admin_only(request)) is not None:
         return blocked
     if not label.strip():
-        return show_clients(request, error="Say who the setup form is for, like: Dave, plumber.")
+        return show_setup_forms(request, error="Say who the setup form is for, like: Dave, plumber.")
     code = create_setup_form(label.strip()[:80])
     # Shown on the page, never put in a redirect address, so it stays out of history and logs.
-    return show_clients(request, new_link=f"{FORM_PAGE}?code={code}")
+    return show_setup_forms(request, new_link=f"{FORM_PAGE}?code={code}")
 
 
 @router.post("/setup-forms/{form_id}/delete")
@@ -143,7 +176,7 @@ def remove_setup_form(request: Request, form_id: int):
     if (blocked := admin_only(request)) is not None:
         return blocked
     delete_setup_form(form_id)
-    return back_to("/admin")
+    return back_to("/admin/setup-forms")
 
 
 @router.get("/backup")

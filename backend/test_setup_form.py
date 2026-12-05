@@ -92,6 +92,7 @@ def test_setup_forms_need_an_admin_login(monkeypatch, tmp_path):
 
     assert client.post("/admin/setup-forms", data={"label": "Sam"}).status_code == 401
     assert client.post("/admin/setup-forms/1/delete").status_code == 401
+    assert client.get("/admin/setup-forms").status_code == 401
 
 
 def test_james_makes_a_link_and_reads_the_answers(monkeypatch, tmp_path):
@@ -101,7 +102,7 @@ def test_james_makes_a_link_and_reads_the_answers(monkeypatch, tmp_path):
     text = client.post("/admin/setup-forms", data={"label": "Sam, electrician"}, headers=cookie).text
     code = text.split("askjack.uk/setup?code=")[1].split('"')[0]
     client.post(f"/setup-form/{code}", json={**ANSWERS, "notes": "Van is <b>white</b>"})
-    page = client.get("/admin", headers=cookie).text
+    page = client.get("/admin/setup-forms", headers=cookie).text
 
     assert "Sam, electrician" in page and "Sent" in page
     assert "Sam&#39;s Sparks" in page
@@ -119,6 +120,7 @@ def test_james_deletes_a_form(monkeypatch, tmp_path):
     response = client.post(f"/admin/setup-forms/{form_id}/delete", headers=cookie, follow_redirects=False)
 
     assert response.status_code == 303
+    assert response.headers["location"] == "/admin/setup-forms"
     assert database.all_setup_forms() == []
 
 
@@ -129,3 +131,13 @@ def test_a_setup_form_needs_a_name(monkeypatch, tmp_path):
 
     assert "Say who the setup form is for" in text
     assert database.all_setup_forms() == []
+
+
+def test_the_clients_page_says_when_a_form_comes_back(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    code = database.create_setup_form("Sam, electrician")
+    client.post(f"/setup-form/{code}", json=ANSWERS)
+
+    text = client.get("/admin", headers=admin_cookie()).text
+
+    assert "1 setup form sent back" in text

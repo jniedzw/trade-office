@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Stats · Admin{% endblock %}
+{% block body_class %}admin{% endblock %}
+{% block header %}{% include "admin_nav.html" %}{% endblock %}
+{% block content %}
+<h2>This month</h2>
+<div class="tiles four">
+  <div class="tile"><span class="big">{{ totals.active }}</span><span class="small">active clients ({{ totals.pro }} Pro){% if totals.paused %}, {{ totals.paused }} paused{% endif %}</span></div>
+  <div class="tile"><span class="big">{{ totals.calls }}</span><span class="small">missed calls, {{ totals.texted }} texted back</span></div>
+  <div class="tile"><span class="big">{{ totals.quotes_sent }}</span><span class="small">quotes sent, {{ totals.accepted }} accepted</span></div>
+  <div class="tile"><span class="big">{{ totals.paid }}</span><span class="small">paid on their invoices</span></div>
+</div>
+<p class="muted small-text">AI cost, last 30 days: <strong>{{ totals.ai_cost }}</strong></p>
+
+<h2>Each client</h2>
+<div class="card table-card">
+  <table class="stats-table">
+    <thead>
+      <tr><th>Client</th><th>Missed calls</th><th>Texted back</th><th>Quotes sent</th><th>Accepted</th><th>Paid</th><th>AI (30 days)</th><th>All time</th></tr>
+    </thead>
+    <tbody>
+    {% for row in rows %}
+      <tr{% if not row.client.active %} class="paused"{% endif %}>
+        <td><a href="/admin/clients/{{ row.client.id }}" class="name">{{ row.client.business_name }}</a> <span class="pill plan">{{ plans[row.client.plan] }}</span></td>
+        <td data-label="Missed calls"><strong>{{ row.month.calls }}</strong></td>
+        <td data-label="Texted back">{{ row.month.texted }}</td>
+        <td data-label="Quotes sent">{{ row.month.quotes_sent if row.client.plan == "pro" else "–" }}</td>
+        <td data-label="Accepted">{{ row.month.accepted if row.client.plan == "pro" else "–" }}</td>
+        <td data-label="Paid">{{ money(row.month.paid_pence) if row.client.plan == "pro" else "–" }}</td>
+        <td data-label="AI (30 days)">{{ row.ai_cost }}</td>
+        <td class="muted" data-label="All time">{{ row.jobs }} jobs · {{ row.quotes }} quotes · {{ row.invoices }} invoices</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="8" class="muted">No clients yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+<p class="tip">“This month” counts from the 1st, UK time.</p>
+{% endblock %}

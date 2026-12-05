@@ -200,6 +200,23 @@ def test_admin_cards_show_this_months_missed_calls(monkeypatch, tmp_path):
     assert "<strong>1</strong> missed calls" in text
 
 
+def test_the_stats_page_adds_up_every_client(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.log_call(1, "+447700900123", True)
+    database.log_call(1, "+447700900124", False)
+
+    text = client.get("/admin/stats", headers=admin_cookie()).text
+
+    assert '<span class="big">2</span><span class="small">missed calls, 1 texted back' in text
+    assert "Test Plumbing" in text
+
+
+def test_the_stats_page_needs_logging_in(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+
+    assert client.get("/admin/stats").status_code == 401
+
+
 def test_admin_can_preview_a_clients_quote_style(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
 

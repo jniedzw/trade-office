@@ -60,9 +60,71 @@
     .problem { background: #fbebeb; color: #b3261e; border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; font-weight: 600; }
     .danger { border: 1px solid #f0c8c8; }
     .danger button { background: #b3261e; }
-    .client-card { display: block; text-decoration: none; color: inherit; }
-    .client-card:hover { outline: 2px solid var(--brand); }
-    body.admin main { max-width: 860px; }
+    body.admin main { max-width: 960px; }
+    /* The admin pages: easy to scan, with the numbers on their own Stats page. */
+    .tiles.four { grid-template-columns: repeat(2, 1fr); }
+    @media (min-width: 700px) { .tiles.four { grid-template-columns: repeat(4, 1fr); } }
+    .needs-you { border-left: 4px solid var(--brand); }
+    .needs-you h2 { margin-top: 0; }
+    .needs-you p { margin: 8px 0; }
+    .needs-you a { color: var(--brand-text); font-weight: 600; }
+    .heading-row h2 { margin-bottom: 8px; }
+    a.button-link { color: var(--brand-text); font-weight: 600; text-decoration: none; margin-top: 16px; }
+    .card.list { padding: 0; overflow: hidden; }
+    .client-line { display: flex; align-items: center; gap: 12px; padding: 14px 16px; text-decoration: none;
+                   color: inherit; border-top: 1px solid var(--line); }
+    .client-line:first-child { border-top: 0; }
+    .client-line:hover { background: var(--soft); }
+    .client-main { flex: 1; min-width: 0; }
+    .client-main strong { display: block; font-size: 1.05rem; }
+    .who { display: block; color: var(--muted); font-size: .85rem; margin-top: 2px; }
+    .client-side { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+    .client-side .month { font-size: .85rem; color: var(--muted); margin-right: 6px; }
+    .client-side .month strong { color: var(--ink); }
+    .client-side .pill.plan { margin-right: 0; }
+    .chevron { color: var(--muted); font-size: 1.4rem; line-height: 1; margin-left: 4px; }
+    @media (max-width: 600px) {
+      .client-line { flex-wrap: wrap; row-gap: 8px; }
+      .client-main { flex-basis: calc(100% - 30px); }
+      .client-side { width: 100%; justify-content: flex-start; flex-wrap: nowrap; }
+      .client-side .month { margin-right: auto; }
+      .chevron { display: none; }
+    }
+    .setup-form summary .small-text, .setup-form summary .pill { white-space: nowrap; }
+    /* On a phone, rows that sit side by side go one under the other. */
+    @media (max-width: 600px) { .row.stack { flex-direction: column; align-items: stretch; } .row.stack button { width: 100%; } }
+    .setup-form summary { cursor: pointer; list-style: none; }
+    .setup-form summary::-webkit-details-marker { display: none; }
+    .small-text { font-size: .8rem; }
+    .answers { display: grid; grid-template-columns: minmax(8rem, 14rem) 1fr; gap: 6px 16px; margin: 14px 0 4px;
+               padding-top: 12px; border-top: 1px solid var(--line); font-size: .9rem; }
+    .answers dt { color: var(--muted); }
+    .answers dd { margin: 0; white-space: pre-wrap; }
+    @media (max-width: 600px) { .answers { grid-template-columns: 1fr; gap: 2px; } .answers dd { margin-bottom: 10px; } }
+    .backup a button { white-space: nowrap; }
+    @media (max-width: 600px) { .row.backup { flex-direction: column; align-items: stretch; } .backup a button { width: 100%; } }
+    .table-card { padding: 0; overflow-x: auto; }
+    .stats-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+    .stats-table th { text-align: left; font-size: .75rem; text-transform: uppercase; letter-spacing: .03em; color: var(--muted);
+                      padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+    .stats-table td { padding: 12px; border-top: 1px solid var(--line); white-space: nowrap; }
+    .stats-table tbody tr:first-child td { border-top: 0; }
+    .stats-table tr.paused { opacity: .6; }
+    /* On a phone, the table turns into a card for each client, every number labelled. */
+    @media (max-width: 700px) {
+      .stats-table thead { display: none; }
+      .stats-table, .stats-table tbody, .stats-table tr, .stats-table td { display: block; }
+      .stats-table tr { padding: 12px 16px; border-top: 1px solid var(--line); }
+      .stats-table tbody tr:first-child { border-top: 0; }
+      .stats-table td { border: 0; padding: 3px 0; display: flex; justify-content: space-between; gap: 12px; white-space: normal; }
+      .stats-table td::before { content: attr(data-label); color: var(--muted); white-space: nowrap; }
+      .stats-table td { text-align: right; }
+      .stats-table td:first-child { padding-bottom: 8px; }
+      .stats-table td:first-child::before { content: none; }
+    }
+    body.admin nav { flex-wrap: wrap; gap: 6px 18px; }
+    body.admin nav a { white-space: nowrap; }
+    body.admin nav a:hover { color: #fff; }
     /* The tradesperson's pages: made for a phone in a van. */
     .hello { font-size: 1.4rem; margin: 8px 0 2px; }
     .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 16px 0; }

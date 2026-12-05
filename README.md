@@ -18,7 +18,7 @@ Built with Python, FastAPI, SQLModel and Twilio, with Claude for reading rough m
 - **A morning briefing** with the day's jobs and what's owed, and short menus (Jobs, Money, More) instead of commands to remember.
 - **UNDO** for the last change, from WhatsApp or the web.
 - **My page:** a private web page logged into from WhatsApp. It shows today and the week with Call and Directions buttons, and a page for each customer with their jobs, quotes, invoices and notes. Tradespeople can open PDFs, correct a phone number or address, and tap Job done or Mark as paid. A Settings tab lets them fill in their own invoice details and logo, and add, change or paste in their prices.
-- **Admin pages** for me to add and manage clients.
+- **Admin pages** for me: a client list with anything that needs me at the top, setup forms, and a Stats page with each client's missed calls, quotes, payments and AI cost this month.
 - **A setup form** for new customers: I make a private link on the admin page, they fill in their details on askjack.uk, and the answers land on my admin page with a text to tell me.
 - **Their data, their way out:** a full Excel export at any time, and deleting a client removes every record they own.
 

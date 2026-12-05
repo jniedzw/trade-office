@@ -1,0 +1,7 @@
+{# The admin pages' top bar, shared by every admin page. tab says which one is open. #}
+<strong><a href="/admin" style="color: inherit; text-decoration: none;">Ask <span style="color: var(--brand-light)">Jack</span> admin</a></strong>
+<nav>
+  <a href="/admin"{% if tab == "clients" %} class="here"{% endif %}>Clients</a>
+  <a href="/admin/setup-forms"{% if tab == "setup" %} class="here"{% endif %}>Setup forms</a>
+  <a href="/admin/stats"{% if tab == "stats" %} class="here"{% endif %}>Stats</a>
+</nav>
