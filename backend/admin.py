@@ -3,6 +3,7 @@
 Logged into from a one-time link Jack sends when James messages ADMIN from his alert mobile.
 """
 
+import json
 from datetime import timedelta
 
 from fastapi import APIRouter, File, Form, Request, Response, UploadFile
@@ -20,6 +21,9 @@ from database import (
     ADMIN_SESSION_HOURS,
     add_client,
     add_skip_number,
+    all_setup_forms,
+    create_setup_form,
+    delete_setup_form,
     ai_calls_since,
     all_clients,
     delete_client,
@@ -36,8 +40,9 @@ from database import (
     update_client,
 )
 from details_form import check_details
-from diary import uk_now
+from diary import to_uk, uk_now
 from logos import MAX_UPLOAD_BYTES, clean_logo
+from setup_form import FIELDS, FORM_PAGE
 from summary import month_range
 from quotes import invoice_label, quote_label
 from web import page, pdf_response, sample_quote_pdf
@@ -89,6 +94,11 @@ def log_in(request: Request, token: str):
 def clients_page(request: Request, error: str = ""):
     if (blocked := admin_only(request)) is not None:
         return blocked
+    return show_clients(request, error=error)
+
+
+def show_clients(request, error="", new_link=""):
+    """The main admin page. new_link is a setup form link just made, shown only this once."""
     costs = {}
     for call in ai_calls_since(now_utc() - timedelta(days=30)):
         costs[call.client_id] = costs.get(call.client_id, 0) + cost_in_dollars(call)
@@ -102,7 +112,38 @@ def clients_page(request: Request, error: str = ""):
             "invoices": len(data["invoices"]), "ai_cost": f"${costs.get(client.id, 0):.2f}",
             "month": month_stats(client.id, month_start, now_utc()),
         })
-    return page(request, "admin.html", rows=rows, error=error, plans=PLANS)
+    return page(
+        request, "admin.html", rows=rows, error=error, plans=PLANS,
+        setup_forms=[setup_view(form) for form in all_setup_forms()], new_link=new_link,
+    )
+
+
+def setup_view(form):
+    """A setup form ready for the admin page: its answers as (question, answer) pairs."""
+    answers = json.loads(form.answers) if form.answers else {}
+    pairs = [(label, answers[key]) for key, label, _, _ in FIELDS if answers.get(key)]
+    return {"form": form, "answers": pairs, "created": to_uk(form.created_at)}
+
+
+@router.post("/setup-forms")
+def new_setup_form(request: Request, label: str = Form("")):
+    """Make a private setup form link for a new customer."""
+    if (blocked := admin_only(request)) is not None:
+        return blocked
+    if not label.strip():
+        return show_clients(request, error="Say who the setup form is for, like: Dave, plumber.")
+    code = create_setup_form(label.strip()[:80])
+    # Shown on the page, never put in a redirect address, so it stays out of history and logs.
+    return show_clients(request, new_link=f"{FORM_PAGE}?code={code}")
+
+
+@router.post("/setup-forms/{form_id}/delete")
+def remove_setup_form(request: Request, form_id: int):
+    """Delete a setup form and its answers, once they're copied into the client."""
+    if (blocked := admin_only(request)) is not None:
+        return blocked
+    delete_setup_form(form_id)
+    return back_to("/admin")
 
 
 @router.get("/backup")

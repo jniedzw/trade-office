@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from twilio.request_validator import RequestValidator
 from twilio.twiml.messaging_response import MessagingResponse
@@ -9,6 +10,7 @@ from twilio.twiml.voice_response import VoiceResponse
 
 import admin
 import settings
+import setup_form
 import web
 from alerts import alert_by_sms, alert_james, try_send
 from database import (
@@ -105,6 +107,15 @@ app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan
 # The tradesperson's own pages live in web.py, and James's admin pages in admin.py.
 app.include_router(web.router)
 app.include_router(admin.router)
+# The setup form's page is on askjack.uk, so the browser needs telling it may send answers here.
+# No cookies go with them (allow_credentials stays off), so this opens nothing else.
+app.include_router(setup_form.router)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["https://askjack.uk", "https://www.askjack.uk", "http://localhost:3005"],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
+)
 create_tables()  # Make sure the tables exist when the app starts
 validator = RequestValidator(settings.TWILIO_AUTH_TOKEN)
 

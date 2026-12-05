@@ -41,7 +41,21 @@ Pro only, for quotes and invoices:
 - [ ] Their Google review link, if they want review requests
 - [ ] Their price list: a photo, a list, or a few common jobs and prices
 
-### Message to send them
+### Setup form (the easy way)
+
+- [ ] Admin page → Setup forms → type who it's for (like "Dave, plumber") → **Make a setup form link**. Copy the link straight away: it's only shown once.
+- [ ] Send them the message below. You get a text when they've filled it in, and their answers show on the admin page.
+- [ ] Copy the answers into Twilio and their client page, then **Delete** the form.
+
+```
+Hi {first name}, looking forward to getting you set up with Jack. Before our call, could you fill in this short form? It takes about 5 minutes, and you can skip anything you haven't got to hand.
+
+{link}
+
+If you've got a logo, or a photo of one of your old invoices or a price list, just send them here on WhatsApp.
+```
+
+### Message to send them (if they'd rather not use the form)
 
 Copy this into WhatsApp. It asks for everything above in plain words. Bank details aren't asked for here: they come from the invoice photo on the call, or they tell you on the call.
 

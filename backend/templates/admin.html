@@ -48,6 +48,38 @@
   <button type="submit">Add client</button>
 </form>
 
+<h2>Setup forms</h2>
+{% if new_link %}
+<div class="card">
+  <p style="margin-top:0"><strong>New link made.</strong> Copy it now: it's only shown once.</p>
+  <input readonly value="{{ new_link }}" onclick="this.select()" style="width:100%">
+</div>
+{% endif %}
+{% for item in setup_forms %}
+<div class="card">
+  <div class="row">
+    <strong style="flex: 1;">{{ item.form.label }}</strong>
+    <span class="pill {{ 'on' if item.form.sent_at else 'off' }}">{{ "Sent" if item.form.sent_at else "Waiting" }}</span>
+  </div>
+  <p class="muted">Made {{ item.created.strftime("%-d %b %Y") }}</p>
+  {% if item.answers %}
+  <dl>
+    {% for question, answer in item.answers %}<dt>{{ question }}</dt><dd style="white-space: pre-wrap; margin-left: 0; margin-bottom: .5em">{{ answer }}</dd>{% endfor %}
+  </dl>
+  {% endif %}
+  <form method="post" action="/admin/setup-forms/{{ item.form.id }}/delete" onsubmit="return confirm('Delete this setup form and its answers?')">
+    <button type="submit">Delete</button>
+  </form>
+</div>
+{% endfor %}
+<form method="post" action="/admin/setup-forms" class="card">
+  <div class="fields two">
+    <div class="field wide"><label>Who it's for</label><input name="label" placeholder="Dave, plumber" maxlength="80" required></div>
+  </div>
+  <p class="muted">Send them the link. Delete their form once the answers are copied into their client page.</p>
+  <button type="submit">Make a setup form link</button>
+</form>
+
 <h2>Backup</h2>
 <div class="card">
   <p style="margin-top:0">Render keeps daily copies, but keep your own too: download one every week onto encrypted storage, like an encrypted USB stick or a FileVault Mac.</p>

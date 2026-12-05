@@ -19,6 +19,7 @@ Built with Python, FastAPI, SQLModel and Twilio, with Claude for reading rough m
 - **UNDO** for the last change, from WhatsApp or the web.
 - **My page:** a private web page logged into from WhatsApp. It shows today and the week with Call and Directions buttons, and a page for each customer with their jobs, quotes, invoices and notes. Tradespeople can open PDFs, correct a phone number or address, and tap Job done or Mark as paid. A Settings tab lets them fill in their own invoice details and logo, and add, change or paste in their prices.
 - **Admin pages** for me to add and manage clients.
+- **A setup form** for new customers: I make a private link on the admin page, they fill in their details on askjack.uk, and the answers land on my admin page with a text to tell me.
 - **Their data, their way out:** a full Excel export at any time, and deleting a client removes every record they own.
 
 ## Status
@@ -73,6 +74,7 @@ sequenceDiagram
 | POST | `/jobs/{number}/done`, `/invoices/{number}/paid`, `/undo` | The Job done, Mark as paid and Undo buttons |
 | GET | `/my/quotes/{id}.pdf`, `/my/invoices/{id}.pdf` | PDFs for the logged-in tradesperson |
 | GET | `/download` | All the tradesperson's data as a spreadsheet |
+| GET, POST | `/setup-form/{code}` | The new-customer setup form on askjack.uk checks its link and sends its answers here (only askjack.uk is allowed to call it from a browser) |
 | GET, POST | `/admin/...` | My admin pages for clients, opened from a one-time link sent to my phone |
 
 ## Project layout
@@ -84,6 +86,7 @@ backend/
   alerts.py        # send texts safely and alert me when something fails
   web.py           # the tradesperson's own web pages and login
   admin.py         # my admin pages for managing clients
+  setup_form.py    # the new-customer setup form's answers: checked, saved, and a text to me
   templates/       # the HTML for those pages
   models.py        # the database tables (clients, calls, customers, jobs, quotes, invoices)
   database.py      # the functions that read and change them
@@ -145,6 +148,7 @@ To receive real calls, expose the app with ngrok and set your Twilio number's "A
 - Each number gets one text-back in 24 hours, and alerts to the tradesperson stop after three calls from that number, so repeated scam calls can't run up costs.
 - The web pages only ever show the logged-in tradesperson's own data. Every page and button looks things up by that client, and tests try to reach another client's customers, PDFs, jobs and invoices to prove they can't. Customer names never go in web addresses.
 - Logins come from one-time links that work for 15 minutes, and only a hash of each token is stored. Admin logins last 12 hours.
+- Setup form links hold a random code, and only its hash is stored. Each link is shown once, never put in a web address on my side, and the form is deleted once I've copied the answers in.
 - Call records are deleted after 12 months by a background job (APScheduler) that runs nightly and at every start. Opt-outs are kept, so a STOP is never forgotten. The job also counts the old records Twilio still holds, as a dry run before it starts deleting those too.
 
 ## Setting up a client

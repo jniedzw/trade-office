@@ -48,6 +48,7 @@ from models import (  # noqa: F401  (kept here so `from database import Job` sti
     PriceItem,
     Quote,
     QuoteLine,
+    SetupForm,
     SkipNumber,
     UndoStep,
     WebSession,
@@ -1525,3 +1526,51 @@ def delete_client(client_id):
         # One commit: either everything goes, or nothing does.
         session.commit()
     return counts
+
+
+def create_setup_form(label):
+    """Save a new setup form for a customer, and return its secret code for the link."""
+    code = secrets.token_urlsafe(16)
+    with Session(engine) as session:
+        session.add(SetupForm(code_hash=hash_token(code), label=label))
+        session.commit()
+    return code
+
+
+def get_setup_form(code):
+    """Return the setup form with this code, or None."""
+    with Session(engine) as session:
+        statement = select(SetupForm).where(SetupForm.code_hash == hash_token(code))
+        return session.exec(statement).first()
+
+
+def save_setup_answers(code, answers):
+    """Save a customer's answers (a dict) on their form. Return False if the code's no good.
+
+    Sending again replaces the earlier answers, so they can fix a mistake.
+    """
+    with Session(engine) as session:
+        statement = select(SetupForm).where(SetupForm.code_hash == hash_token(code))
+        form = session.exec(statement).first()
+        if form is None:
+            return False
+        form.answers = json.dumps(answers)
+        form.sent_at = now_utc()
+        session.add(form)
+        session.commit()
+        return True
+
+
+def all_setup_forms():
+    """Return every setup form, newest first."""
+    with Session(engine) as session:
+        return list(session.exec(select(SetupForm).order_by(SetupForm.id.desc())))
+
+
+def delete_setup_form(form_id):
+    """Delete a setup form and its answers, once they're copied into the client's details."""
+    with Session(engine) as session:
+        form = session.get(SetupForm, form_id)
+        if form is not None:
+            session.delete(form)
+            session.commit()

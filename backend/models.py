@@ -317,3 +317,20 @@ class PendingQuestion(SQLModel, table=True):
 
 # Columns added after their table was first made. create_all only makes missing
 # tables, never missing columns, so these are added by hand: a small migration.
+
+
+class SetupForm(SQLModel, table=True):
+    """A new customer's setup form: a private link James sends, and their answers once sent.
+
+    Only a hash of the link's code is kept, like the admin links, so a copy of the
+    database can't be used to read or change someone's answers.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    code_hash: str = Field(unique=True, index=True)
+    # Who James made it for, like "Dave, plumber", so he knows whose answers they are.
+    label: str
+    created_at: datetime = Field(default_factory=now_utc)
+    # Their answers as JSON, empty until they send the form.
+    answers: str = ""
+    sent_at: datetime | None = None
