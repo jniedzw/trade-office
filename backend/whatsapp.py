@@ -229,9 +229,24 @@ def quote_from_job(client, job_id, answer):
     return draft_reply(save_quote(client.id, **quote, job_id=job.id), quote)
 
 
+def no_price_yet(label, name):
+    """What Jack says about a quote that has no price yet."""
+    return (
+        f"Add the costs on My page (tap {name} under Customers, then the quote), "
+        f"or tell me the price, like: Change {label} price is 120"
+    )
+
+
 def draft_reply(quote_id, quote):
     """Return the reply for a newly saved draft quote, with its PDF and buttons."""
     number = get_quote(quote_id).number
+    if quote["total_pence"] == 0:
+        # Nothing to check yet, so no PDF and no Make final button.
+        label = quote_label(number)
+        return Reply(
+            f"Draft quote {label} saved: {quote['title']} for {quote['customer_name']}, no price yet. "
+            + no_price_yet(label, quote["customer_name"]) + "."
+        )
     count = len(quote["lines"])
     lines = "1 line" if count == 1 else f"{count} lines"
     text = (
@@ -284,6 +299,10 @@ def final_reply(client, ref):
         return problem
     if quote is None:
         return Reply("To finish a quote, send FINAL and its number or the customer's name, like FINAL Q3.")
+    if quote.total_pence == 0:
+        # A quote with no price must never reach a customer.
+        label = quote_label(quote.number)
+        return Reply(f"Quote {label} has no price yet. " + no_price_yet(label, quote.customer_name) + ".")
     remember(client, f"quote {quote_label(quote.number)} made final", ("quote", quote.id, ["status"]))
     finish_quote(client.id, quote.id)
     return with_pdf(
@@ -601,6 +620,9 @@ def change_for(client, quote, change):
             f"Sorry, I couldn't make that change. If it's a new price, include it, "
             f"like: CHANGE {label} price is 1300"
         )
+    # A change that keeps the price keeps the costs that make it up, as added on their page.
+    if not changed.get("breakdown") and changed["total_pence"] == quote.total_pence and quote.breakdown:
+        changed["breakdown"] = json.loads(quote.breakdown)
     remember(
         client, f"the change to quote {label}",
         ("quote", quote.id, ["customer_name", "title", "job_code", "total_pence", "status", "breakdown"]),
@@ -608,9 +630,10 @@ def change_for(client, quote, change):
     update_quote(quote.id, **changed)
     count = len(changed["lines"])
     lines = "1 line" if count == 1 else f"{count} lines"
+    price = money(changed["total_pence"]) if changed["total_pence"] else "no price yet"
     text = (
         f"Draft quote {label} changed: {changed['title']} for {changed['customer_name']}, "
-        f"{money(changed['total_pence'])}, {lines} of work."
+        f"{price}, {lines} of work."
     )
     return with_pdf(text, "quote", quote.id, buttons_for(settings.WHATSAPP_DRAFT_BUTTONS, quote.number))
 

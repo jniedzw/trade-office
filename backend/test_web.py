@@ -996,3 +996,110 @@ def test_nobody_can_quote_for_another_clients_customer(monkeypatch, tmp_path):
     assert database.get_quote(quote_id).status == "draft"
     assert texted == []
     assert len(database.open_quotes(1)) == 0
+
+
+# A quote's own page: costs added one at a time.
+
+def test_a_quote_is_built_up_from_costs(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_quote(1, "Andy", "New tap", "NT", 0)
+    with Session(database.engine) as session:
+        owner = session.get(Client, 1)
+        owner.markup_percent = 10
+        session.add(owner)
+        session.commit()
+    cookie = as_cookie(log_in())
+
+    empty = client.get("/quote/1", headers=cookie).text
+    assert "No price yet" in empty and "disabled>Make final" in empty
+    for item, amount, kind in [("Labour, 2 hours", "90", "labour"), ("Bristan tap", "45", "materials"), ("Parking", "8", "other")]:
+        client.post("/quote/1/costs", data={"item": item, "amount": amount, "kind": kind}, headers=cookie)
+
+    quote = database.get_quote(1)
+    # The tap gets the 10% markup: £49.50.
+    assert quote.total_pence == 9000 + 4950 + 800
+    page_text = client.get("/quote/1", headers=cookie).text
+    assert "Bristan tap" in page_text and "£147.50" in page_text
+
+    client.post("/quote/1/costs/2/remove", headers=cookie)
+    assert database.get_quote(1).total_pence == 13950
+
+
+def test_a_typed_price_is_kept_when_a_cost_is_added(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_quote(1, "Andy", "New tap", "NT", 12000)
+    cookie = as_cookie(log_in())
+
+    client.post("/quote/1/costs", data={"item": "Skip", "amount": "150", "kind": "other"}, headers=cookie)
+
+    assert database.get_quote(1).total_pence == 27000
+    assert "Price as quoted" in client.get("/quote/1", headers=cookie).text
+
+
+def test_a_bad_cost_is_turned_away(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_quote(1, "Andy", "New tap", "NT", 0)
+    cookie = as_cookie(log_in())
+
+    for data in [{"item": "", "amount": "10"}, {"item": "Tap", "amount": "ten"}, {"item": "Tap", "amount": "-5"},
+                 {"item": "Tap", "amount": "10", "kind": "bribe"}]:
+        response = client.post("/quote/1/costs", data=data, headers=cookie, follow_redirects=False)
+        assert response.headers["location"] == "/quote/1?did=cost_bad&n=0"
+
+    assert database.get_quote(1).total_pence == 0
+
+
+def test_a_quote_with_no_price_cant_be_made_final(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_quote(1, "Andy", "New tap", "NT", 0)
+    cookie = as_cookie(log_in())
+
+    client.post("/quote/1/final", headers=cookie)
+    client.post(f"/customers/{customer_id('Andy')}/quotes/1/final", headers=cookie)
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "FINAL Q1")
+
+    assert database.get_quote(1).status == "draft"
+    assert text.startswith("Quote Q1 has no price yet.")
+
+
+def test_changing_the_work_and_undoing_it(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    quote_id = database.save_quote(1, "Andy", "New tap", "NT", 12000, lines=["Fit tap"])
+    database.finish_quote(1, quote_id)
+    cookie = as_cookie(log_in())
+
+    client.post("/quote/1/work", data={"title": " Kitchen  tap ", "work": "- Take old tap off\n\n• Fit new tap"}, headers=cookie)
+
+    quote = database.get_quote(1)
+    assert (quote.title, quote.status) == ("Kitchen tap", "draft")
+    assert database.get_quote_lines(1) == ["Take old tap off", "Fit new tap"]
+    client.post("/undo", data={"back": "/quote/1"}, headers=cookie)
+    assert database.get_quote(1).title == "New tap"
+
+
+def test_an_invoiced_or_someone_elses_quote_cant_be_changed(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    add_other_client()
+    database.save_quote(2, "Their Customer", "Their quote", "TQ", 1000)
+    mine = database.save_quote(1, "Andy", "New tap", "NT", 12000)
+    database.save_invoice(1, mine, "1 Test Road")
+    cookie = as_cookie(log_in())
+
+    # Quote 2 for client 1 doesn't exist: the other client's is their own Q1.
+    assert client.get("/quote/2", headers=cookie).status_code == 404
+    assert client.get("/quote/1", headers=cookie).status_code == 404
+    client.post("/quote/1/costs", data={"item": "Extra", "amount": "50", "kind": "other"}, headers=cookie)
+
+    assert database.get_quote(mine).total_pence == 12000
+
+
+def test_whatsapp_can_start_a_quote_with_no_price(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    monkeypatch.setattr(whatsapp, "read_quote", lambda *args, **kwargs: {
+        "customer_name": "Andy", "title": "New tap", "job_code": "NT", "total_pence": 0, "lines": [], "breakdown": [],
+    })
+
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "Quote Andy new tap")
+
+    assert text.startswith("Draft quote Q1 saved: New tap for Andy, no price yet. Add the costs on My page")
+    assert link is None and buttons is None

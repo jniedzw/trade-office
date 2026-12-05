@@ -17,7 +17,7 @@ Built with Python, FastAPI, SQLModel and Twilio, with Claude for reading rough m
 - **A monthly round-up** on the 1st: missed calls caught, quotes sent and accepted, and money paid, so customers see what Ask Jack did for them.
 - **A morning briefing** with the day's jobs and what's owed, and short menus (Jobs, Money, More) instead of commands to remember.
 - **UNDO** for the last change, from WhatsApp or the web.
-- **My page:** a private web page logged into from WhatsApp. It shows today and the week with Call and Directions buttons, and a page for each customer with their jobs, quotes, invoices and notes. Tradespeople can open PDFs, correct a phone number or address, and tap Job done or Mark as paid. A Settings tab lets them fill in their own invoice details and logo, and add, change or paste in their prices.
+- **My page:** a private web page logged into from WhatsApp. It shows today and the week with Call and Directions buttons, and a page for each customer with their jobs, quotes, invoices and notes. Tradespeople can open PDFs, correct a phone number or address, and tap Job done or Mark as paid. From a customer's page they can start a quote, make it final, text it to the customer and make the invoice. Each quote has its own page where costs are added one at a time (labour, materials with the trade's markup, or anything else) and the total adds itself up. A quote can start with no price, like "Quote Andy new tap" on WhatsApp, but it can't be made final or sent until it has one. A Settings tab lets them fill in their own invoice details and logo, and add, change or paste in their prices.
 - **Admin pages** for me: a client list with anything that needs me at the top, setup forms, and a Stats page with each client's missed calls, quotes, payments and AI cost this month.
 - **A setup form** for new customers: someone who pays online goes straight to their own form (the app checks the payment with Stripe first), or I make a private link on the admin page. They fill in their details on askjack.uk, and I get a text. One button then adds them as a client from their answers (name, plan, text-back, family numbers and invoice details), and anything it can't fill in, like prices, is listed on their page to do by hand.
 - **Their data, their way out:** a full Excel export at any time, and deleting a client removes every record they own.
@@ -72,6 +72,7 @@ sequenceDiagram
 | GET | `/me`, `/customers`, `/customers/{id}`, `/money` | The tradesperson's own pages: Today, Customers, one customer, Money |
 | POST | `/customers/{id}/notes`, `/customers/{id}/details` | Save a customer's notes, or correct their phone or address |
 | POST | `/customers/{id}/quote`, `/customers/{id}/quotes/{n}/final`, `.../send`, `.../invoice` | Quote, finish, send and invoice from a customer's page, doing the same as the WhatsApp commands |
+| GET, POST | `/quote/{n}`, `/quote/{n}/costs`, `/quote/{n}/costs/{i}/remove`, `/quote/{n}/work`, `/quote/{n}/final` | One quote's page: add and remove costs, change the work, make it final (not once it's invoiced) |
 | POST | `/jobs/{number}/done`, `/invoices/{number}/paid`, `/undo` | The Job done, Mark as paid and Undo buttons |
 | GET | `/my/quotes/{id}.pdf`, `/my/invoices/{id}.pdf` | PDFs for the logged-in tradesperson |
 | GET | `/download` | All the tradesperson's data as a spreadsheet |

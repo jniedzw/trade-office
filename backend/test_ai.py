@@ -69,12 +69,17 @@ def test_read_quote_rejects_a_price_that_isnt_in_the_message(monkeypatch):
     assert read_quote(MESSAGE) is None
 
 
-def test_read_quote_needs_a_price_and_a_customer(monkeypatch):
-    use_fake_claude(monkeypatch, good_draft(price=None))
-    assert read_quote(MESSAGE) is None
-
+def test_read_quote_needs_a_customer(monkeypatch):
     use_fake_claude(monkeypatch, good_draft(customer_name=" "))
     assert read_quote(MESSAGE) is None
+
+
+def test_a_quote_with_no_price_is_a_draft_with_no_price_yet(monkeypatch):
+    use_fake_claude(monkeypatch, good_draft(price=None))
+
+    quote = read_quote(MESSAGE)
+
+    assert quote["total_pence"] == 0 and quote["breakdown"] == []
 
 
 def test_read_quote_replaces_a_bad_job_code(monkeypatch):

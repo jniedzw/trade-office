@@ -400,6 +400,10 @@ def tidy(draft, allowed_prices, price_list=None, markup_percent=0):
         total_pence = to_pence(draft.price)
         if total_pence not in allowed_prices:
             return None
+    elif not draft.items and draft.materials is None:
+        # No price at all, like "Quote Andy new tap": a draft with no price yet. The costs
+        # are added later, on their page or with CHANGE, and it can't be made final until then.
+        total_pence = 0
     else:
         added = add_up(draft, allowed_prices, price_list or {}, markup_percent)
         if added is None:

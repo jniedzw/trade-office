@@ -1,6 +1,7 @@
 """The tradesperson's own web pages, logged into from a one-time WhatsApp link."""
 
 import json
+from decimal import Decimal
 import re
 from datetime import date, time
 from pathlib import Path
@@ -9,7 +10,9 @@ from fastapi import APIRouter, File, Form, Request, Response, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
+import database
 import settings
+from ai import to_penny
 from alerts import try_send, warn_bank_change
 from database import (
     open_quotes,
@@ -58,7 +61,7 @@ from sms import send_template
 import whatsapp
 from quotes import (
     invoice_label, job_label, link_is_valid, money, quote_label, read_number, read_price_line, signed_link,
-    tidy_address,
+    tidy_address, to_pence,
 )
 
 router = APIRouter()
@@ -95,7 +98,12 @@ def flash_for(request):
         "added": f"{number} price{'' if number == 1 else 's'} saved.",
         "price_deleted": "Price deleted.",
         "markup": "Markup saved.",
-        "drafted": f"Draft {quote_label(number)} saved. Tap it to check it, then tap Make final.",
+        "drafted": f"Draft {quote_label(number)} saved. Add or check the costs, then tap Make final.",
+        "cost_added": "Cost added.",
+        "cost_removed": "Cost removed.",
+        "work_saved": "Saved.",
+        "cost_bad": "Type what it's for and an amount, like: Labour, 90.",
+        "no_price": "Add a cost first. A quote needs a price before it's final.",
         "quote_failed": "Sorry, I couldn't work out a quote from that. Say the work and the price, like: Bathroom refit, 3 days, 650 materials.",
         "quote_limit": "That's the most quotes for one day. Try again tomorrow.",
         "final": f"{quote_label(number)} is final. Send it to the customer, or make the invoice when the job's done.",
@@ -345,7 +353,8 @@ def customer_new_quote(request: Request, customer_id: int, job: str = Form("")):
     # Always this customer, so the quote shows on their page whatever the AI made of the name.
     quote["customer_name"] = customer["name"]
     quote_id = whatsapp.save_quote(client.id, **quote)
-    return back_to(back, "drafted", get_quote(quote_id).number)
+    number = get_quote(quote_id).number
+    return back_to(f"/quote/{number}", "drafted", number)
 
 
 def customers_quote(client, customer_id, number):
@@ -365,6 +374,8 @@ def customer_quote_final(request: Request, customer_id: int, number: int):
     if client is None:
         return logged_out(request)
     customer, quote = customers_quote(client, customer_id, number)
+    if quote is not None and quote.total_pence == 0:
+        return back_to(f"/customers/{customer_id}", "no_price")
     if quote is not None and quote.status == "draft":
         whatsapp.final_reply(client, quote_label(number))
     return back_to(f"/customers/{customer_id}", "final", number)
@@ -406,6 +417,136 @@ def customer_quote_invoice(request: Request, customer_id: int, number: int):
     whatsapp.invoice_for(client, quote, address)
     invoice = whatsapp.get_invoice_for_quote(quote.id)
     return back_to(back, "invoiced", invoice.number if invoice else 0)
+
+
+# One quote's own page: change the work, add and remove costs, and make it final.
+
+COST_KINDS = ("labour", "materials", "other")
+COST_NAME_MAX = 80
+COST_MAX_PENCE = 10_000_000
+
+
+def editable_quote(client, number):
+    """Return this client's quote with this number, if it can still change. Invoiced ones can't."""
+    quote = whatsapp.get_quote_by_number(client.id, number)
+    if quote is None or whatsapp.get_invoice_for_quote(quote.id) is not None:
+        return None
+    return quote
+
+
+def quote_costs(quote):
+    """Return the costs that make up a quote's price.
+
+    A price given in one go, like "1250", becomes one cost, so adding another keeps it.
+    """
+    if quote.breakdown:
+        return json.loads(quote.breakdown)
+    if quote.total_pence:
+        return [{"item": "Price as quoted", "quantity": "", "unit_pence": None, "pence": quote.total_pence}]
+    return []
+
+
+def save_quote_changes(client, quote, what, title=None, lines=None, costs=None):
+    """Save a change to a quote from its page, so UNDO can put it back. It's a draft again after."""
+    whatsapp.remember(client, what, ("quote", quote.id, ["title", "total_pence", "status", "breakdown"]))
+    costs = quote_costs(quote) if costs is None else costs
+    whatsapp.update_quote(
+        quote.id, quote.customer_name, quote.title if title is None else title, quote.job_code,
+        sum(part["pence"] for part in costs), get_quote_lines(quote.id) if lines is None else lines, costs,
+    )
+
+
+def customer_id_for(client, name):
+    """Return the id of this client's customer with this name, for the back link, or None."""
+    key = database.name_key(name)
+    return next((customer["id"] for customer in customers_for(client.id) if database.name_key(customer["name"]) == key), None)
+
+
+@router.get("/quote/{number}", response_class=HTMLResponse)
+def quote_edit_page(request: Request, number: int):
+    """One quote: its work and costs, to change before it's final."""
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    quote = editable_quote(client, number)
+    if quote is None:
+        return page(request, "message.html", status_code=404, client=client, heading="Quote not found",
+                    text="It may have been invoiced already. Invoiced quotes can't change.")
+    return page(
+        request, "quote_edit.html", client=client, quote=quote, tab="customers", label=quote_label(number),
+        costs=quote_costs(quote), lines=get_quote_lines(quote.id), money=money,
+        customer_id=customer_id_for(client, quote.customer_name),
+    )
+
+
+@router.post("/quote/{number}/costs")
+def quote_add_cost(request: Request, number: int, item: str = Form(""), amount: str = Form(""),
+                   kind: str = Form("labour")):
+    """Add one cost, like "Labour, 90" or "Tap, 45" as materials, which get the markup."""
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    quote = editable_quote(client, number)
+    if quote is None:
+        return back_to("/me", "none")
+    back = f"/quote/{number}"
+    item = " ".join(item.split())[:COST_NAME_MAX]
+    pence = to_pence(amount)
+    if not item or pence is None or pence > COST_MAX_PENCE or kind not in COST_KINDS:
+        return back_to(back, "cost_bad")
+    if kind == "materials" and client.markup_percent:
+        # The markup is folded in, so the customer sees what the materials cost them.
+        pence = to_penny(pence * (1 + Decimal(client.markup_percent) / 100))
+    costs = quote_costs(quote) + [{"item": item, "quantity": "", "unit_pence": None, "pence": pence}]
+    save_quote_changes(client, quote, f"the cost added to quote {quote_label(number)}", costs=costs)
+    return back_to(back, "cost_added")
+
+
+@router.post("/quote/{number}/costs/{index}/remove")
+def quote_remove_cost(request: Request, number: int, index: int):
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    quote = editable_quote(client, number)
+    if quote is None:
+        return back_to("/me", "none")
+    costs = quote_costs(quote)
+    if 0 <= index < len(costs):
+        del costs[index]
+        save_quote_changes(client, quote, f"the cost removed from quote {quote_label(number)}", costs=costs)
+    return back_to(f"/quote/{number}", "cost_removed")
+
+
+@router.post("/quote/{number}/work")
+def quote_save_work(request: Request, number: int, title: str = Form(""), work: str = Form("")):
+    """Change the job's name and the list of work."""
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    quote = editable_quote(client, number)
+    if quote is None:
+        return back_to("/me", "none")
+    title = " ".join(title.split())[:COST_NAME_MAX] or quote.title
+    lines = [" ".join(line.lstrip("-•").split())[:200] for line in work.splitlines()]
+    lines = [line for line in lines if line][:40]
+    save_quote_changes(client, quote, f"the change to quote {quote_label(number)}", title=title, lines=lines)
+    return back_to(f"/quote/{number}", "work_saved")
+
+
+@router.post("/quote/{number}/final")
+def quote_make_final(request: Request, number: int):
+    """The Make final button: the same as FINAL Q3, and only once it has a price."""
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    quote = editable_quote(client, number)
+    if quote is None:
+        return back_to("/me", "none")
+    if quote.total_pence == 0:
+        return back_to(f"/quote/{number}", "no_price")
+    if quote.status == "draft":
+        whatsapp.final_reply(client, quote_label(number))
+    return back_to(f"/quote/{number}", "final", number)
 
 
 @router.get("/money", response_class=HTMLResponse)
@@ -812,7 +953,7 @@ def back_to(where, did, number=0):
     where comes from the form, so only our own pages are allowed: anything else goes
     to Today, so a link elsewhere can't use this to send someone to another site.
     """
-    if not (where in ("/me", "/money", "/jobs", "/settings", "/prices") or re.fullmatch(r"/(customers|jobs)/\d+", where)):
+    if not (where in ("/me", "/money", "/jobs", "/settings", "/prices") or re.fullmatch(r"/(customers|jobs|quote)/\d+", where)):
         where = "/me"
     return RedirectResponse(f"{where}?did={did}&n={number}", status_code=303)
 

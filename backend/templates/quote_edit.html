@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}{{ label }} · {{ client.business_name }}{% endblock %}
+{% block content %}
+<style>
+  .cost-form { display: grid; grid-template-columns: 1fr 7rem; gap: 8px; }
+  .cost-form .wide { grid-column: 1 / -1; }
+  .total-line { display: flex; justify-content: space-between; font-size: 1.15rem; padding-top: 10px; }
+</style>
+{% if customer_id %}<p><a href="/customers/{{ customer_id }}" class="muted">← {{ quote.customer_name }}</a></p>{% endif %}
+<p class="hello"><strong>{{ quote.title }}</strong></p>
+<p class="muted">Quote {{ label }} for {{ quote.customer_name }} ·
+  {% if quote.status == "final" %}final{% else %}draft{% endif %}{% if quote.sent_at %}, sent{% endif %}</p>
+
+<h2>Costs</h2>
+<div class="card">
+  {% for cost in costs %}
+  <div class="job money-line">
+    <span>{{ cost.item | capitalize }}{% if cost.quantity %} <span class="muted">× {{ cost.quantity }}</span>{% endif %}</span>
+    <span><strong>{{ money(cost.pence) }}</strong>
+      <form class="inline" method="post" action="/quote/{{ quote.number }}/costs/{{ loop.index0 }}/remove">
+        <button class="small" type="submit" aria-label="Remove {{ cost.item }}">Remove</button></form></span>
+  </div>
+  {% else %}
+  <p class="muted">No price yet. Add the costs below.</p>
+  {% endfor %}
+  <div class="total-line"><strong>Total</strong><strong>{{ money(quote.total_pence) if quote.total_pence else "£0.00" }}</strong></div>
+</div>
+
+<form class="card" method="post" action="/quote/{{ quote.number }}/costs">
+  <div class="cost-form">
+    <div class="field"><label for="item">Add a cost</label>
+      <input id="item" name="item" maxlength="80" required placeholder="Labour, 2 hours"></div>
+    <div class="field"><label for="amount">£</label>
+      <input id="amount" name="amount" inputmode="decimal" required placeholder="90"></div>
+    <div class="field wide"><label for="kind">What is it?</label>
+      <select id="kind" name="kind">
+        <option value="labour">Labour</option>
+        <option value="materials">Materials{% if client.markup_percent %} (your {{ client.markup_percent }}% markup is added){% endif %}</option>
+        <option value="other">Something else, like parking or a skip</option>
+      </select></div>
+  </div>
+  <button type="submit">Add cost</button>
+</form>
+
+{% if quote.status == "draft" %}
+<form method="post" action="/quote/{{ quote.number }}/final" style="margin: 16px 0;">
+  <button type="submit" {% if not quote.total_pence %}disabled{% endif %}>Make final</button>
+  <p class="hint muted" style="font-size:.8rem">{% if quote.total_pence %}Check it first: <a href="/my/quotes/{{ quote.id }}.pdf">open the PDF</a>. Once it's final you can send it.{% else %}Add a cost first. A quote needs a price before it's final.{% endif %}</p>
+</form>
+{% else %}
+{% if customer_id %}
+<div class="quote-buttons" style="display:flex; gap:8px; flex-wrap:wrap; margin: 16px 0 8px;">
+  {% if not quote.sent_at %}<form class="inline" method="post" action="/customers/{{ customer_id }}/quotes/{{ quote.number }}/send"><button type="submit">Send to customer</button></form>{% endif %}
+  <form class="inline" method="post" action="/customers/{{ customer_id }}/quotes/{{ quote.number }}/invoice"><button type="submit">Make invoice</button></form>
+</div>
+{% endif %}
+<p class="muted"><a href="/my/quotes/{{ quote.id }}.pdf">Open the PDF</a>. Any change makes it a draft again, so you check it before it goes out.</p>
+{% endif %}
+
+<h2>The work</h2>
+<form class="card" method="post" action="/quote/{{ quote.number }}/work">
+  <div class="field"><label for="title">Job</label>
+    <input id="title" name="title" maxlength="80" value="{{ quote.title }}"></div>
+  <div class="field"><label for="work">What you'll do <span class="hint">(one thing a line)</span></label>
+    <textarea id="work" name="work" rows="5" maxlength="4000">{{ lines | join("\n") }}</textarea></div>
+  <button type="submit">Save</button>
+</form>
+<p class="hint muted" style="font-size:.8rem">Customers see each cost on the PDF if "show a price for each part" is on in Settings. Otherwise just the total.</p>
+{% endblock %}
