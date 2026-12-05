@@ -58,6 +58,7 @@ from models import (  # noqa: F401  (kept here so `from database import Job` sti
 
 
 NEW_COLUMNS = [
+    ("setupform", "stripe_session_hash", "VARCHAR"),
     ("setupform", "client_id", "INTEGER"),
     ("businessdetails", "brand_colour", "VARCHAR NOT NULL DEFAULT '#b8975a'"),
     ("businessdetails", "contact", "VARCHAR NOT NULL DEFAULT ''"),
@@ -1536,6 +1537,26 @@ def create_setup_form(label):
         session.add(SetupForm(code_hash=hash_token(code), label=label))
         session.commit()
     return code
+
+
+def setup_form_for_payment(stripe_session_id, label):
+    """Return a code for the setup form that goes with this Stripe payment, and whether it's new.
+
+    Only hashes are kept, so a code can't be looked up again. Each visit gives the form a
+    fresh code instead: the newest link works and older ones stop.
+    """
+    session_hash = hash_token(stripe_session_id)
+    code = secrets.token_urlsafe(16)
+    with Session(engine) as session:
+        statement = select(SetupForm).where(SetupForm.stripe_session_hash == session_hash)
+        form = session.exec(statement).first()
+        is_new = form is None
+        if is_new:
+            form = SetupForm(code_hash="", label=label, stripe_session_hash=session_hash)
+        form.code_hash = hash_token(code)
+        session.add(form)
+        session.commit()
+    return code, is_new
 
 
 def get_setup_form(code):

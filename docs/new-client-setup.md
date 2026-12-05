@@ -43,6 +43,8 @@ Pro only, for quotes and invoices:
 
 ### Setup form (the easy way)
 
+Paid online? They're sent straight to their own form, and you get a text. It's under Setup forms, labelled "paid online". Skip making a link.
+
 - [ ] Admin page → Setup forms → type who it's for (like "Dave, plumber") → **Make a setup form link**. Copy the link straight away: it's only shown once.
 - [ ] Send them the message below. You get a text when they've filled it in, and their answers show on the admin page.
 - [ ] When it comes back: buy their Twilio number (step 2), then on their form type the number and tap **Add as a client**. Check their client page, do the "Still to do" list, then tap **Done: delete the form**.

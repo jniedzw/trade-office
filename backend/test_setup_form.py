@@ -256,3 +256,124 @@ def test_adding_from_a_form_needs_an_admin_login(monkeypatch, tmp_path):
     form_id = sent_form(ANSWERS)
 
     assert client.post(f"/admin/setup-forms/{form_id}/client", data={"twilio_number": "+447700900999"}).status_code == 401
+
+
+# Paying online, then straight into the setup form.
+
+PAID = "cs_test_a1B2c3D4e5F6g7H8"
+
+
+class FakeStripe:
+    """Stands in for Stripe's API, answering with one checkout and remembering what was asked."""
+
+    def __init__(self, status="complete", name="Sam Test", code=200):
+        self.answer = {"status": status, "customer_details": {"name": name, "email": "sam@example.com"}}
+        self.code = code
+        self.asked = []
+
+    def get(self, url, auth, timeout):
+        self.asked.append((url, auth))
+        response = type("Response", (), {})()
+        response.status_code = self.code
+        response.json = lambda: self.answer
+        return response
+
+
+def use_stripe(monkeypatch, fake):
+    monkeypatch.setattr(setup_form.settings, "STRIPE_SECRET_KEY", "rk_test_fake")
+    monkeypatch.setattr(setup_form.requests, "get", fake.get)
+
+
+def test_paying_goes_straight_to_a_setup_form(monkeypatch, tmp_path):
+    texted = use_fakes(monkeypatch, tmp_path)
+    stripe = FakeStripe()
+    use_stripe(monkeypatch, stripe)
+
+    response = client.get(f"/setup-form/start?plan=pro&session_id={PAID}", follow_redirects=False)
+
+    assert response.status_code == 303
+    code = response.headers["location"].split("askjack.uk/setup?code=")[1]
+    assert client.get(f"/setup-form/{code}").json() == {"sent": False}
+    assert database.all_setup_forms()[0].label == "Sam Test, Pro, paid online"
+    assert stripe.asked == [(f"https://api.stripe.com/v1/checkout/sessions/{PAID}", ("rk_test_fake", ""))]
+    assert texted == [JAMES]
+
+
+def test_coming_back_gives_the_same_form_a_new_link(monkeypatch, tmp_path):
+    texted = use_fakes(monkeypatch, tmp_path)
+    use_stripe(monkeypatch, FakeStripe())
+    first = client.get(f"/setup-form/start?plan=pro&session_id={PAID}", follow_redirects=False)
+
+    second = client.get(f"/setup-form/start?plan=pro&session_id={PAID}", follow_redirects=False)
+
+    old_code = first.headers["location"].split("code=")[1]
+    new_code = second.headers["location"].split("code=")[1]
+    assert client.get(f"/setup-form/{old_code}").status_code == 404
+    assert client.get(f"/setup-form/{new_code}").status_code == 200
+    assert len(database.all_setup_forms()) == 1
+    assert texted == [JAMES]
+
+
+def test_an_unfinished_checkout_gets_no_form(monkeypatch, tmp_path):
+    texted = use_fakes(monkeypatch, tmp_path)
+    use_stripe(monkeypatch, FakeStripe(status="open"))
+
+    response = client.get(f"/setup-form/start?plan=pro&session_id={PAID}")
+
+    assert "email you a link to your setup form" in response.text
+    assert database.all_setup_forms() == []
+    assert texted == []
+
+
+def test_a_made_up_checkout_isnt_even_sent_to_stripe(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    stripe = FakeStripe()
+    use_stripe(monkeypatch, stripe)
+
+    for session_id in ["", "nope", "cs_test_../../v1/customers", f"{PAID}?expand=x"]:
+        response = client.get("/setup-form/start", params={"session_id": session_id})
+        assert "email you a link" in response.text
+
+    assert stripe.asked == []
+    assert database.all_setup_forms() == []
+
+
+def test_stripe_saying_no_gets_no_form(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    use_stripe(monkeypatch, FakeStripe(code=404))
+
+    response = client.get(f"/setup-form/start?session_id={PAID}")
+
+    assert "email you a link" in response.text
+    assert database.all_setup_forms() == []
+
+
+def test_stripe_being_down_gets_the_thank_you_page(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    monkeypatch.setattr(setup_form.settings, "STRIPE_SECRET_KEY", "rk_test_fake")
+
+    def down(*args, **kwargs):
+        raise setup_form.requests.ConnectionError()
+
+    monkeypatch.setattr(setup_form.requests, "get", down)
+
+    assert "email you a link" in client.get(f"/setup-form/start?session_id={PAID}").text
+
+
+def test_without_a_stripe_key_nobody_gets_a_form(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+
+    response = client.get(f"/setup-form/start?plan=pro&session_id={PAID}")
+
+    assert response.status_code == 200
+    assert "Thanks for signing up" in response.text
+    assert database.all_setup_forms() == []
+
+
+def test_an_unknown_plan_is_still_labelled(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    use_stripe(monkeypatch, FakeStripe(name=""))
+
+    client.get(f"/setup-form/start?plan=gold&session_id={PAID}", follow_redirects=False)
+
+    assert database.all_setup_forms()[0].label == "New customer, plan not known, paid online"

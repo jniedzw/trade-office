@@ -28,6 +28,9 @@ WHATSAPP_DRAFT_BUTTONS = os.environ.get("WHATSAPP_DRAFT_BUTTONS")
 WHATSAPP_FINAL_BUTTONS = os.environ.get("WHATSAPP_FINAL_BUTTONS")
 # Just Make invoice, under DONE. Without it, DONE says to send INVOICE Q12 instead.
 WHATSAPP_INVOICE_BUTTONS = os.environ.get("WHATSAPP_INVOICE_BUTTONS")
+# Optional: a Stripe restricted key that can only read Checkout Sessions. Lets a customer go
+# straight from paying to their setup form. Without it, they're told James will email the link.
+STRIPE_SECRET_KEY = os.environ.get("STRIPE_SECRET_KEY")
 # Optional: the Options menu template. Without it, "hi" gets plain help instead.
 WHATSAPP_MENU = os.environ.get("WHATSAPP_MENU")
 WHATSAPP_JOB_BUTTONS = os.environ.get("WHATSAPP_JOB_BUTTONS")

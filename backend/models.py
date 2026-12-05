@@ -334,5 +334,7 @@ class SetupForm(SQLModel, table=True):
     # Their answers as JSON, empty until they send the form.
     answers: str = ""
     sent_at: datetime | None = None
+    # For forms made when someone pays online: a hash of their Stripe checkout, so each payment gets one form.
+    stripe_session_hash: str | None = None
     # The client made from this form, once James has added them. Until then None.
     client_id: int | None = None

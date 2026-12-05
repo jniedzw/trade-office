@@ -19,7 +19,7 @@ Built with Python, FastAPI, SQLModel and Twilio, with Claude for reading rough m
 - **UNDO** for the last change, from WhatsApp or the web.
 - **My page:** a private web page logged into from WhatsApp. It shows today and the week with Call and Directions buttons, and a page for each customer with their jobs, quotes, invoices and notes. Tradespeople can open PDFs, correct a phone number or address, and tap Job done or Mark as paid. A Settings tab lets them fill in their own invoice details and logo, and add, change or paste in their prices.
 - **Admin pages** for me: a client list with anything that needs me at the top, setup forms, and a Stats page with each client's missed calls, quotes, payments and AI cost this month.
-- **A setup form** for new customers: I make a private link on the admin page, they fill in their details on askjack.uk, and I get a text. One button then adds them as a client from their answers (name, plan, text-back, family numbers and invoice details), and anything it can't fill in, like prices, is listed on their page to do by hand.
+- **A setup form** for new customers: someone who pays online goes straight to their own form (the app checks the payment with Stripe first), or I make a private link on the admin page. They fill in their details on askjack.uk, and I get a text. One button then adds them as a client from their answers (name, plan, text-back, family numbers and invoice details), and anything it can't fill in, like prices, is listed on their page to do by hand.
 - **Their data, their way out:** a full Excel export at any time, and deleting a client removes every record they own.
 
 ## Status
@@ -74,6 +74,7 @@ sequenceDiagram
 | POST | `/jobs/{number}/done`, `/invoices/{number}/paid`, `/undo` | The Job done, Mark as paid and Undo buttons |
 | GET | `/my/quotes/{id}.pdf`, `/my/invoices/{id}.pdf` | PDFs for the logged-in tradesperson |
 | GET | `/download` | All the tradesperson's data as a spreadsheet |
+| GET | `/setup-form/start` | Stripe sends customers here after they pay; the app checks the checkout with Stripe, makes their setup form and sends them to it |
 | GET, POST | `/setup-form/{code}` | The new-customer setup form on askjack.uk checks its link and sends its answers here (only askjack.uk is allowed to call it from a browser) |
 | GET, POST | `/admin/...` | My admin pages for clients, opened from a one-time link sent to my phone |
 

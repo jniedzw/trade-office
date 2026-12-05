@@ -1,17 +1,22 @@
 """The setup form a new customer fills in before their setup call.
 
-James makes a private link on the admin page and sends it to the customer. The form itself
+James makes a private link on the admin page and sends it to the customer, or someone who
+pays online is sent straight to theirs (see start_after_payment). The form itself
 is a page on askjack.uk, which sends the answers here. They're checked, saved in the
 database, and James gets a text to say they've arrived.
 """
 
+import re
+
+import requests
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 
 import settings
 from ai import uk_mobile
 from alerts import try_send
-from database import get_setup_form, save_setup_answers
+from database import get_setup_form, save_setup_answers, setup_form_for_payment
+from web import page
 
 router = APIRouter(prefix="/setup-form")
 
@@ -81,6 +86,55 @@ def check_answers(data):
     if answers["review_link"] and not answers["review_link"].startswith("https://"):
         return "The review link must start with https://, like the one Google gives you.", None
     return None, answers
+
+
+# Paying online: each Stripe payment link sends the customer back here once they've paid, to
+# /setup-form/start?plan=pro&session_id={CHECKOUT_SESSION_ID} (Stripe fills in the id).
+STRIPE_CHECKOUTS = "https://api.stripe.com/v1/checkout/sessions/"
+PAID_PLANS = {"pro": "Pro", "starter": "Starter"}
+
+
+def paid_checkout_name(session_id):
+    """Ask Stripe whether this checkout went through. Return the customer's name if so, else None.
+
+    The address can be typed by anyone, so the checkout is always checked with Stripe itself.
+    """
+    if not settings.STRIPE_SECRET_KEY or not re.fullmatch(r"cs_(live|test)_[A-Za-z0-9]{10,200}", session_id):
+        return None
+    try:
+        response = requests.get(STRIPE_CHECKOUTS + session_id, auth=(settings.STRIPE_SECRET_KEY, ""), timeout=10)
+    except requests.RequestException:
+        return None
+    if response.status_code != 200:
+        return None
+    checkout = response.json()
+    # "complete" covers the free month too, when nothing has been charged yet.
+    if checkout.get("status") != "complete":
+        return None
+    details = checkout.get("customer_details") or {}
+    name = (details.get("name") or "").strip()
+    return name[:60] or "New customer"
+
+
+# Defined before /{code}, or "start" would be read as a form's code.
+@router.get("/start")
+def start_after_payment(request: Request, session_id: str = "", plan: str = ""):
+    """Send someone who just paid straight to a setup form of their own."""
+    name = paid_checkout_name(session_id)
+    if name is None:
+        # Something's not right, or Stripe didn't answer. Stripe emails James about every
+        # payment, so he can send the link by hand.
+        return page(
+            request, "message.html", heading="Thanks for signing up",
+            text="We'll email you a link to your setup form within a day. Any questions: hello@askjack.uk.",
+        )
+    plan_name = PAID_PLANS.get(plan.lower(), "plan not known")
+    code, is_new = setup_form_for_payment(session_id, f"{name}, {plan_name}, paid online")
+    # Only on the first visit, so refreshing the page doesn't text James again.
+    if is_new and settings.ALERT_MOBILE and settings.WHATSAPP_NUMBER:
+        message = f"Ask Jack: {name} signed up to {plan_name} online. Their setup form is open."
+        try_send(settings.ALERT_MOBILE, message, settings.WHATSAPP_NUMBER)
+    return RedirectResponse(f"{FORM_PAGE}?code={code}", status_code=303)
 
 
 @router.get("/{code}")
