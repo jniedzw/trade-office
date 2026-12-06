@@ -13,7 +13,7 @@
       <span class="grow">
         <strong>{{ customer.name }}</strong>
         {% if customer.address %}<span class="where" style="display:block">{{ customer.address | replace('\n', ', ') }}</span>{% endif %}
-        {% if customer.notes %}<span class="where" style="display:block">📝 {{ customer.notes | truncate(60) }}</span>{% endif %}
+        {% if customer.notes %}<span class="where" style="display:block">{{ customer.notes | truncate(60) }}</span>{% endif %}
         <span class="where" style="display:block">{{ customer.jobs }} job{{ "" if customer.jobs == 1 else "s" }} · last {{ day_name(customer.last_seen) }}</span>
       </span>
       <span class="chevron-sm" aria-hidden="true">›</span>

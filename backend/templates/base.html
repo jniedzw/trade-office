@@ -26,7 +26,8 @@
              background: var(--brand-text); color: #fff; width: 100%; cursor: pointer; }
     .quiet { background: none; color: var(--muted); width: auto; padding: 8px 0; text-decoration: underline; }
     .muted { color: var(--muted); }
-    nav { margin-top: 10px; display: flex; gap: 16px; }
+    nav { margin-top: 10px; display: flex; gap: 13px; overflow-x: auto; scrollbar-width: none; font-size: .95rem; }
+    nav a { white-space: nowrap; }
     nav a { color: #cbd5e1; text-decoration: none; font-weight: 600; padding-bottom: 4px; }
     nav a.here { color: var(--brand-light); border-bottom: 2px solid var(--brand-light); }
     h2 { font-size: 1rem; margin: 24px 0 8px; }
@@ -203,14 +204,15 @@
     .head-buttons > * { flex: 1 1 40%; margin: 0; }
     .head-buttons button { width: 100%; padding: 12px; }
     .head-title { font-size: 1.3rem; font-weight: 700; margin: 0; }
-    /* Today's shortcuts: big, easy targets for the things done most. */
-    .shortcuts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 16px 0 6px; }
-    .shortcut { display: flex; flex-direction: column; gap: 2px; padding: 14px; border-radius: 14px; text-decoration: none;
-                color: var(--ink); background: #fff; border: 1px solid var(--line); font-weight: 700; }
-    .shortcut.main { background: var(--brand-text); color: #fff; border-color: var(--brand-text); }
-    .shortcut .icon { font-size: 1.3rem; line-height: 1.2; }
-    .shortcut .note { font-weight: 400; font-size: .8rem; color: var(--muted); }
-    .shortcut.main .note { color: #ffedd5; }
+    /* The Calendar: one week, a day at a time. */
+    .cal-day { padding: 8px 0 10px; border-top: 1px solid var(--line); }
+    .cal-day:first-child { border-top: 0; padding-top: 0; }
+    .cal-day .day { margin: 0 0 4px; display: flex; justify-content: space-between; }
+    .cal-day.today .day { color: var(--brand-text); }
+    .cal-job { display: flex; gap: 8px; align-items: baseline; padding: 6px 0; color: var(--ink); text-decoration: none; }
+    .cal-what { flex: 1; min-width: 0; }
+    .cal-day .free { font-weight: 400; text-transform: none; letter-spacing: 0; }
+    .cal-day.empty { padding: 6px 0; }
     .row-link { display: flex; align-items: center; gap: 10px; text-decoration: none; color: inherit; }
     .row-link .grow { flex: 1; min-width: 0; }
     .chevron-sm { color: var(--muted); font-size: 1.3rem; line-height: 1; }
@@ -225,7 +227,7 @@
     {% if client %}
     <nav>
       <a href="/me"{% if tab == "today" %} class="here"{% endif %}>Today</a>
-      <a href="/jobs"{% if tab == "jobs" %} class="here"{% endif %}>Jobs</a>
+      <a href="/calendar"{% if tab == "calendar" %} class="here"{% endif %}>Calendar</a>
       <a href="/customers"{% if tab == "customers" %} class="here"{% endif %}>Customers</a>
       <a href="/money"{% if tab == "money" %} class="here"{% endif %}>Money</a>
       <a href="/settings"{% if tab == "settings" %} class="here"{% endif %}>Settings</a>

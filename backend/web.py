@@ -3,7 +3,7 @@
 import json
 from decimal import Decimal
 import re
-from datetime import date, time
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, File, Form, Request, Response, UploadFile
@@ -22,7 +22,7 @@ from database import (
     get_quote_lines,
     save_pending_alert,
     whatsapp_alerts_on,
-    quotes_waiting,
+    quotes_to_book,
     SESSION_DAYS,
     booked_jobs,
     client_for_session,
@@ -54,7 +54,7 @@ from database import (
     use_login_link,
 )
 from details_form import check_details
-from diary import NO_TIME, day_name, start_time, to_uk, uk_now, week_days, when
+from diary import NO_TIME, calendar_days, day_name, start_time, to_uk, uk_now, week_days, when
 from export import XLSX, make_export
 from logos import MAX_UPLOAD_BYTES, clean_logo
 from models import Quote
@@ -235,26 +235,56 @@ def log_in(request: Request, token: str):
 
 @router.get("/me", response_class=HTMLResponse)
 def me(request: Request):
-    """The Today page: a summary, today's jobs, the rest of the week, and quotes waiting."""
+    """The Today page: only the essentials. Today's jobs, and anything that needs the trade."""
     client = logged_in_client(request)
     if client is None:
         return logged_out(request)
     now = uk_now(now_utc())
     today = now.date()
-    week = week_days(booked_jobs(client.id, now_utc()), today)
-    todays = week[0][1] if week and week[0][0] == today else []
+    todays = calendar_days(booked_jobs(client.id, now_utc()), today, 1)[0][1]
     invoices = unpaid_invoices(client.id)
     days_to_pay = payment_days(client)
     late = [invoice for invoice in invoices if (now_utc() - invoice["time"]).days > days_to_pay]
+    to_book = [(quote, book_link(client, quote)) for quote in quotes_to_book(client.id)]
     return page(
         request, "me.html", client=client, today=today, todays=todays, tab="today",
         hello="Morning" if now.hour < 12 else "Afternoon" if now.hour < 17 else "Evening",
-        coming_up=[(day, jobs) for day, jobs in week if day != today],
-        week_count=len({job.id for _, jobs in week for _, job in jobs}),
-        owed=money(sum(invoice["total_pence"] for invoice in invoices)) if invoices else None,
-        late=len(late), waiting=quotes_waiting(client.id),
-        money=money, quote_label=quote_label, day_name=day_name,
-        sent_day=lambda moment: day_name(to_uk(moment)),
+        late=len(late), late_total=money(sum(invoice["total_pence"] for invoice in late)) if late else None,
+        to_book=to_book, quote_label=quote_label, day_name=day_name,
+    )
+
+
+def book_link(client, quote):
+    """Where to book an accepted quote in: its job's page, or else the customer's page."""
+    if quote.job_id:
+        job = get_job(quote.job_id)
+        if job and job.number:
+            return f"/jobs/{job.number}"
+    customer_id = customer_id_for(client, quote.customer_name)
+    return f"/customers/{customer_id}" if customer_id else f"/quote/{quote.number}"
+
+
+# How far the calendar goes back or forward, in weeks.
+CALENDAR_WEEKS = 52
+
+
+@router.get("/calendar", response_class=HTMLResponse)
+def calendar_page(request: Request, week: int = 0):
+    """Seven days from today with every booked job on its days. week moves it a week back or forward."""
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    week = max(-CALENDAR_WEEKS, min(CALENDAR_WEEKS, week))
+    today = uk_now(now_utc()).date()
+    first = today + timedelta(weeks=week)
+    since = datetime.combine(first, time(0), tzinfo=timezone.utc)
+    days = calendar_days(booked_jobs(client.id, since), first)
+    jobs = everything_for(client.id)["jobs"]
+    return page(
+        request, "calendar.html", client=client, tab="calendar", days=days, week=week, today=today,
+        first=first, last=first + timedelta(days=6), day_name=day_name,
+        not_booked=[job for job in jobs if job.status in ("logged", "quoted") and not job.starts_at],
+        booked_count=len({job.id for _, todays in days for _, job in todays}),
     )
 
 
@@ -421,7 +451,7 @@ def new_job_page(request: Request, customer: int = 0):
     if client is None:
         return logged_out(request)
     who = known_customer(client, customer)
-    return page(request, "new_job.html", client=client, tab="jobs", customers=customers_for(client.id), who=who)
+    return page(request, "new_job.html", client=client, tab="calendar", customers=customers_for(client.id), who=who)
 
 
 @router.post("/new/job")
@@ -698,7 +728,7 @@ def jobs_page(request: Request, show: str = "open"):
     show = show if show in JOB_GROUPS else "open"
     jobs = [job for job in reversed(everything_for(client.id)["jobs"]) if job.status in JOB_GROUPS[show][1]]
     return page(
-        request, "jobs.html", client=client, tab="jobs", jobs=jobs, show=show, groups=JOB_GROUPS,
+        request, "jobs.html", client=client, tab="calendar", jobs=jobs, show=show, groups=JOB_GROUPS,
         when=when, day_name=lambda moment: day_name(to_uk(moment)),
     )
 
@@ -715,7 +745,7 @@ def job_page(request: Request, number: int, problem: str = ""):
                     heading="Job not found", text="It may have been deleted.")
     start = to_uk(job.starts_at) if job.starts_at else None
     return page(
-        request, "job_page.html", client=client, tab="jobs", job=job, problem=problem,
+        request, "job_page.html", client=client, tab="calendar", job=job, problem=problem,
         quotes=quotes_for_job(job.id), can_delete=can_delete_job(job.id),
         customer_id=customer_id_for(client, job.customer_name),
         booked_day=start.date().isoformat() if start else "",

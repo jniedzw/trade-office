@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Calendar · {{ client.business_name }}{% endblock %}
+{% block content %}
+{# Seven days from today, or a week either side. Free days show too, so gaps for new work stand out. #}
+<div class="card">
+  <div class="money-line">
+    <span><span class="head-title">{{ day_name(first) }} to {{ day_name(last) }}</span><br>
+      <span class="muted">{% if week == 0 %}The next 7 days{% elif week > 0 %}{{ week }} week{{ "s" if week != 1 }} ahead{% else %}{{ week | abs }} week{{ "s" if week != -1 }} back{% endif %} · {{ booked_count }} job{{ "s" if booked_count != 1 }}</span></span>
+  </div>
+  <div class="head-buttons">
+    <a href="/calendar?week={{ week - 1 }}"><button type="button" class="light">‹ Earlier</button></a>
+    {% if week != 0 %}<a href="/calendar"><button type="button" class="light">Today</button></a>{% endif %}
+    <a href="/calendar?week={{ week + 1 }}"><button type="button" class="light">Later ›</button></a>
+  </div>
+</div>
+
+<div class="card calendar">
+  {% for day, todays in days %}
+  <div class="cal-day{% if day == today %} today{% endif %}{% if not todays %} empty{% endif %}">
+    <p class="day"><span>{{ day_name(day) }}{% if day == today %} · Today{% endif %}</span>{% if not todays %}<span class="free">Free</span>{% endif %}</p>
+    {% for at, job in todays %}
+    <a class="cal-job" href="/jobs/{{ job.number }}">
+      <span class="time">{{ at }}</span>
+      <span class="cal-what"><strong>{{ job.customer_name }}</strong>: {{ job.work }}
+        {% if job.address %}<br><span class="muted">{{ job.address.splitlines()[0] }}</span>{% endif %}</span>
+      {% if job.done_at %}<span class="tag done">Done</span>{% endif %}
+    </a>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</div>
+
+<details class="fold"{% if not_booked and week == 0 %} open{% endif %}>
+<summary>Not booked yet <span class="peek">{{ not_booked | length }} job{{ "s" if not_booked | length != 1 }}</span></summary>
+<div>
+  {% for job in not_booked %}
+  <a class="job job-row" href="/jobs/{{ job.number }}" style="display:block; color:inherit; text-decoration:none">
+    <div class="money-line"><span><strong>{{ job.customer_name }}</strong>: {{ job.work }}</span><span class="tag">J{{ job.number }}</span></div>
+  </a>
+  {% else %}
+  <p class="muted" style="margin:0">Everything's booked in.</p>
+  {% endfor %}
+</div>
+</details>
+
+<div class="head-buttons">
+  <a href="/new/job"><button type="button">New job</button></a>
+  <a href="/jobs"><button type="button" class="light">All jobs</button></a>
+</div>
+{% endblock %}

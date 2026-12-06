@@ -1,52 +1,28 @@
 {% extends "base.html" %}
 {% block title %}Today · {{ client.business_name }}{% endblock %}
 {% block content %}
+{# Only the essentials: today's jobs, and anything that needs doing. Everything else is in the tabs. #}
 <p class="hello"><strong>{{ hello }}{% if client.owner_name %} {{ client.owner_name }}{% endif %}</strong></p>
-<p class="muted" style="margin-top:0">{{ day_name(today) }} · {{ todays | length }} job{{ "" if todays | length == 1 else "s" }} today, {{ week_count }} this week</p>
+<p class="muted" style="margin-top:0">{{ day_name(today) }} · {{ todays | length }} job{{ "" if todays | length == 1 else "s" }} today</p>
 
-<div class="shortcuts">
-  <a class="shortcut main" href="/new/quote"><span class="icon">＋</span>New quote<span class="note">Price a job</span></a>
-  <a class="shortcut" href="/new/job"><span class="icon">＋</span>New job<span class="note">Log an enquiry</span></a>
-  <a class="shortcut" href="/money"><span class="icon">£</span>Who owes me
-    <span class="note"{% if late %} style="color:#b3261e"{% endif %}>{% if owed %}{{ owed }}{% if late %}, {{ late }} overdue{% endif %}{% else %}Nobody{% endif %}</span></a>
-  <a class="shortcut" href="/customers"><span class="icon">☺</span>Customers<span class="note">Find someone</span></a>
+{% if late or to_book %}
+<div class="card needs-you">
+  {% if late %}<p><a href="/money">{{ late }} overdue invoice{{ "s" if late != 1 }}</a>: {{ late_total }} to chase.</p>{% endif %}
+  {% for quote, link in to_book %}<p><a href="{{ link }}">{{ quote.customer_name }}</a> accepted {{ quote_label(quote.number) }}. Book it in.</p>{% endfor %}
 </div>
+{% endif %}
 
 <h2>Today</h2>
 <div class="card">
   {% for at, job in todays %}
     {% include "job.html" %}
   {% else %}
-    <p class="muted">Nothing booked today.</p>
+    <p class="muted" style="margin:0">Nothing booked today.</p>
   {% endfor %}
 </div>
+<p><a href="/calendar" class="muted">See the week in Calendar ›</a></p>
 
-<h2>Coming up</h2>
-<div class="card">
-  {% for day, jobs in coming_up %}
-    <p class="day">{{ day_name(day) }}</p>
-    {% for at, job in jobs %}
-      {% include "job.html" %}
-    {% endfor %}
-  {% else %}
-    <p class="muted">Nothing booked for the rest of the week.</p>
-  {% endfor %}
-</div>
-
-{% if waiting %}
-<h2>Quotes waiting for an answer</h2>
-<div class="card">
-  {% for quote in waiting %}
-  <div class="job money-line">
-    <span><strong>{{ quote.customer_name }}</strong>: <a class="name" href="/my/quotes/{{ quote.id }}.pdf">{{ quote.title }}</a><br><span class="muted">Sent {{ sent_day(quote.sent_at) }}</span></span>
-    <span><strong>{{ money(quote.total_pence) }}</strong> <span class="tag">{{ quote_label(quote.number) }}</span></span>
-  </div>
-  {% endfor %}
-</div>
-{% endif %}
-
-<p class="tip">Or just message Jack on WhatsApp. It's the same thing.</p>
-<form method="post" action="/logout">
+<form method="post" action="/logout" style="margin-top:28px">
   <button class="quiet" type="submit">Log out</button>
 </form>
 {% endblock %}

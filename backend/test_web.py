@@ -174,7 +174,7 @@ def test_today_shows_todays_jobs_with_map_and_phone_links(monkeypatch, tmp_path)
     assert 'href="tel:+447700900123"' in text
 
 
-def test_today_shows_a_summary_and_quotes_waiting(monkeypatch, tmp_path):
+def test_today_shows_only_the_essentials(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
     database.set_owner_name(1, "Dave")
     book_today(1, "Mrs Jones", "Leaking radiator")
@@ -187,12 +187,11 @@ def test_today_shows_a_summary_and_quotes_waiting(monkeypatch, tmp_path):
     text = client.get("/me", headers=as_cookie(log_in())).text
 
     assert " Dave</strong>" in text
-    assert "1 job today, 1 this week" in text
-    assert 'href="/new/quote"' in text and 'href="/new/job"' in text
-    assert "Quotes waiting for an answer" in text
-    assert f'Mr Smith</strong>: <a class="name" href="/my/quotes/{sent}.pdf">Boiler service' in text
-    # Accepted quotes aren't waiting any more.
-    assert "Ms Brown" not in text
+    assert "1 job today" in text and "Mrs Jones" in text
+    # An accepted quote needs booking in, so it shows. One still waiting for an answer doesn't.
+    assert "Ms Brown</a> accepted Q2. Book it in." in text
+    assert "Mr Smith" not in text
+    assert 'href="/new/quote"' not in text
     assert '<a href="/me" class="here">Today</a>' in text
 
 
@@ -1142,7 +1141,7 @@ def test_every_page_has_a_plain_title(monkeypatch, tmp_path):
     cookie = as_cookie(log_in())
 
     for path in ["/me", "/jobs", "/jobs/1", "/customers", f"/customers/{customer_id()}", "/money", "/settings",
-                 "/prices", "/quote/1", "/new/quote", "/new/job", "/new/quote?job=1"]:
+                 "/prices", "/quote/1", "/new/quote", "/new/job", "/new/quote?job=1", "/calendar"]:
         title = client.get(path, headers=cookie).text.split("<title>")[1].split("</title>")[0]
         # Only words: a form or heading in here would mean a block went in the wrong place.
         assert "<" not in title and len(title) < 100, path
@@ -1287,3 +1286,49 @@ def test_the_customer_page_starts_new_quotes_and_jobs(monkeypatch, tmp_path):
     assert 'value="Mrs Jones" placeholder' in form
     # Someone else's customer id fills in nothing.
     assert 'value="Mrs Jones" placeholder' not in client.get("/new/job?customer=999", headers=cookie).text
+
+
+def test_the_calendar_shows_this_week_with_free_days(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    book_today(1, "Mrs Jones", "Leaking radiator", address="12 Test Road\nLiverpool", hour=9)
+    database.save_job(1, "Mr Green", "New tap")
+    cookie = as_cookie(log_in())
+
+    text = client.get("/calendar", headers=cookie).text
+
+    today = diary.uk_now(database.now_utc()).date()
+    assert f"{diary.day_name(today)} · Today" in text
+    assert "Mrs Jones</strong>: Leaking radiator" in text and "12 Test Road" in text and "9am" in text
+    # Seven days from today, with the empty ones marked free.
+    assert text.count('class="cal-day') == 7 and text.count(">Free<") == 6
+    assert "The next 7 days · 1 job" in text
+    # A logged job with no day yet is listed to book in.
+    assert "Not booked yet" in text and "Mr Green</strong>: New tap" in text
+    assert '<a href="/calendar" class="here">Calendar</a>' in text
+
+
+def test_the_calendar_moves_a_week_at_a_time(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    today = diary.uk_now(database.now_utc()).date()
+    job_id = database.save_job(1, "Mrs Jones", "Bathroom refit")
+    start = today + timedelta(days=7)
+    database.book_job(job_id, datetime(start.year, start.month, start.day, 8, tzinfo=diary.UK),
+                      ends_on=start + timedelta(days=2))
+    cookie = as_cookie(log_in())
+
+    this_week = client.get("/calendar", headers=cookie).text
+    next_week = client.get("/calendar?week=1", headers=cookie).text
+
+    assert "Bathroom refit" not in this_week.split("Not booked yet")[0]
+    assert "1 week ahead · 1 job" in next_week
+    # A job over three days shows on each of them.
+    assert next_week.count("Bathroom refit") == 3
+    assert 'href="/calendar?week=2"' in next_week and 'href="/calendar"' in next_week
+    # Silly numbers in the address are kept to a year either way.
+    assert client.get("/calendar?week=99999", headers=cookie).status_code == 200
+
+
+def test_the_calendar_needs_logging_in(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+
+    assert client.get("/calendar", follow_redirects=False).status_code in (302, 303, 401)

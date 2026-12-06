@@ -1,6 +1,11 @@
 {% extends "base.html" %}
 {% block title %}Jobs · {{ client.business_name }}{% endblock %}
 {% block content %}
+<p><a href="/calendar" class="muted">← Calendar</a></p>
+<div class="head-buttons" style="margin:0 0 14px">
+  <a href="/new/job"><button type="button">New job</button></a>
+  <a href="/new/quote"><button type="button" class="light">New quote</button></a>
+</div>
 <div class="filters">
   {% for key, (title, _) in groups.items() %}
   <a href="/jobs?show={{ key }}"{% if key == show %} class="here"{% endif %}>{{ title }}</a>
@@ -23,7 +28,7 @@
   {% endfor %}
   <p class="muted" id="none" hidden>No jobs match that.</p>
 </div>
-<p class="tip">To add a job, send LOG on WhatsApp.</p>
+<p class="tip">Or send LOG on WhatsApp.</p>
 <script>
   // Hides the jobs that don't match what's typed. Nothing leaves the phone.
   const find = document.getElementById("find");

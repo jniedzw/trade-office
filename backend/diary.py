@@ -55,15 +55,19 @@ def week_days(jobs, today):
 
     Shared by the WhatsApp week and the web page, so both always agree.
     """
-    week = []
-    for day in [today + timedelta(days=n) for n in range(7)]:
+    return [(day, todays) for day, todays in calendar_days(jobs, today) if todays]
+
+
+def calendar_days(jobs, first_day, count=7):
+    """Return count days from first_day, each as (day, [(start time or "", job), ...]), empty days too."""
+    days = []
+    for day in [first_day + timedelta(days=n) for n in range(count)]:
         todays = sorted(
             (job for job in jobs if job.starts_at and day in days_of(job)),
             key=lambda job: to_uk(job.starts_at).time(),
         )
-        if todays:
-            week.append((day, [(start_on(job, day), job) for job in todays]))
-    return week
+        days.append((day, [(start_on(job, day), job) for job in todays]))
+    return days
 
 
 def start_on(job, day):
