@@ -1,89 +1,112 @@
 {% extends "base.html" %}
 {% block title %}{{ label }} · {{ client.business_name }}{% endblock %}
 {% block content %}
+{# One quote: a summary with the next step at the top, then parts that open when tapped. #}
 <style>
-  .cost-form { display: grid; grid-template-columns: 1fr 7rem; gap: 8px; }
+  .quote-total { font-size: 2rem; font-weight: 700; margin: 10px 0 2px; }
+  .head-buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  .head-buttons > * { flex: 1 1 40%; margin: 0; }
+  .head-buttons button { width: 100%; padding: 12px; }
+  .cost-form { display: grid; grid-template-columns: 1fr 6.5rem; gap: 8px; }
   .cost-form .wide { grid-column: 1 / -1; }
-  .total-line { display: flex; justify-content: space-between; font-size: 1.15rem; padding-top: 10px; }
+  .sub { font-size: .8rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin: 14px 0 6px; }
 </style>
+{% set did = request.query_params.get("did", "") %}
+{% set draft = quote.status == "draft" %}
+
 {% if customer_id %}<p><a href="/customers/{{ customer_id }}" class="muted">← {{ quote.customer_name }}</a></p>{% endif %}
-<p class="hello"><strong>{{ quote.title }}</strong></p>
-<p class="muted">Quote {{ label }} for {{ quote.customer_name }} ·
-  {% if quote.status == "final" %}final{% else %}draft{% endif %}{% if quote.sent_at %}, sent{% endif %}</p>
 
-<h2>Costs</h2>
 <div class="card">
-  {% for cost in costs %}
-  <div class="job money-line">
-    <span>{{ cost.item | capitalize }}{% if cost.quantity %} <span class="muted">× {{ cost.quantity }}</span>{% endif %}</span>
-    <span><strong>{{ money(cost.pence) }}</strong>
-      <form class="inline" method="post" action="/quote/{{ quote.number }}/costs/{{ loop.index0 }}/remove">
-        <button class="small" type="submit" aria-label="Remove {{ cost.item }}">Remove</button></form></span>
+  <div class="money-line">
+    <span><strong style="font-size:1.15rem">{{ quote.title }}</strong><br>
+      <span class="muted">{{ label }} · {{ quote.customer_name }}</span></span>
+    <span class="tag{% if not draft %} done{% endif %}">{% if quote.sent_at and not draft %}Sent{% elif draft %}Draft{% else %}Final{% endif %}</span>
   </div>
-  {% else %}
-  <p class="muted">No price yet. Add the costs below.</p>
-  {% endfor %}
-  <div class="total-line"><strong>Total</strong><strong>{{ money(quote.total_pence) if quote.total_pence else "£0.00" }}</strong></div>
-</div>
+  <p class="quote-total">{{ money(quote.total_pence) if quote.total_pence else "No price yet" }}</p>
+  {% if draft and not quote.total_pence %}<p class="muted" style="margin:0">Add a cost below to price it.</p>{% endif %}
 
-<h2>Add a cost</h2>
-{% if prices %}
-<div class="card">
-  <p style="margin-top:0"><strong>From your prices</strong> <span class="muted">· tap Add</span></p>
-  {% if prices|length > 6 %}
-  <input type="search" placeholder="Search your prices" aria-label="Search your prices" style="margin-bottom:8px"
-    oninput="for (const row of document.querySelectorAll('.saved-price')) row.hidden = !row.dataset.name.includes(this.value.toLowerCase())">
-  {% endif %}
-  {% for name, pence in prices %}
-  <form class="job money-line saved-price" data-name="{{ name | lower }}" method="post" action="/quote/{{ quote.number }}/costs">
-    <input type="hidden" name="saved" value="{{ name }}">
-    <span>{{ name | capitalize }}<br><span class="muted">{{ money(pence) }} each</span></span>
-    <span style="display:flex; gap:6px; align-items:center;">
-      <input name="quantity" value="1" inputmode="decimal" aria-label="How many" style="width:3.5rem; text-align:center">
-      <button class="small" type="submit">Add</button></span>
-  </form>
-  {% endfor %}
-</div>
-{% endif %}
-
-<form class="card" method="post" action="/quote/{{ quote.number }}/costs">
-  <p style="margin-top:0"><strong>{% if prices %}Something else{% else %}Type a cost{% endif %}</strong></p>
-  <div class="cost-form">
-    <div class="field"><label for="item">What for</label>
-      <input id="item" name="item" maxlength="80" required placeholder="Labour, 2 hours"></div>
-    <div class="field"><label for="amount">£</label>
-      <input id="amount" name="amount" inputmode="decimal" required placeholder="90"></div>
-    {% if client.markup_percent %}
-    <label class="wide" style="font-weight:400; display:flex; gap:8px; align-items:center;">
-      <input type="checkbox" name="kind" value="materials"> It's materials: add my {{ client.markup_percent }}% markup</label>
+  <div class="head-buttons">
+    {% if draft %}
+      {% if quote.total_pence %}
+      <form method="post" action="/quote/{{ quote.number }}/final"><button type="submit">Make final</button></form>
+      <a href="/my/quotes/{{ quote.id }}.pdf"><button type="button" class="light">View PDF</button></a>
+      {% endif %}
+    {% else %}
+      {% if customer_id and not quote.sent_at %}
+      <form method="post" action="/customers/{{ customer_id }}/quotes/{{ quote.number }}/send"><button type="submit">Send to customer</button></form>
+      {% endif %}
+      {% if customer_id %}
+      <form method="post" action="/customers/{{ customer_id }}/quotes/{{ quote.number }}/invoice"><button type="submit"{% if not quote.sent_at %} class="light"{% endif %}>Make invoice</button></form>
+      {% endif %}
+      <a href="/my/quotes/{{ quote.id }}.pdf"><button type="button" class="light">View PDF</button></a>
     {% endif %}
   </div>
-  <button type="submit">Add cost</button>
-  {% if not prices %}<p class="hint muted" style="font-size:.8rem">Tip: <a href="/prices">save your usual prices</a> and they'll show here to tap.</p>{% endif %}
-</form>
-
-{% if quote.status == "draft" %}
-<form method="post" action="/quote/{{ quote.number }}/final" style="margin: 16px 0;">
-  <button type="submit" {% if not quote.total_pence %}disabled{% endif %}>Make final</button>
-  <p class="hint muted" style="font-size:.8rem">{% if quote.total_pence %}Check it first: <a href="/my/quotes/{{ quote.id }}.pdf">open the PDF</a>. Once it's final you can send it.{% else %}Add a cost first. A quote needs a price before it's final.{% endif %}</p>
-</form>
-{% else %}
-{% if customer_id %}
-<div class="quote-buttons" style="display:flex; gap:8px; flex-wrap:wrap; margin: 16px 0 8px;">
-  {% if not quote.sent_at %}<form class="inline" method="post" action="/customers/{{ customer_id }}/quotes/{{ quote.number }}/send"><button type="submit">Send to customer</button></form>{% endif %}
-  <form class="inline" method="post" action="/customers/{{ customer_id }}/quotes/{{ quote.number }}/invoice"><button type="submit">Make invoice</button></form>
+  {% if not draft %}<p class="hint muted" style="font-size:.8rem; margin:10px 0 0">Changing it makes it a draft again, so you check it before it goes out.</p>{% endif %}
 </div>
-{% endif %}
-<p class="muted"><a href="/my/quotes/{{ quote.id }}.pdf">Open the PDF</a>. Any change makes it a draft again, so you check it before it goes out.</p>
-{% endif %}
 
-<h2>The work</h2>
-<form class="card" method="post" action="/quote/{{ quote.number }}/work">
-  <div class="field"><label for="title">Job</label>
-    <input id="title" name="title" maxlength="80" value="{{ quote.title }}"></div>
-  <div class="field"><label for="work">What you'll do <span class="hint">(one thing a line)</span></label>
-    <textarea id="work" name="work" rows="5" maxlength="4000">{{ lines | join("\n") }}</textarea></div>
-  <button type="submit">Save</button>
-</form>
-<p class="hint muted" style="font-size:.8rem">Customers see each cost on the PDF if "show a price for each part" is on in Settings. Otherwise just the total.</p>
+<details class="fold"{% if did == "cost_removed" %} open{% endif %}>
+  <summary>Costs <span class="peek">{% if costs %}{{ costs | length }} item{{ "s" if costs | length != 1 }} · {{ money(quote.total_pence) }}{% else %}none yet{% endif %}</span></summary>
+  <div>
+    {% for cost in costs %}
+    <div class="job money-line">
+      <span>{{ cost.item | capitalize }}{% if cost.quantity and cost.quantity != "1" %} <span class="muted">× {{ cost.quantity }}</span>{% endif %}</span>
+      <span><strong>{{ money(cost.pence) }}</strong>
+        <form class="inline" method="post" action="/quote/{{ quote.number }}/costs/{{ loop.index0 }}/remove">
+          <button class="small light" type="submit" aria-label="Remove {{ cost.item }}">Remove</button></form></span>
+    </div>
+    {% else %}
+    <p class="muted" style="margin:0">No costs yet.</p>
+    {% endfor %}
+  </div>
+</details>
+
+<details class="fold"{% if not costs or did in ("cost_added", "cost_bad") %} open{% endif %}>
+  <summary>＋ Add a cost</summary>
+  <div>
+    {% if prices %}
+    <p class="sub">From your prices</p>
+    {% if prices|length > 6 %}
+    <input type="search" placeholder="Search your prices" aria-label="Search your prices"
+      oninput="for (const row of document.querySelectorAll('.saved-price')) row.hidden = !row.dataset.name.includes(this.value.toLowerCase())">
+    {% endif %}
+    {% for name, pence in prices %}
+    <form class="job money-line saved-price" data-name="{{ name | lower }}" method="post" action="/quote/{{ quote.number }}/costs">
+      <input type="hidden" name="saved" value="{{ name }}">
+      <span>{{ name | capitalize }}<br><span class="muted">{{ money(pence) }} each</span></span>
+      <span style="display:flex; gap:6px; align-items:center;">
+        <input name="quantity" value="1" inputmode="decimal" aria-label="How many" style="width:3.2rem; text-align:center">
+        <button class="small" type="submit">Add</button></span>
+    </form>
+    {% endfor %}
+    <p class="sub">Something else</p>
+    {% endif %}
+    <form method="post" action="/quote/{{ quote.number }}/costs">
+      <div class="cost-form">
+        <div class="field"><label for="item">What for</label>
+          <input id="item" name="item" maxlength="80" required placeholder="Labour, 2 hours"></div>
+        <div class="field"><label for="amount">£</label>
+          <input id="amount" name="amount" inputmode="decimal" required placeholder="90"></div>
+        {% if client.markup_percent %}
+        <label class="wide" style="font-weight:400; display:flex; gap:8px; align-items:center;">
+          <input type="checkbox" name="kind" value="materials"> It's materials: add my {{ client.markup_percent }}% markup</label>
+        {% endif %}
+      </div>
+      <button type="submit" style="margin-top:10px">Add cost</button>
+    </form>
+    {% if not prices %}<p class="hint muted" style="font-size:.8rem">Tip: <a href="/prices">save your usual prices</a> and they'll show here to tap.</p>{% endif %}
+  </div>
+</details>
+
+<details class="fold">
+  <summary>The work <span class="peek">{% if lines %}{{ lines | length }} line{{ "s" if lines | length != 1 }}{% else %}nothing listed{% endif %}</span></summary>
+  <form method="post" action="/quote/{{ quote.number }}/work">
+    <div class="field"><label for="title">Job</label>
+      <input id="title" name="title" maxlength="80" value="{{ quote.title }}"></div>
+    <div class="field" style="margin-top:10px"><label for="work">What you'll do <span class="hint">(one thing a line)</span></label>
+      <textarea id="work" name="work" rows="5" maxlength="4000">{{ lines | join("\n") }}</textarea></div>
+    <button type="submit" style="margin-top:10px">Save</button>
+  </form>
+</details>
+
+<p class="tip">Customers see each cost on the PDF if "Show a price for each part" is on in Settings. Otherwise just the total.</p>
 {% endblock %}
