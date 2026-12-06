@@ -205,7 +205,10 @@ def test_invoice_saves_an_invoice(monkeypatch, tmp_path):
 
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "invoice 1" + ADDRESS)
 
-    assert text == "Invoice INV-0001 saved for Mrs Jones, £1,250.50. Forward this PDF to them."
+    assert text == (
+        "Invoice INV-0001 saved for Mrs Jones, £1,250.50. "
+        "Reply SEND INV-0001 and I'll text it to them, or forward this PDF yourself."
+    )
     assert link.startswith(f"{settings.PUBLIC_URL}/invoices/1.pdf?expires=")
     assert client.get(path_of(link)).content.startswith(b"%PDF-")
     invoice = database.get_invoice_for_quote(1)
@@ -2004,3 +2007,38 @@ def test_without_the_ai_a_bad_quote_gets_the_exact_format(monkeypatch, tmp_path)
     reply = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "QUOTE bathroom about 1250")
 
     assert reply == whatsapp.Reply(whatsapp.QUOTE_FORMAT_HELP)
+
+
+
+# Texting an invoice to the customer.
+
+def test_send_texts_an_invoice_to_the_customer(monkeypatch, tmp_path):
+    use_final_quote(monkeypatch, tmp_path)
+    texted = []
+    monkeypatch.setattr(whatsapp, "try_send", lambda to, body, from_number: texted.append((to, body)) or True)
+    whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "invoice 1" + ADDRESS)
+
+    asked, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "SEND INV-0001")
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "07700 900123")
+
+    assert asked.startswith("What's Mrs Jones's mobile number?")
+    assert text == "Sent invoice INV-0001 to Mrs Jones (+447700900123)."
+    to, body = texted[-1]
+    assert to == "+447700900123"
+    assert body.startswith("Hi Mrs Jones, here's your invoice from Test Plumbing for Bathroom refit, £1,250.50: ")
+    assert "/invoices/1.pdf?expires=" in body and "Test Bank" not in body
+    assert database.get_invoice_for_quote(1).sent_at is not None
+    # The mobile is kept, so payment reminders can reach them too.
+    assert database.get_quote(1).customer_phone == "+447700900123"
+
+
+def test_a_paid_or_missing_invoice_isnt_sent(monkeypatch, tmp_path):
+    use_final_quote(monkeypatch, tmp_path)
+    whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "invoice 1" + ADDRESS)
+    database.mark_paid(1, 1)
+
+    paid, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "SEND INV-0001")
+    missing, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "SEND INV-0009")
+
+    assert paid == "Invoice INV-0001 is already paid, so there's nothing to send."
+    assert missing == "There's no invoice INV-0009 for Test Plumbing."

@@ -60,6 +60,7 @@ from models import (  # noqa: F401  (kept here so `from database import Job` sti
 
 
 NEW_COLUMNS = [
+    ("invoice", "sent_at", "DATETIME"),
     ("client", "last_seen_at", "DATETIME"),
     ("setupform", "stripe_session_hash", "VARCHAR"),
     ("setupform", "client_id", "INTEGER"),
@@ -418,9 +419,23 @@ def unpaid_invoices(client_id):
                 "total_pence": quote.total_pence,
                 "time": as_utc(invoice.time),
                 "reminded_at": as_utc(invoice.reminded_at) if invoice.reminded_at else None,
+                "sent_at": as_utc(invoice.sent_at) if invoice.sent_at else None,
             }
             for invoice, quote in session.exec(statement).all()
         ]
+
+
+def mark_invoice_sent(invoice_id, phone):
+    """Record that an invoice was texted to the customer, and keep their mobile for reminders."""
+    with Session(engine) as session:
+        invoice = session.get(Invoice, invoice_id)
+        invoice.sent_at = now_utc()
+        quote = session.get(Quote, invoice.quote_id)
+        if not quote.customer_phone:
+            quote.customer_phone = phone
+            session.add(quote)
+        session.add(invoice)
+        session.commit()
 
 
 def mark_reminded(invoice_id):

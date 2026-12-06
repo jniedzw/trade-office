@@ -174,6 +174,8 @@ class Invoice(SQLModel, table=True):
     paid_at: datetime | None = None
     # When the customer was last texted a reminder, so they aren't chased too often.
     reminded_at: datetime | None = None
+    # When it was texted to the customer, or None if the trade forwarded it themselves.
+    sent_at: datetime | None = None
 
 
 class Job(SQLModel, table=True):

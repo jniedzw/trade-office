@@ -25,6 +25,7 @@ from database import (
     is_opted_out,
     mark_quote_sent,
     cancel_job,
+    get_invoice,
     get_invoice_by_number,
     remember_change,
     snapshot,
@@ -52,7 +53,10 @@ from database import (
     save_business_details,
     get_client_by_owner,
     get_invoice_for_quote,
+    get_invoice,
+    get_invoice_by_number,
     mark_client_seen,
+    mark_invoice_sent,
     get_job,
     get_prices,
     get_quote,
@@ -386,9 +390,10 @@ def invoice_for(client, quote, address):
 
     # Sending INVOICE twice for one quote gives the same invoice, not a second one.
     invoice = get_invoice_for_quote(quote.id) or save_invoice(client.id, quote.id, address)
+    label = invoice_label(invoice.number)
     text = (
-        f"Invoice {invoice_label(invoice.number)} saved for {quote.customer_name}, "
-        f"{money(quote.total_pence)}. Forward this PDF to them."
+        f"Invoice {label} saved for {quote.customer_name}, {money(quote.total_pence)}. "
+        f"Reply SEND {label} and I'll text it to them, or forward this PDF yourself."
     )
     return with_pdf(text, "invoice", invoice.id)
 
@@ -669,6 +674,9 @@ def answer_question(client, question, answer):
         return done_reply(client, answer)
     if asked == "customer_mobile":
         return mobile_answer(client, quote_id, answer)
+    if asked == "invoice_mobile":
+        # Here the question remembers the invoice's ID.
+        return invoice_mobile_answer(client, quote_id, answer)
     if asked.startswith("setup_details:"):
         return save_setup(client, asked.removeprefix("setup_details:"), answer)
     if asked.startswith("confirm:"):
@@ -1030,7 +1038,13 @@ def send_choice_answer(client, answer):
 
 
 def send_reply(client, details):
-    """Text a final quote to the customer, asking for their mobile if Jack doesn't have it."""
+    """Text a final quote, or an invoice like SEND INV-0003, to the customer.
+
+    Jack asks for their mobile if he doesn't have it.
+    """
+    invoice_number = read_number(details, ("INVOICE", "INV"), need_prefix=True)
+    if invoice_number is not None:
+        return send_invoice_reply(client, invoice_number)
     if all(word in NOT_A_QUOTE for word in details.upper().split()):
         return send_choices(client)
     quote, problem = find_quote(client, details, "final")
@@ -1068,6 +1082,54 @@ def send_quote_to(client, quote, phone):
         f"Sent quote {quote_label(quote.number)} to {quote.customer_name} ({phone}). "
         "I'll text you if they accept."
     )
+
+
+def send_invoice_reply(client, number):
+    """Text one of the client's invoices to the customer, by its number."""
+    invoice = get_invoice_by_number(client.id, number)
+    label = invoice_label(number)
+    if invoice is None:
+        return Reply(f"There's no invoice {label} for {client.business_name}.")
+    if invoice.paid_at is not None:
+        return Reply(f"Invoice {label} is already paid, so there's nothing to send.")
+    quote = get_quote(invoice.quote_id)
+    phone = customer_mobile(quote)
+    if phone is None:
+        ask_question(client.id, "invoice_mobile", invoice.id)
+        return Reply(f"What's {quote.customer_name}'s mobile number? Type it or share their contact, and I'll text them the invoice.")
+    return send_invoice_to(client, invoice, quote, phone)
+
+
+def invoice_text(client, invoice, quote):
+    """The text a customer gets with their invoice. Bank details stay on the invoice itself."""
+    link = signed_link("invoice", invoice.id, now_utc(), lasts=timedelta(days=CUSTOMER_LINK_DAYS))
+    return (
+        f"Hi {quote.customer_name}, here's your invoice from {client.business_name} for {quote.title}, "
+        f"{money(quote.total_pence)}: {link}\nHow to pay is on the invoice. Any questions, just reply to this text."
+    )
+
+
+def send_invoice_to(client, invoice, quote, phone):
+    """Text the customer a link to their invoice, from the tradesperson's own number."""
+    label = invoice_label(invoice.number)
+    if is_opted_out(client.id, phone):
+        return Reply(f"{quote.customer_name} replied STOP to your texts, so I can't text them. Forward the PDF yourself instead.")
+    if not try_send(phone, invoice_text(client, invoice, quote), client.twilio_number):
+        alert_james(client, "couldn't text an invoice to a customer.")
+        return Reply("Sorry, that text didn't go through. We've been told. Forward the PDF yourself for now.")
+    mark_invoice_sent(invoice.id, phone)
+    return Reply(f"Sent invoice {label} to {quote.customer_name} ({phone}).")
+
+
+def invoice_mobile_answer(client, invoice_id, answer):
+    """Use the customer's mobile Jack asked for, to text them their invoice."""
+    invoice = get_invoice(invoice_id)
+    quote = get_quote(invoice.quote_id)
+    phone = uk_mobile(answer, answer)
+    if phone is None:
+        ask_question(client.id, "invoice_mobile", invoice_id)
+        return Reply(f"That doesn't look like a UK mobile. What's {quote.customer_name}'s mobile, like 07700 900123?")
+    return send_invoice_to(client, invoice, quote, phone)
 
 
 def mobile_answer(client, quote_id, answer):

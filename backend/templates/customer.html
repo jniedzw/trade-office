@@ -72,17 +72,26 @@
 <h2>Invoices</h2>
 <div class="card">
   {% for invoice, quote in customer.invoice_list %}
-  <div class="job money-line">
-    <span><a class="name" href="/my/invoices/{{ invoice.id }}.pdf">{{ invoice_label(invoice.number) }}</a>: {{ money(quote.total_pence) }}</span>
-    {% if invoice.paid_at %}<span class="tag done">Paid {{ day_name(invoice.paid_at) }}</span>{% else %}
-    <span><span class="tag late">Unpaid</span>
+  <div class="job">
+    <div class="money-line">
+      <span><a class="name" href="/my/invoices/{{ invoice.id }}.pdf">{{ invoice_label(invoice.number) }}</a>: {{ money(quote.total_pence) }}</span>
+      {% if invoice.paid_at %}<span class="tag done">Paid {{ day_name(invoice.paid_at) }}</span>{% else %}
+      <span><span class="tag late">Unpaid</span>{% if invoice.sent_at %} <span class="tag">Sent {{ day_name(invoice.sent_at) }}</span>{% endif %}</span>{% endif %}
+    </div>
+    {% if not invoice.paid_at %}
+    <div class="quote-buttons">
+      {% if not invoice.sent_at %}<form class="inline" method="post" action="/invoices/{{ invoice.number }}/send"><input type="hidden" name="back" value="/customers/{{ customer.id }}">
+        <button class="small" type="submit">Send to customer</button></form>{% endif %}
       <form class="inline" method="post" action="/invoices/{{ invoice.number }}/paid"><input type="hidden" name="back" value="/customers/{{ customer.id }}">
-        <button class="small" type="submit">Mark as paid</button></form></span>{% endif %}
+        <button class="small" type="submit">Mark as paid</button></form>
+    </div>
+    {% endif %}
   </div>
   {% else %}
   <p class="muted">No invoices yet.</p>
   {% endfor %}
 </div>
+
 <h2>About them</h2>
 <details class="fold"{% if saved == "notes" %} open{% endif %}>
 <summary>Notes <span class="peek">{{ customer.notes or "Gate codes, parking…" }}</span></summary>

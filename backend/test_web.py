@@ -1012,7 +1012,7 @@ def test_a_quote_is_built_up_from_costs(monkeypatch, tmp_path):
     cookie = as_cookie(log_in())
 
     empty = client.get("/quote/1", headers=cookie).text
-    assert "No price yet" in empty and "disabled>Make final" in empty
+    assert "No price yet" in empty and "/quote/1/final" not in empty
     for item, amount, kind in [("Labour, 2 hours", "90", "labour"), ("Bristan tap", "45", "materials"), ("Parking", "8", "other")]:
         client.post("/quote/1/costs", data={"item": item, "amount": amount, "kind": kind}, headers=cookie)
 
@@ -1145,3 +1145,45 @@ def test_every_page_has_a_plain_title(monkeypatch, tmp_path):
         title = client.get(path, headers=cookie).text.split("<title>")[1].split("</title>")[0]
         # Only words: a form or heading in here would mean a block went in the wrong place.
         assert "<" not in title and len(title) < 100, path
+
+
+def test_send_an_invoice_from_the_customer_page(monkeypatch, tmp_path):
+    texted = use_fakes(monkeypatch, tmp_path)
+    monkeypatch.setattr(settings, "QUOTE_LINK_SECRET", "test-secret")
+    database.save_business_details(1, legal_name="Test", address="1 Test Street", ref_letters="TP", bank_details="Bank")
+    job_id = database.save_job(1, "Mrs Jones", "Radiator", customer_phone="+447700900123", address="12 Test Road")
+    quote_id = database.save_quote(1, "Mrs Jones", "New radiator", "NR", 42000, job_id=job_id)
+    database.save_invoice(1, quote_id, "12 Test Road")
+    cookie = as_cookie(log_in())
+    path = f"/customers/{customer_id()}"
+    assert "/invoices/1/send" in client.get(path, headers=cookie).text
+
+    response = client.post("/invoices/1/send", data={"back": path}, headers=cookie, follow_redirects=False)
+
+    page_text = client.get(response.headers["location"], headers=cookie).text
+    assert texted == ["+447700900123"]
+    assert "INV-0001 texted to the customer" in page_text and "/invoices/1/send" not in page_text
+
+
+def test_an_invoice_needs_a_mobile_to_send(monkeypatch, tmp_path):
+    texted = use_fakes(monkeypatch, tmp_path)
+    quote_id = database.save_quote(1, "Mrs Jones", "New radiator", "NR", 42000)
+    database.save_invoice(1, quote_id, "12 Test Road")
+    cookie = as_cookie(log_in())
+
+    response = client.post("/invoices/1/send", data={"back": "/money"}, headers=cookie, follow_redirects=False)
+
+    assert response.headers["location"] == "/money?did=invoice_no_mobile&n=0"
+    assert texted == []
+
+
+def test_nobody_can_send_another_clients_invoice(monkeypatch, tmp_path):
+    texted = use_fakes(monkeypatch, tmp_path)
+    add_other_client()
+    job_id = database.save_job(2, "Their Customer", "Their job", customer_phone="+447700900222")
+    quote_id = database.save_quote(2, "Their Customer", "Their quote", "TQ", 1000, job_id=job_id)
+    database.save_invoice(2, quote_id, "1 Their Road")
+
+    client.post("/invoices/1/send", data={"back": "/money"}, headers=as_cookie(log_in(OWNER)))
+
+    assert texted == []

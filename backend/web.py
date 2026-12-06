@@ -110,7 +110,9 @@ def flash_for(request):
         "sent": f"{quote_label(number)} texted to the customer. Jack will tell you if they accept.",
         "no_mobile": "Add their mobile under Phone and address, then tap Send to customer again.",
         "not_sent": "That text didn't go through, or they've replied STOP. Forward the PDF yourself.",
-        "invoiced": f"{invoice_label(number)} made. Tap it to open it, then forward it to them.",
+        "invoiced": f"{invoice_label(number)} made. Tap Send to customer to text it to them.",
+        "invoice_sent": f"{invoice_label(number)} texted to the customer.",
+        "invoice_no_mobile": "Add their mobile under Phone and address on their page, then tap Send again.",
         "no_address": "Add their address under Phone and address, then tap Make invoice again.",
         "no_details": "Your invoice details aren't set up yet. Fill them in on Settings first.",
         "undone": "Undone.",
@@ -574,6 +576,7 @@ def money_page(request: Request):
             "customer_name": invoice["customer_name"],
             "amount": money(invoice["total_pence"]),
             "overdue": (now_utc() - invoice["time"]).days - days_to_pay,
+            "sent": invoice["sent_at"] is not None,
         }
         for invoice in unpaid_invoices(client.id)
     ]
@@ -991,6 +994,27 @@ def invoice_paid(request: Request, number: int, back: str = Form("/money")):
         return logged_out(request)
     whatsapp.paid_reply(client, invoice_label(number))
     return back_to(back, "paid", number)
+
+
+@router.post("/invoices/{number}/send")
+def invoice_send(request: Request, number: int, back: str = Form("/money")):
+    """The Send to customer button for an invoice: the same as SEND INV-0244 on WhatsApp."""
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    invoice = whatsapp.get_invoice_by_number(client.id, number)
+    # Looked up by this client's own number, so nobody can send someone else's invoice.
+    if invoice is None or invoice.paid_at is not None:
+        return back_to(back, "none")
+    quote = get_quote(invoice.quote_id)
+    # Their mobile from the quote or job, or else from their customer details, if it's a mobile.
+    saved = next((c["phone"] for c in customers_for(client.id)
+                  if database.name_key(c["name"]) == database.name_key(quote.customer_name)), None) or ""
+    phone = whatsapp.customer_mobile(quote) or whatsapp.uk_mobile(saved, saved)
+    if phone is None:
+        return back_to(back, "invoice_no_mobile")
+    reply = whatsapp.send_invoice_to(client, invoice, quote, phone)
+    return back_to(back, "invoice_sent" if reply.text.startswith("Sent") else "not_sent", number)
 
 
 @router.post("/undo")
