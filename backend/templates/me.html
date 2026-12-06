@@ -2,12 +2,14 @@
 {% block title %}Today · {{ client.business_name }}{% endblock %}
 {% block content %}
 <p class="hello"><strong>{{ hello }}{% if client.owner_name %} {{ client.owner_name }}{% endif %}</strong></p>
-<p class="muted">{{ day_name(today) }}</p>
+<p class="muted" style="margin-top:0">{{ day_name(today) }} · {{ todays | length }} job{{ "" if todays | length == 1 else "s" }} today, {{ week_count }} this week</p>
 
-<div class="tiles">
-  <div class="tile"><span class="big">{{ todays | length }}</span><span class="small">job{{ "" if todays | length == 1 else "s" }} today</span></div>
-  <div class="tile"><span class="big">{{ week_count }}</span><span class="small">this week</span></div>
-  <a class="tile{% if late %} alert{% endif %}" href="/money"><span class="big">{{ owed or "£0" }}</span><span class="small">{% if late %}owed, {{ late }} overdue{% else %}owed to you{% endif %}</span></a>
+<div class="shortcuts">
+  <a class="shortcut main" href="/new/quote"><span class="icon">＋</span>New quote<span class="note">Price a job</span></a>
+  <a class="shortcut" href="/new/job"><span class="icon">＋</span>New job<span class="note">Log an enquiry</span></a>
+  <a class="shortcut" href="/money"><span class="icon">£</span>Who owes me
+    <span class="note"{% if late %} style="color:#b3261e"{% endif %}>{% if owed %}{{ owed }}{% if late %}, {{ late }} overdue{% endif %}{% else %}Nobody{% endif %}</span></a>
+  <a class="shortcut" href="/customers"><span class="icon">☺</span>Customers<span class="note">Find someone</span></a>
 </div>
 
 <h2>Today</h2>
@@ -43,7 +45,7 @@
 </div>
 {% endif %}
 
-<p class="tip">To add or change anything, message Jack on WhatsApp.</p>
+<p class="tip">Or just message Jack on WhatsApp. It's the same thing.</p>
 <form method="post" action="/logout">
   <button class="quiet" type="submit">Log out</button>
 </form>

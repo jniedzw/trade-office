@@ -2,19 +2,47 @@
 {% block title %}J{{ job.number }} · {{ client.business_name }}{% endblock %}
 {% block content %}
 <p><a href="/jobs" class="muted">← All jobs</a></p>
-<p class="hello"><strong>{{ job.customer_name }}</strong> <span class="tag">J{{ job.number }}</span>
-  <span class="tag{% if job.status in ('done', 'invoiced', 'paid') %} done{% elif job.status == 'cancelled' %} late{% endif %}">{{ job.status | capitalize }}</span></p>
-<p class="muted">{% if job.starts_at %}{{ when(job.starts_at, job.ends_on) }}{% else %}Not booked yet{% endif %}</p>
+{% from "contact.html" import contact_chips %}
+{% set open = job.status in ("logged", "quoted", "booked") %}
+<div class="card">
+  <div class="money-line">
+    <span class="head-title">{% if customer_id %}<a href="/customers/{{ customer_id }}" style="color:inherit; text-decoration:none">{{ job.customer_name }} ›</a>{% else %}{{ job.customer_name }}{% endif %}</span>
+    <span><span class="tag">J{{ job.number }}</span>
+      <span class="tag{% if job.status in ('done', 'invoiced', 'paid') %} done{% elif job.status == 'cancelled' %} late{% endif %}">{{ job.status | capitalize }}</span></span>
+  </div>
+  <p style="margin:6px 0 0">{{ job.work }}</p>
+  <p class="muted" style="margin:2px 0 0">{% if job.starts_at %}{{ when(job.starts_at, job.ends_on) }}{% else %}Not booked yet{% endif %}</p>
+  {{ contact_chips(job.customer_phone, job.address) }}
+  {% if open %}
+  <div class="head-buttons">
+    <form method="post" action="/jobs/{{ job.number }}/done"><input type="hidden" name="back" value="/jobs/{{ job.number }}">
+      <button type="submit">Job done</button></form>
+    <a href="/new/quote?job={{ job.number }}"><button type="button" class="light">Quote it</button></a>
+  </div>
+  {% endif %}
+</div>
 
 {% if problem == "phone" %}<div class="problem">That doesn't look like a UK phone number, like 07700 900123. Nothing was changed.</div>{% endif %}
 {% if problem == "date" %}<div class="problem">That date doesn't work: the last day can't be before the first. Nothing was changed.</div>{% endif %}
 {% if problem == "work" %}<div class="problem">Say what the job is. Nothing was changed.</div>{% endif %}
 
-{% from "contact.html" import contact_chips %}
-{{ contact_chips(job.customer_phone, job.address) }}
+{% if quotes %}
+<details class="fold" open>
+<summary>Quotes <span class="peek">{{ quotes | length }}</span></summary>
+<div>
+  {% for quote in quotes %}
+  <div class="job money-line">
+    <span><a class="name" href="/quote/{{ quote.number }}">{{ quote.title }}</a></span>
+    <span><strong>{{ money(quote.total_pence) if quote.total_pence else "No price yet" }}</strong> <span class="tag">{{ quote_label(quote.number) }}</span></span>
+  </div>
+  {% endfor %}
+</div>
+</details>
+{% endif %}
 
-<h2>Details</h2>
-<form class="card" method="post" action="/jobs/{{ job.number }}/edit">
+<details class="fold"{% if problem %} open{% endif %}>
+<summary>Change details <span class="peek">{% if job.starts_at %}booked{% else %}book it in{% endif %}</span></summary>
+<form method="post" action="/jobs/{{ job.number }}/edit">
   <div class="fields two">
     <div class="field wide">
       <label for="work">The job</label>
@@ -44,27 +72,15 @@
   <p class="muted" style="font-size:.8rem">To change the customer's name, message Jack on WhatsApp.</p>
   <button type="submit">Save changes</button>
 </form>
+</details>
 
-{% if quotes %}
-<h2>Quotes</h2>
-<div class="card">
-  {% for quote in quotes %}
-  <div class="job money-line">
-    <span><a class="name" href="/my/quotes/{{ quote.id }}.pdf">{{ quote.title }}</a></span>
-    <span><strong>{{ money(quote.total_pence) }}</strong> <span class="tag">{{ quote_label(quote.number) }}</span></span>
-  </div>
-  {% endfor %}
-</div>
-{% endif %}
 
-{% if job.status in ("logged", "quoted", "booked") %}
-<h2>Finished or off?</h2>
-<div class="card actions" style="margin-top:0">
-  <form method="post" action="/jobs/{{ job.number }}/done"><input type="hidden" name="back" value="/jobs/{{ job.number }}">
-    <button type="submit">Job done</button></form>
-  <form method="post" action="/jobs/{{ job.number }}/cancel">
-    <button class="light" type="submit">Cancel job</button></form>
-</div>
+<details class="fold">
+<summary>Cancel or delete</summary>
+<div>
+{% if open %}
+<form method="post" action="/jobs/{{ job.number }}/cancel"><button class="light" type="submit">Cancel job</button></form>
+<p class="muted" style="font-size:.8rem">Cancelling takes it off your diary but keeps it on record.</p>
 {% endif %}
 
 {% if can_delete %}
@@ -79,4 +95,6 @@
 {% else %}
 <p class="muted" style="font-size:.8rem">This job has a quote, so it's kept as a business record. You can cancel it instead.</p>
 {% endif %}
+</div>
+</details>
 {% endblock %}

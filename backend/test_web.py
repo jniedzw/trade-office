@@ -187,7 +187,8 @@ def test_today_shows_a_summary_and_quotes_waiting(monkeypatch, tmp_path):
     text = client.get("/me", headers=as_cookie(log_in())).text
 
     assert " Dave</strong>" in text
-    assert '<span class="big">1</span><span class="small">job today' in text
+    assert "1 job today, 1 this week" in text
+    assert 'href="/new/quote"' in text and 'href="/new/job"' in text
     assert "Quotes waiting for an answer" in text
     assert f'Mr Smith</strong>: <a class="name" href="/my/quotes/{sent}.pdf">Boiler service' in text
     # Accepted quotes aren't waiting any more.
@@ -1141,7 +1142,7 @@ def test_every_page_has_a_plain_title(monkeypatch, tmp_path):
     cookie = as_cookie(log_in())
 
     for path in ["/me", "/jobs", "/jobs/1", "/customers", f"/customers/{customer_id()}", "/money", "/settings",
-                 "/prices", "/quote/1"]:
+                 "/prices", "/quote/1", "/new/quote", "/new/job", "/new/quote?job=1"]:
         title = client.get(path, headers=cookie).text.split("<title>")[1].split("</title>")[0]
         # Only words: a form or heading in here would mean a block went in the wrong place.
         assert "<" not in title and len(title) < 100, path
@@ -1187,3 +1188,102 @@ def test_nobody_can_send_another_clients_invoice(monkeypatch, tmp_path):
     client.post("/invoices/1/send", data={"back": "/money"}, headers=as_cookie(log_in(OWNER)))
 
     assert texted == []
+
+
+def test_a_new_quote_from_the_today_shortcut(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    monkeypatch.setattr(whatsapp, "read_quote", lambda *args, **kwargs: {
+        "customer_name": "Someone", "title": "New tap", "job_code": "NT", "total_pence": 0, "lines": []})
+    cookie = as_cookie(log_in())
+    assert 'action="/new/quote"' in client.get("/new/quote", headers=cookie).text
+
+    text = flash_after(client.post("/new/quote", data={"customer_name": "  Mr   Green ", "words": "New tap"},
+                                   headers=cookie, follow_redirects=False), cookie)
+
+    assert database.get_quote(1).customer_name == "Mr Green"
+    assert "Draft Q1 saved" in text and "Add a cost" in text
+
+
+def test_a_new_quote_for_a_job_links_to_it(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    job_id = database.save_job(1, "Mrs Jones", "Radiator")
+    monkeypatch.setattr(whatsapp, "read_quote", lambda *args, **kwargs: {
+        "customer_name": "Jones", "title": "Radiator", "job_code": "RA", "total_pence": 20000, "lines": []})
+    cookie = as_cookie(log_in())
+    assert "For <strong>Mrs Jones</strong>" in client.get("/new/quote?job=1", headers=cookie).text
+
+    response = client.post("/new/quote", data={"customer_name": "Someone else", "words": "Radiator, 200", "job": "1"},
+                           headers=cookie, follow_redirects=False)
+
+    assert response.headers["location"].startswith("/quote/1")
+    quote = database.get_quote(1)
+    assert quote.customer_name == "Mrs Jones" and quote.job_id == job_id
+
+
+def test_a_new_quote_needs_a_name(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+
+    text = flash_after(client.post("/new/quote", data={"customer_name": " ", "words": "New tap"},
+                                   headers=cookie, follow_redirects=False), cookie)
+
+    assert "Say who it" in text
+    assert database.get_quote(1) is None
+
+
+def test_a_new_job_from_the_web(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+
+    text = flash_after(client.post("/new/job", data={"customer_name": "Mr Green", "work": "Leaking tap",
+                                                     "phone": "07700 900123", "address": "1 Test Road"},
+                                   headers=cookie, follow_redirects=False), cookie)
+
+    job = database.get_job_by_number(1, 1)
+    assert job.customer_name == "Mr Green" and job.customer_phone == "+447700900123"
+    assert "J1 saved" in text and "Quote it" in text and "Job done" in text
+
+
+def test_a_new_job_without_a_phone_is_fine(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+
+    client.post("/new/job", data={"customer_name": "Mr Green", "work": "Leaking tap"}, headers=cookie)
+
+    assert database.get_job_by_number(1, 1).customer_phone is None
+
+
+def test_a_new_job_checks_the_boxes(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+
+    bad_phone = flash_after(client.post("/new/job", data={"customer_name": "Mr Green", "work": "Tap", "phone": "123"},
+                                        headers=cookie, follow_redirects=False), cookie)
+    no_work = flash_after(client.post("/new/job", data={"customer_name": "Mr Green", "work": " "},
+                                      headers=cookie, follow_redirects=False), cookie)
+
+    assert "UK phone number" in bad_phone and "Say who it" in no_work
+    assert database.get_job_by_number(1, 1) is None
+
+
+def test_new_pages_need_logging_in(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+
+    for path in ["/new/quote", "/new/job"]:
+        assert client.get(path, follow_redirects=False).status_code in (302, 303, 401), path
+        assert client.post(path, data={"customer_name": "X", "words": "Y", "work": "Y"},
+                           follow_redirects=False).status_code in (302, 303, 401), path
+    assert database.get_job_by_number(1, 1) is None and database.get_quote(1) is None
+
+
+def test_the_customer_page_starts_new_quotes_and_jobs(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_job(1, "Mrs Jones", "Radiator")
+    cookie = as_cookie(log_in())
+    who = customer_id()
+
+    assert f"/new/quote?customer={who}" in client.get(f"/customers/{who}", headers=cookie).text
+    form = client.get(f"/new/job?customer={who}", headers=cookie).text
+    assert 'value="Mrs Jones" placeholder' in form
+    # Someone else's customer id fills in nothing.
+    assert 'value="Mrs Jones" placeholder' not in client.get("/new/job?customer=999", headers=cookie).text

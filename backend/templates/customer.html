@@ -3,17 +3,28 @@
 {% block content %}
 <style>.quote-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }</style>
 <p><a href="/customers" class="muted">← All customers</a></p>
-<p class="hello"><strong>{{ customer.name }}</strong></p>
-<p class="muted">{{ customer.jobs }} job{{ "" if customer.jobs == 1 else "s" }} · last seen {{ day_name(customer.last_seen) }}</p>
+{% from "contact.html" import contact_chips %}
+<div class="card">
+  <p class="head-title">{{ customer.name }}</p>
+  <p class="muted" style="margin:2px 0 0">{{ customer.jobs }} job{{ "" if customer.jobs == 1 else "s" }} · last seen {{ day_name(customer.last_seen) }}</p>
+  {{ contact_chips(customer.phone, customer.address) }}
+  <div class="head-buttons">
+    <a href="/new/quote?customer={{ customer.id }}"><button type="button">New quote</button></a>
+    <a href="/new/job?customer={{ customer.id }}"><button type="button" class="light">New job</button></a>
+  </div>
+</div>
 
 {% if saved %}<div class="notice">Saved.</div>{% endif %}
 {% if problem == "phone" %}<div class="problem">That doesn't look like a UK phone number, like 07700 900123. Nothing was changed.</div>{% endif %}
 
-{% from "contact.html" import contact_chips %}
-{{ contact_chips(customer.phone, customer.address) }}
+{% set invoiced = customer.invoice_list | map(attribute="1.id") | list %}
+{% set open_jobs = customer.job_list | selectattr("status", "in", ["logged", "quoted", "booked"]) | list %}
+{% set open_quotes = customer.quote_list | rejectattr("id", "in", invoiced) | list %}
+{% set unpaid = customer.invoice_list | map(attribute="0") | selectattr("paid_at", "none") | list %}
 
-<h2>Jobs</h2>
-<div class="card">
+<details class="fold"{% if open_jobs %} open{% endif %}>
+<summary>Jobs <span class="peek">{% if open_jobs %}{{ open_jobs | length }} open{% else %}{{ customer.job_list | length }} done or closed{% endif %}</span></summary>
+<div>
   {% for job in customer.job_list %}
   <div class="job money-line">
     <span><a class="name" href="/jobs/{{ job.number }}">{{ job.work }}</a>{% if job.starts_at %}<br><span class="muted">Booked {{ day_name(job.starts_at) }}</span>{% endif %}</span>
@@ -28,10 +39,11 @@
   <p class="muted">No jobs yet.</p>
   {% endfor %}
 </div>
+</details>
 
-<h2>Quotes <span class="hint muted" style="font-weight:400">· tap one to change it</span></h2>
-{% set invoiced = customer.invoice_list | map(attribute="1.id") | list %}
-<div class="card">
+<details class="fold"{% if open_quotes %} open{% endif %}>
+<summary>Quotes <span class="peek">{% if open_quotes %}{{ open_quotes | length }} not invoiced yet{% elif customer.quote_list %}all invoiced{% else %}none yet{% endif %}</span></summary>
+<div>
   {% for quote in customer.quote_list %}
   <div class="job">
     <div class="money-line">
@@ -56,21 +68,11 @@
   <p class="muted">No quotes yet.</p>
   {% endfor %}
 </div>
-
-<details class="fold">
-<summary>＋ New quote</summary>
-<form method="post" action="/customers/{{ customer.id }}/quote">
-  <div class="field">
-    <label for="new-quote">The job, and the price if you know it <span class="hint">(in your own words)</span></label>
-    <textarea id="new-quote" name="job" rows="3" maxlength="2000" required placeholder="New kitchen tap, 120"></textarea>
-  </div>
-  <button type="submit">Make a draft quote</button>
-  <p class="hint muted" style="font-size:.8rem">No price yet? That's fine: add the costs on the next page.</p>
-</form>
 </details>
 
-<h2>Invoices</h2>
-<div class="card">
+<details class="fold"{% if unpaid %} open{% endif %}>
+<summary>Invoices <span class="peek">{% if unpaid %}{{ unpaid | length }} unpaid{% elif customer.invoice_list %}all paid{% else %}none yet{% endif %}</span></summary>
+<div>
   {% for invoice, quote in customer.invoice_list %}
   <div class="job">
     <div class="money-line">
@@ -91,8 +93,9 @@
   <p class="muted">No invoices yet.</p>
   {% endfor %}
 </div>
+</details>
 
-<h2>About them</h2>
+<h2 style="margin-top:22px">About them</h2>
 <details class="fold"{% if saved == "notes" %} open{% endif %}>
 <summary>Notes <span class="peek">{{ customer.notes or "Gate codes, parking…" }}</span></summary>
 <form method="post" action="/customers/{{ customer.id }}/notes">

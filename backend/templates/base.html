@@ -198,6 +198,19 @@
     details.fold[open] > summary::after { transform: rotate(90deg); }
     details.fold > summary .peek { font-weight: 400; color: var(--muted); font-size: .85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
     details.fold > form, details.fold > div { padding: 0 16px 16px; }
+    /* The top of a page: a summary card with the main buttons, like New quote or Make final. */
+    .head-buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+    .head-buttons > * { flex: 1 1 40%; margin: 0; }
+    .head-buttons button { width: 100%; padding: 12px; }
+    .head-title { font-size: 1.3rem; font-weight: 700; margin: 0; }
+    /* Today's shortcuts: big, easy targets for the things done most. */
+    .shortcuts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 16px 0 6px; }
+    .shortcut { display: flex; flex-direction: column; gap: 2px; padding: 14px; border-radius: 14px; text-decoration: none;
+                color: var(--ink); background: #fff; border: 1px solid var(--line); font-weight: 700; }
+    .shortcut.main { background: var(--brand-text); color: #fff; border-color: var(--brand-text); }
+    .shortcut .icon { font-size: 1.3rem; line-height: 1.2; }
+    .shortcut .note { font-weight: 400; font-size: .8rem; color: var(--muted); }
+    .shortcut.main .note { color: #ffedd5; }
     .row-link { display: flex; align-items: center; gap: 10px; text-decoration: none; color: inherit; }
     .row-link .grow { flex: 1; min-width: 0; }
     .chevron-sm { color: var(--muted); font-size: 1.3rem; line-height: 1; }

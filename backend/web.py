@@ -28,7 +28,9 @@ from database import (
     client_for_session,
     customers_for,
     get_customer,
+    get_job,
     get_job_by_number,
+    save_job,
     can_delete_job,
     delete_job,
     quotes_for_job,
@@ -100,6 +102,10 @@ def flash_for(request):
         "markup": "Markup saved.",
         "drafted": f"Draft {quote_label(number)} saved. Add or check the costs, then tap Make final.",
         "cost_added": "Cost added.",
+        "need_name": "Say who it's for and what the job is.",
+        "bad_phone": "That doesn't look like a UK phone number, like 07700 900123.",
+        "job_limit": "That's the most jobs for one day. Try again tomorrow.",
+        "job_added": f"{job_label(number)} saved. Book it in below when you know the day.",
         "cost_removed": "Cost removed.",
         "work_saved": "Saved.",
         "cost_bad": "Type what it's for and an amount, like: Labour, 90.",
@@ -333,6 +339,28 @@ def customer_details(request: Request, customer_id: int, phone: str = Form(""), 
 # Quotes and invoices from a customer's page. Each does the same as its WhatsApp command,
 # so the checks, the texts and UNDO all work the same way.
 
+def make_quote(client, customer_name, words, job=None):
+    """Make a draft quote for a customer from the work and price in their own words.
+
+    Return (its number, None), or (None, what went wrong for the green bar).
+    """
+    if not words.strip():
+        return None, "quote_failed"
+    if whatsapp.count_quotes_today(client.id) >= whatsapp.MAX_QUOTES_PER_DAY:
+        whatsapp.alert_james(client, "hit the daily quote limit.")
+        return None, "quote_limit"
+    text = f"{customer_name}: {words.strip()[:2000]}"
+    quote = whatsapp.parse_quote(text) or whatsapp.read_quote(
+        text, prices=whatsapp.get_prices(client.id), markup_percent=client.markup_percent
+    )
+    if quote is None:
+        return None, "quote_failed"
+    # Always this customer, so the quote shows on their page whatever the AI made of the name.
+    quote["customer_name"] = customer_name
+    quote_id = whatsapp.save_quote(client.id, **quote, job_id=job.id if job else None)
+    return get_quote(quote_id).number, None
+
+
 @router.post("/customers/{customer_id}/quote")
 def customer_new_quote(request: Request, customer_id: int, job: str = Form("")):
     """Make a draft quote for this customer from the work and price, in their own words."""
@@ -340,23 +368,80 @@ def customer_new_quote(request: Request, customer_id: int, job: str = Form("")):
     if client is None:
         return logged_out(request)
     customer = get_customer(client.id, customer_id)
-    back = f"/customers/{customer_id}"
-    if customer is None or not job.strip():
-        return back_to(back, "quote_failed")
-    if whatsapp.count_quotes_today(client.id) >= whatsapp.MAX_QUOTES_PER_DAY:
-        whatsapp.alert_james(client, "hit the daily quote limit.")
-        return back_to(back, "quote_limit")
-    words = f"{customer['name']}: {job.strip()[:2000]}"
-    quote = whatsapp.parse_quote(words) or whatsapp.read_quote(
-        words, prices=whatsapp.get_prices(client.id), markup_percent=client.markup_percent
-    )
-    if quote is None:
-        return back_to(back, "quote_failed")
-    # Always this customer, so the quote shows on their page whatever the AI made of the name.
-    quote["customer_name"] = customer["name"]
-    quote_id = whatsapp.save_quote(client.id, **quote)
-    number = get_quote(quote_id).number
+    if customer is None:
+        return back_to(f"/customers/{customer_id}", "quote_failed")
+    number, problem = make_quote(client, customer["name"], job)
+    if problem:
+        return back_to(f"/customers/{customer_id}", problem)
     return back_to(f"/quote/{number}", "drafted", number)
+
+
+# Starting a quote or a job from the web, from Today's shortcuts or a customer's or job's page.
+
+NAME_MAX = 80
+
+
+def known_customer(client, customer_id):
+    """Return this client's customer with this id, or None. Ids from the address are checked here."""
+    return get_customer(client.id, customer_id) if customer_id else None
+
+
+@router.get("/new/quote", response_class=HTMLResponse)
+def new_quote_page(request: Request, customer: int = 0, job: int = 0):
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    their_job = get_job_by_number(client.id, job) if job else None
+    who = known_customer(client, customer)
+    name = who["name"] if who else their_job.customer_name if their_job else ""
+    return page(request, "new_quote.html", client=client, tab="today", customers=customers_for(client.id),
+                who_for=name, job=their_job)
+
+
+@router.post("/new/quote")
+def new_quote(request: Request, customer_name: str = Form(""), words: str = Form(""), job: int = Form(0)):
+    """Make a draft quote, for a logged job if there is one, then open it to add the costs."""
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    their_job = get_job_by_number(client.id, job) if job else None
+    # A quote for a job is always for that job's customer.
+    name = their_job.customer_name if their_job else " ".join(customer_name.split())[:NAME_MAX]
+    if not name:
+        return back_to("/new/quote", "need_name")
+    number, problem = make_quote(client, name, words, their_job)
+    if problem:
+        return back_to("/new/quote", problem)
+    return back_to(f"/quote/{number}", "drafted", number)
+
+
+@router.get("/new/job", response_class=HTMLResponse)
+def new_job_page(request: Request, customer: int = 0):
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    who = known_customer(client, customer)
+    return page(request, "new_job.html", client=client, tab="jobs", customers=customers_for(client.id), who=who)
+
+
+@router.post("/new/job")
+def new_job(request: Request, customer_name: str = Form(""), work: str = Form(""), phone: str = Form(""),
+            address: str = Form("")):
+    """Log a new job, the same as LOG on WhatsApp but typed into boxes, so no AI is needed."""
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    name = " ".join(customer_name.split())[:NAME_MAX]
+    work = " ".join(work.split())[:200]
+    if not name or not work:
+        return back_to("/new/job", "need_name")
+    number = uk_phone(phone)
+    if number is None:
+        return back_to("/new/job", "bad_phone")
+    if whatsapp.too_many_jobs(client):
+        return back_to("/new/job", "job_limit")
+    job_id = save_job(client.id, name, work, number or None, tidy_address(address) or None)
+    return back_to(f"/jobs/{get_job(job_id).number}", "job_added", get_job(job_id).number)
 
 
 def customers_quote(client, customer_id, number):
@@ -632,6 +717,7 @@ def job_page(request: Request, number: int, problem: str = ""):
     return page(
         request, "job_page.html", client=client, tab="jobs", job=job, problem=problem,
         quotes=quotes_for_job(job.id), can_delete=can_delete_job(job.id),
+        customer_id=customer_id_for(client, job.customer_name),
         booked_day=start.date().isoformat() if start else "",
         booked_time=start.strftime("%H:%M") if start and start.time() != NO_TIME else "",
         when=when, money=money, quote_label=quote_label,
@@ -968,7 +1054,7 @@ def back_to(where, did, number=0):
     where comes from the form, so only our own pages are allowed: anything else goes
     to Today, so a link elsewhere can't use this to send someone to another site.
     """
-    if not (where in ("/me", "/money", "/jobs", "/settings", "/prices") or re.fullmatch(r"/(customers|jobs|quote)/\d+", where)):
+    if not (where in ("/me", "/money", "/jobs", "/settings", "/prices", "/new/quote", "/new/job") or re.fullmatch(r"/(customers|jobs|quote)/\d+", where)):
         where = "/me"
     return RedirectResponse(f"{where}?did={did}&n={number}", status_code=303)
 

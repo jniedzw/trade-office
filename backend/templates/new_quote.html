@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}New quote · {{ client.business_name }}{% endblock %}
+{% block content %}
+<p><a href="{{ '/jobs/%d' % job.number if job else '/me' }}" class="muted">← Back</a></p>
+<p class="head-title">New quote</p>
+<form class="card" method="post" action="/new/quote" style="margin-top:12px">
+  {% if job %}
+  <input type="hidden" name="job" value="{{ job.number }}">
+  <p style="margin-top:0">For <strong>{{ job.customer_name }}</strong> <span class="tag">J{{ job.number }}</span></p>
+  {% else %}
+  <div class="field">
+    <label for="customer_name">Who's it for?</label>
+    <input id="customer_name" name="customer_name" list="customer-list" maxlength="80" required value="{{ who_for }}"
+           placeholder="Start typing a name" autocomplete="off">
+    <datalist id="customer-list">{% for customer in customers %}<option value="{{ customer.name }}">{% endfor %}</datalist>
+  </div>
+  {% endif %}
+  <div class="field" style="margin-top:12px">
+    <label for="words">The job, and the price if you know it</label>
+    <textarea id="words" name="words" rows="3" maxlength="2000" required placeholder="New kitchen tap, 120">{{ job.work if job else "" }}</textarea>
+  </div>
+  <button type="submit" style="margin-top:12px">Make a draft quote</button>
+  <p class="hint muted" style="font-size:.8rem">No price yet? That's fine: add the costs on the next page.</p>
+</form>
+{% endblock %}
