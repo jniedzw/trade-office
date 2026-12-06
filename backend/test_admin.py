@@ -248,7 +248,7 @@ def test_needs_you_asks_for_a_backup_until_one_is_taken(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
     cookie = admin_cookie()
 
-    assert "Backup due</a>: the last one was never" in client.get("/admin", headers=cookie).text
+    assert "Backup due</a>: you haven't made one yet" in client.get("/admin", headers=cookie).text
     client.get("/admin/backup", headers=cookie)
 
     assert "Backup due" not in client.get("/admin", headers=cookie).text
@@ -294,3 +294,17 @@ def test_a_quiet_client_is_flagged(monkeypatch, tmp_path):
         session.commit()
 
     assert "hasn't messaged Jack for 14+ days" in client.get("/admin", headers=cookie).text
+
+
+def test_admin_home_starts_with_a_summary(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = admin_cookie()
+    client.post("/admin/clients", data={"business_name": "Test Sparks", "owner_mobile": "07700 900111",
+                                        "twilio_number": "+447700900222", "plan": "starter"}, headers=cookie)
+
+    text = client.get("/admin", headers=cookie).text
+
+    summary = text.split('<div class="card">')[1]
+    assert "missed calls this month" in summary and 'href="/admin/backup"' in summary
+    assert text.index("missed calls this month") < text.index("Test Sparks")
+    assert 'id="add-client"' in text and 'action="/admin/clients"' in text

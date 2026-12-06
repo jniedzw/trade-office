@@ -7,22 +7,31 @@
 
 {% set paused = rows | rejectattr("client.active") | list %}
 {% set low = checks.balance and checks.balance[1] %}
+{% set active = rows | selectattr("client.active") | list %}
+<div class="card">
+  <p class="head-title">{{ rows | length }} client{{ "s" if rows | length != 1 }}</p>
+  <p class="muted" style="margin:2px 0 0">{{ active | length }} active · {{ rows | sum(attribute="month.calls") }} missed calls this month{% if checks.balance %} · Twilio <span{% if low %} class="late"{% endif %}>{{ checks.balance[0] }}</span>{% endif %}</p>
+  <div class="head-buttons">
+    <a href="#add-client"><button type="button">＋ Add a client</button></a>
+    <a href="/admin/backup"><button type="button" class="light">Download a backup</button></a>
+  </div>
+</div>
+
 {% if forms_sent or paused or checks.backup or low or checks.problems or checks.quiet %}
 <div class="card needs-you">
   <h2>Needs you</h2>
   {% if low %}<p><strong>Twilio balance is {{ checks.balance[0] }}.</strong> Top it up, or missed-call texts stop for everyone.</p>{% endif %}
-  {% if checks.backup %}<p><a href="#backup">Backup due</a>: the last one was {{ checks.backup }}.</p>{% endif %}
+  {% if checks.backup %}<p><a href="#backup">Backup due</a>: {% if checks.backup == "never" %}you haven't made one yet{% else %}the last one was {{ checks.backup }}{% endif %}.</p>{% endif %}
   {% if checks.problems %}<p><a href="#problems">{{ checks.problems | length }} problem{{ "s" if checks.problems | length != 1 }} this week</a>.</p>{% endif %}
   {% for client in checks.quiet %}<p><a href="/admin/clients/{{ client.id }}">{{ client.business_name }}</a> hasn't messaged Jack for {{ quiet_days }}+ days. Worth a check-in?</p>{% endfor %}
   {% if forms_sent %}<p><a href="/admin/setup-forms">{{ forms_sent }} setup form{{ "s" if forms_sent != 1 }} sent back</a>: copy the answers in, then delete.</p>{% endif %}
   {% for row in paused %}<p><a href="/admin/clients/{{ row.client.id }}">{{ row.client.business_name }}</a> is paused.</p>{% endfor %}
 </div>
+{% else %}
+<p class="muted">Nothing needs you right now.</p>
 {% endif %}
 
-<div class="row heading-row">
-  <h2 style="flex: 1;">Clients ({{ rows|length }})</h2>
-  <a href="#add-client" class="button-link">+ Add a client</a>
-</div>
+<h2>Clients</h2>
 {% if rows|length > 5 %}
 <input type="search" placeholder="Find a client" aria-label="Find a client"
   oninput="for (const c of document.querySelectorAll('.client-line')) c.hidden = !c.textContent.toLowerCase().includes(this.value.toLowerCase())">
@@ -42,12 +51,13 @@
   </span>
 </a>
 {% else %}
-<p class="muted" style="margin: 0;">No clients yet. Add your first below.</p>
+<p class="muted" style="margin: 0;">No clients yet. Tap Add a client above.</p>
 {% endfor %}
 </div>
 
-<h2 id="add-client">Add a client</h2>
-<form method="post" action="/admin/clients" class="card">
+<details class="fold" id="add-client"{% if error or not rows %} open{% endif %}>
+<summary>＋ Add a client</summary>
+<form method="post" action="/admin/clients">
   <div class="fields two">
     <div class="field wide"><label>Business name</label><input name="business_name" required></div>
     <div class="field"><label>Their mobile</label><input name="owner_mobile" placeholder="07700 900123" required></div>
@@ -61,20 +71,31 @@
   <p class="muted">Next: fill in their quote and invoice details on their page.</p>
   <button type="submit">Add client</button>
 </form>
+</details>
 
 {% if checks.problems %}
-<h2 id="problems">Problems this week</h2>
-<div class="card list">
+<details class="fold" id="problems">
+<summary>Problems this week <span class="peek">{{ checks.problems | length }}</span></summary>
+<div class="list">
   {% for problem in checks.problems %}
   <div class="client-line"><span class="client-main"><strong style="font-size:.95rem">{{ problem.text }}</strong>
     <span class="who">{% if problem.who %}{{ problem.who }} · {% endif %}{{ problem.when }}</span></span></div>
   {% endfor %}
 </div>
+</details>
 {% endif %}
 
-<h2 id="backup">Backup</h2>
-<div class="card row backup">
+<details class="fold" id="backup"{% if checks.backup %} open{% endif %}>
+<summary>Backup <span class="peek">{% if checks.backup == "never" %}none yet{% elif checks.backup %}due: last one {{ checks.backup }}{% else %}up to date{% endif %}</span></summary>
+<div class="row backup">
   <p class="muted" style="flex: 1; margin: 0;">Download one every week onto encrypted storage. Delete each after four weeks (the agreement promises it). Never email it or put it on GitHub.</p>
   <a href="/admin/backup"><button type="button">Download a backup</button></a>
 </div>
+</details>
+
+<script>
+  // A link to a folded part opens it first, so "Problems" or "Add a client" isn't a jump to a closed box.
+  for (const link of document.querySelectorAll('a[href^="#"]'))
+    link.addEventListener("click", () => { const part = document.querySelector(link.getAttribute("href")); if (part && part.tagName === "DETAILS") part.open = true; });
+</script>
 {% endblock %}
