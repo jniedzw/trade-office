@@ -1434,6 +1434,35 @@ def test_a_new_job_checks_the_boxes(monkeypatch, tmp_path):
     assert database.get_job_by_number(1, 1) is None
 
 
+def test_a_new_job_with_a_day_is_booked_in(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+    day = diary.uk_now(database.now_utc()).date() + timedelta(days=2)
+
+    form = client.get(f"/new/job?day={day.isoformat()}", headers=cookie).text
+    assert f'name="day" type="date" value="{day.isoformat()}"' in form
+    assert 'name="day" type="date" value=""' in client.get("/new/job?day=not-a-date", headers=cookie).text
+
+    text = flash_after(client.post("/new/job", data={"customer_name": "Mr Green", "work": "Leaking tap",
+                                                     "day": day.isoformat(), "at": "09:30"},
+                                   headers=cookie, follow_redirects=False), cookie)
+    job = database.get_job_by_number(1, 1)
+    assert "J1 saved and booked in" in text and job.status == "booked"
+    assert diary.to_uk(job.starts_at) == datetime(day.year, day.month, day.day, 9, 30, tzinfo=diary.UK)
+    # It's on the Calendar that day.
+    assert "Leaking tap" in client.get("/calendar", headers=cookie).text.split("Not booked yet")[0]
+
+
+def test_a_new_job_with_a_bad_day_isnt_saved(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+
+    text = flash_after(client.post("/new/job", data={"customer_name": "Mr Green", "work": "Leaking tap",
+                                                     "day": "2026-02-31"}, headers=cookie, follow_redirects=False), cookie)
+
+    assert "That day or time doesn" in text and "problem-toast" in text and database.get_job_by_number(1, 1) is None
+
+
 def test_new_pages_need_logging_in(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
 
@@ -1488,13 +1517,17 @@ def test_the_calendar_shows_this_week_with_free_days(monkeypatch, tmp_path):
     text = client.get("/calendar", headers=cookie).text
 
     today = diary.uk_now(database.now_utc()).date()
-    assert f"{diary.day_name(today)} · Today" in text
-    assert "Mrs Jones</strong>: Leaking radiator" in text and "12 Test Road" in text and "9am" in text
-    # Seven days from today, with the empty ones marked free.
-    assert text.count('class="cal-day') == 7 and text.count(">Free<") == 6
-    assert "The next 7 days · 1 job" in text
+    last = today + timedelta(days=6)
+    assert f'<span class="dow">{today:%a}</span> {today.day} {today:%b}<small>Today</small>' in text
+    assert '<span class="who">Mrs Jones</span>' in text and "Leaking radiator" in text and "12 Test Road" in text
+    assert '<span class="when">9am</span>' in text
+    # Seven days from today, with the empty ones marked free. Tapping a free day starts a job on it.
+    assert text.count('<section class="cal-day') == 7 and text.count(">Free<") == 6
+    assert text.count('<section class="cal-day booked today"') == 1
+    assert f'href="/new/job?day={(today + timedelta(days=1)).isoformat()}"' in text
+    assert "The next 7 days · 1 job" in text and f"{last.day} {last:%b %Y}</strong>" in text
     # A logged job with no day yet is listed to book in.
-    assert "Not booked yet" in text and "Mr Green</strong>: New tap" in text
+    assert "Not booked yet" in text and "Mr Green: New tap" in text
     assert 'href="/calendar" aria-current="page"' in text
 
 
@@ -1512,8 +1545,10 @@ def test_the_calendar_moves_a_week_at_a_time(monkeypatch, tmp_path):
 
     assert "Bathroom refit" not in this_week.split("Not booked yet")[0]
     assert "1 week ahead · 1 job" in next_week
-    # A job over three days shows on each of them.
+    # A job over three days shows on each of them: when it starts, then that it carries on.
     assert next_week.count("Bathroom refit") == 3
+    assert f"8am · until {diary.day_name(start + timedelta(days=2))}" in next_week
+    assert next_week.count('<span class="when">Carries on</span>') == 2
     assert 'href="/calendar?week=2"' in next_week and 'href="/calendar"' in next_week
     # Silly numbers in the address are kept to a year either way.
     assert client.get("/calendar?week=99999", headers=cookie).status_code == 200

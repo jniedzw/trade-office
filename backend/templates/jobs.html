@@ -1,46 +1,68 @@
 {% extends "base.html" %}
 {% block title %}Jobs · {{ client.business_name }}{% endblock %}
 {% block content %}
-<p><a href="/calendar" class="muted">← Calendar</a></p>
-<div class="head-buttons" style="margin:0 0 14px">
-  <a href="/new/job"><button type="button">New job</button></a>
-  <a href="/new/quote"><button type="button" class="light">New quote</button></a>
+{# Every job, newest first, split into open, done and cancelled. #}
+<a class="back" href="/calendar">{{ icon("chevron-left") }}Calendar</a>
+<div class="page-head">
+  <h1>All jobs</h1>
+  <a class="btn" href="/new/job">{{ icon("plus") }}New job</a>
 </div>
-<div class="filters">
+
+<nav class="filters" aria-label="Which jobs">
   {% for key, (title, _) in groups.items() %}
-  <a href="/jobs?show={{ key }}"{% if key == show %} class="here"{% endif %}>{{ title }}</a>
+  <a href="/jobs?show={{ key }}"{% if key == show %} aria-current="page"{% endif %}>{{ title }} <span class="count">{{ counts[key] }}</span></a>
   {% endfor %}
-</div>
+</nav>
+
 {% if jobs %}
-<input type="search" id="find" placeholder="Search jobs" aria-label="Search jobs">
-{% endif %}
-<div class="card">
-  {% for job in jobs %}
-  <a class="job job-row" href="/jobs/{{ job.number }}">
-    <div class="money-line">
-      <span><strong>{{ job.customer_name }}</strong>: {{ job.work }}</span>
-      <span class="tag">J{{ job.number }}</span>
-    </div>
-    <div class="where">{% if job.starts_at %}{{ when(job.starts_at, job.ends_on) }}{% else %}Not booked · logged {{ day_name(job.time) }}{% endif %}</div>
-  </a>
-  {% else %}
-  <p class="muted">No {{ groups[show][0] | lower }} jobs.</p>
-  {% endfor %}
-  <p class="muted" id="none" hidden>No jobs match that.</p>
+<div class="search">
+  {{ icon("search") }}
+  <input type="search" id="find" placeholder="Name, job or address" aria-label="Search jobs" autocomplete="off" enterkeyhint="search">
 </div>
-<p class="tip">Or send LOG on WhatsApp.</p>
+<div class="card" id="job-list">
+  {% for job in jobs %}
+  <div class="item job-row">
+    <a class="title" href="/jobs/{{ job.number }}">{{ job.customer_name }}: <span class="what">{{ job.work }}</span></a>
+    <span class="amount"><span class="tag">J{{ job.number }}</span></span>
+    <div class="meta">
+      {% if job.status in ("done", "invoiced", "paid") %}<span class="badge paid">{{ icon("check", 14) }}{{ job.status | capitalize }}</span>
+      {% elif job.status == "booked" %}<span class="badge">{{ icon("calendar", 14) }}Booked</span>
+      {% else %}<span class="badge draft">{{ job.status | capitalize }}</span>{% endif %}
+      <span>{% if job.starts_at %}{{ when(job.starts_at, job.ends_on) }}{% else %}Not booked · logged {{ day_name(job.time) }}{% endif %}</span>
+      {% if job.address %}<span class="visually-hidden">{{ job.address }}</span>{% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+<div class="card empty" id="none" hidden>
+  <div class="empty-icon">{{ icon("search", 24) }}</div>
+  <h3>No jobs match that</h3>
+  <p>Try part of their name, the job or the street.</p>
+</div>
+{% else %}
+<div class="card empty">
+  <div class="empty-icon">{{ icon("job", 24) }}</div>
+  <h3>No {{ groups[show][0] | lower }} jobs</h3>
+  {% if show == "open" %}<p>New jobs show here until they're done.</p>
+  <a class="btn light auto" href="/new/job">{{ icon("plus") }}New job</a>{% endif %}
+</div>
+{% endif %}
+<p class="hint page-foot">Or send LOG on WhatsApp.</p>
 <script>
-  // Hides the jobs that don't match what's typed. Nothing leaves the phone.
-  const find = document.getElementById("find");
-  if (find) find.addEventListener("input", () => {
-    const words = find.value.trim().toLowerCase();
-    let shown = 0;
-    for (const row of document.querySelectorAll(".job-row")) {
-      const match = row.textContent.toLowerCase().includes(words);
-      row.hidden = !match;
-      shown += match;
-    }
-    document.getElementById("none").hidden = shown > 0;
-  });
+  // Shows only the jobs that match what's typed. Nothing leaves the phone.
+  (() => {
+    const find = document.getElementById("find");
+    if (!find) return;
+    find.addEventListener("input", () => {
+      const words = find.value.trim().toLowerCase();
+      let shown = 0;
+      for (const row of document.querySelectorAll(".job-row")) {
+        row.hidden = !row.textContent.toLowerCase().includes(words);
+        shown += !row.hidden;
+      }
+      document.getElementById("none").hidden = shown > 0;
+      document.getElementById("job-list").hidden = shown === 0;
+    });
+  })();
 </script>
 {% endblock %}

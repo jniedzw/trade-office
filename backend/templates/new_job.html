@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% block title %}{{ "New customer" if adding else "New job" }} · {{ client.business_name }}{% endblock %}
 {% block content %}
+{# The same as LOG on WhatsApp, typed into boxes. A day books it in straight away;
+   without one it waits under "Not booked yet" on the Calendar. #}
 {% if who %}<a class="back" href="/customers/{{ who.id }}">{{ icon("chevron-left") }}{{ who.name }}</a>
 {% elif adding %}<a class="back" href="/customers">{{ icon("chevron-left") }}Customers</a>
 {% else %}<a class="back" href="/calendar">{{ icon("chevron-left") }}Calendar</a>{% endif %}
@@ -10,28 +12,36 @@
     {% if adding %}<p class="sub">Add them with their first job. They'll be in Customers from then on.</p>{% endif %}
   </div>
 </div>
-<form class="card" method="post" action="/new/job" style="margin-top:12px">
-  <div class="fields">
-    <div class="field">
+<form class="card" method="post" action="/new/job">
+  <div class="fields two">
+    <div class="field wide">
       <label for="customer_name">Who's it for?</label>
       <input id="customer_name" name="customer_name" list="customer-list" maxlength="80" required
-             value="{{ who.name if who else '' }}" placeholder="Start typing a name" autocomplete="off">
+             value="{{ who.name if who else '' }}" placeholder="Start typing a name" autocomplete="off" autocapitalize="words">
       <datalist id="customer-list">{% for customer in customers %}<option value="{{ customer.name }}">{% endfor %}</datalist>
     </div>
-    <div class="field">
+    <div class="field wide">
       <label for="work">What's the job?</label>
-      <input id="work" name="work" type="text" maxlength="200" required placeholder="Leaking radiator in the kitchen">
+      <input id="work" name="work" type="text" maxlength="200" required placeholder="Leaking radiator in the kitchen" autocapitalize="sentences">
     </div>
     <div class="field">
       <label for="phone">Their phone <span class="hint">(optional)</span></label>
-      <input id="phone" name="phone" type="text" inputmode="tel" autocomplete="off" value="{{ who.phone or '' if who else '' }}">
+      <input id="phone" name="phone" type="tel" autocomplete="off" placeholder="07700 900123" value="{{ who.phone | phone if who else '' }}">
     </div>
     <div class="field">
       <label for="address">Address <span class="hint">(optional, one line each)</span></label>
-      <textarea id="address" name="address" rows="3">{{ who.address or '' if who else '' }}</textarea>
+      <textarea id="address" name="address" rows="3" autocapitalize="words">{{ who.address or '' if who else '' }}</textarea>
+    </div>
+    <div class="field">
+      <label for="day">Day <span class="hint">(optional)</span></label>
+      <input id="day" name="day" type="date" value="{{ day }}">
+    </div>
+    <div class="field">
+      <label for="at">Start time <span class="hint">(optional)</span></label>
+      <input id="at" name="at" type="time">
     </div>
   </div>
-  <button type="submit" style="margin-top:12px">Save job</button>
-  <p class="hint muted" style="font-size:.8rem">You can book it in on the next page.</p>
+  <button type="submit">Save job</button>
+  <p class="hint">No day yet? Leave it empty and book it in when you know.</p>
 </form>
 {% endblock %}

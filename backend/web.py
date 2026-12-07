@@ -29,6 +29,7 @@ from database import (
     client_for_session,
     customers_for,
     get_customer,
+    book_job,
     get_job,
     get_job_by_number,
     save_job,
@@ -116,6 +117,8 @@ def flash_for(request):
         "bad_phone": "That doesn't look like a UK phone number, like 07700 900123.",
         "job_limit": "That's the most jobs for one day. Try again tomorrow.",
         "job_added": f"{job_label(number)} saved. Book it in below when you know the day.",
+        "job_booked": f"{job_label(number)} saved and booked in.",
+        "bad_day": "That day or time doesn't look right. Nothing was saved.",
         "cost_removed": "Cost removed.",
         "work_saved": "Saved.",
         "cost_bad": "Type what it's for and an amount, like: Labour, 90.",
@@ -313,6 +316,27 @@ def book_link(client, quote):
 CALENDAR_WEEKS = 52
 
 
+def week_range(first, last):
+    """Return the days a week covers, like "7 – 13 Dec 2026" or "28 Dec 2026 – 3 Jan 2027"."""
+    if (first.year, first.month) == (last.year, last.month):
+        return f"{first.day} – {last.day} {last:%b %Y}"
+    if first.year == last.year:
+        return f"{first.day} {first:%b} – {last.day} {last:%b %Y}"
+    return f"{first.day} {first:%b %Y} – {last.day} {last:%b %Y}"
+
+
+def calendar_label(at, job, day):
+    """Return what goes above a job on a Calendar day: its start time and how long it runs, or that it carries on."""
+    start = to_uk(job.starts_at).date()
+    if start != day:
+        return "Carries on"
+    parts = [at] if at else []
+    if job.ends_on and job.ends_on != start:
+        parts.append(f"until {day_name(job.ends_on)}")
+    label = " · ".join(parts)
+    return label[:1].upper() + label[1:]
+
+
 @router.get("/calendar", response_class=HTMLResponse)
 def calendar_page(request: Request, week: int = 0):
     """Seven days from today with every booked job on its days. week moves it a week back or forward."""
@@ -325,9 +349,10 @@ def calendar_page(request: Request, week: int = 0):
     since = datetime.combine(first, time(0), tzinfo=timezone.utc)
     days = calendar_days(booked_jobs(client.id, since), first)
     jobs = everything_for(client.id)["jobs"]
+    days = [(day, [(calendar_label(at, job, day), job) for at, job in todays]) for day, todays in days]
     return page(
         request, "calendar.html", client=client, tab="calendar", days=days, week=week, today=today,
-        first=first, last=first + timedelta(days=6), day_name=day_name,
+        first=first, last=first + timedelta(days=6), day_name=day_name, week_range=week_range(first, first + timedelta(days=6)),
         not_booked=[job for job in jobs if job.status in ("logged", "quoted") and not job.starts_at],
         booked_count=len({job.id for _, todays in days for _, job in todays}),
     )
@@ -532,22 +557,29 @@ def new_quote(request: Request, customer_name: str = Form(""), words: str = Form
 
 
 @router.get("/new/job", response_class=HTMLResponse)
-def new_job_page(request: Request, customer: int = 0, new: str = ""):
+def new_job_page(request: Request, customer: int = 0, new: str = "", day: str = ""):
     """The New job form. From + then New customer it's the same form, headed New customer:
-    a customer is added with their first job."""
+    a customer is added with their first job. day fills in the date, from a free day on the Calendar."""
     client = logged_in_client(request)
     if client is None:
         return logged_out(request)
     who = known_customer(client, customer)
     adding = new == "customer" and who is None
+    try:
+        day = date.fromisoformat(day).isoformat()
+    except ValueError:
+        day = ""
     return page(request, "new_job.html", client=client, tab="customers" if adding or who else "calendar",
-                customers=customers_for(client.id), who=who, adding=adding)
+                customers=customers_for(client.id), who=who, adding=adding, day=day)
 
 
 @router.post("/new/job")
 def new_job(request: Request, customer_name: str = Form(""), work: str = Form(""), phone: str = Form(""),
-            address: str = Form("")):
-    """Log a new job, the same as LOG on WhatsApp but typed into boxes, so no AI is needed."""
+            address: str = Form(""), day: str = Form(""), at: str = Form("")):
+    """Log a new job, the same as LOG on WhatsApp but typed into boxes, so no AI is needed.
+
+    With a day (and maybe a time) it's booked in straight away, the same as on the job's own page.
+    """
     client = logged_in_client(request)
     if client is None:
         return logged_out(request)
@@ -558,10 +590,17 @@ def new_job(request: Request, customer_name: str = Form(""), work: str = Form(""
     number = uk_phone(phone)
     if number is None:
         return back_to("/new/job", "bad_phone")
+    booking = read_booking_fields(day, at, "")
+    if booking is None:
+        return back_to("/new/job", "bad_day")
     if whatsapp.too_many_jobs(client):
         return back_to("/new/job", "job_limit")
     job_id = save_job(client.id, name, work, number or None, tidy_address(address) or None)
-    return back_to(f"/jobs/{get_job(job_id).number}", "job_added", get_job(job_id).number)
+    starts_at, ends_on = booking
+    if starts_at:
+        book_job(job_id, starts_at, ends_on)
+    job_number = get_job(job_id).number
+    return back_to(f"/jobs/{job_number}", "job_booked" if starts_at else "job_added", job_number)
 
 
 def customers_quote(client, customer_id, number):
@@ -843,9 +882,11 @@ def jobs_page(request: Request, show: str = "open"):
     if client is None:
         return logged_out(request)
     show = show if show in JOB_GROUPS else "open"
-    jobs = [job for job in reversed(everything_for(client.id)["jobs"]) if job.status in JOB_GROUPS[show][1]]
+    every_job = list(reversed(everything_for(client.id)["jobs"]))
+    jobs = [job for job in every_job if job.status in JOB_GROUPS[show][1]]
+    counts = {key: sum(1 for job in every_job if job.status in statuses) for key, (_, statuses) in JOB_GROUPS.items()}
     return page(
-        request, "jobs.html", client=client, tab="calendar", jobs=jobs, show=show, groups=JOB_GROUPS,
+        request, "jobs.html", client=client, tab="calendar", jobs=jobs, show=show, groups=JOB_GROUPS, counts=counts,
         when=when, day_name=lambda moment: day_name(to_uk(moment)),
     )
 
