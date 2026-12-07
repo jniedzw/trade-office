@@ -43,7 +43,7 @@
           <details class="menu">
             <summary aria-label="More for {{ quote_label(quote.number) }}">{{ icon("more") }}</summary>
             <div class="menu-items">
-              <a href="/my/quotes/{{ quote.id }}.pdf">{{ icon("file") }}View PDF</a>
+              <a href="/my/quotes/{{ quote.id }}.pdf" target="_blank">{{ icon("file") }}View PDF</a>
               {% if customer_id %}<a href="/customers/{{ customer_id }}">{{ icon("user") }}View customer</a>{% endif %}
             </div>
           </details>
@@ -82,7 +82,7 @@
       </span>
       <span class="acts">
         {% if row.paid %}
-        <a class="btn small light" href="/my/invoices/{{ row.id }}.pdf">{{ icon("file", 16) }}View invoice</a>
+        <a class="btn small light" href="/my/invoices/{{ row.id }}.pdf" target="_blank">{{ icon("file", 16) }}View invoice</a>
         {% elif not row.sent %}
         <form method="post" action="/invoices/{{ row.number }}/send"><input type="hidden" name="back" value="{{ back }}">
           <button class="small" type="submit">{{ icon("send", 16) }}Send</button></form>
@@ -94,7 +94,7 @@
         <details class="menu">
           <summary aria-label="More for {{ label }}">{{ icon("more") }}</summary>
           <div class="menu-items">
-            {% if not row.paid %}<a href="/my/invoices/{{ row.id }}.pdf">{{ icon("file") }}View invoice</a>{% endif %}
+            {% if not row.paid %}<a href="/my/invoices/{{ row.id }}.pdf" target="_blank">{{ icon("file") }}View invoice</a>{% endif %}
             {% if not row.paid and not row.sent %}
             <form method="post" action="/invoices/{{ row.number }}/paid" data-confirm="{{ confirm }}"><input type="hidden" name="back" value="{{ back }}">
               <button type="submit">{{ icon("check") }}Mark as paid</button></form>

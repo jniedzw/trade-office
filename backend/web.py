@@ -7,7 +7,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, File, Form, Request, Response, UploadFile
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 import database
@@ -250,6 +250,28 @@ def log_in(request: Request, token: str):
         samesite="lax",
     )
     return response
+
+
+# What a phone needs to put My page on the home screen like an app: its name, icon and colours.
+APP_MANIFEST = {
+    "id": "/me",
+    "name": "Ask Jack",
+    "short_name": "Ask Jack",
+    "start_url": "/me",
+    "scope": "/",
+    "display": "standalone",
+    "background_color": "#F8FAFC",
+    "theme_color": "#0F1B2D",
+    "icons": [
+        {"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+        {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
+    ],
+}
+
+
+@router.get("/manifest.webmanifest")
+def app_manifest():
+    return JSONResponse(APP_MANIFEST, media_type="application/manifest+json")
 
 
 @router.get("/me", response_class=HTMLResponse)

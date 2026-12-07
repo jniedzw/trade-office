@@ -171,6 +171,10 @@
   <div class="pref">
     <div><strong>{{ client.business_name }}</strong><span>Your Ask Jack number: <span class="num">{{ client.twilio_number | phone }}</span></span></div>
   </div>
+  <div class="pref" data-home-screen>
+    <div><strong>Put Ask Jack on your home screen</strong><span>Opens My page like an app, without WhatsApp.
+      On an iPhone, in Safari: tap Share, then Add to Home Screen. On Android, in Chrome: tap ⋮, then Add to Home screen.</span></div>
+  </div>
   <div class="pref">
     <div><strong>Your data</strong><span>Everything Jack keeps for you, as a spreadsheet</span></div>
     <a class="btn small light" href="/download">{{ icon("download", 16) }}Download</a>
@@ -181,6 +185,12 @@
   </div>
 </div>
 
+<script>
+  // Already opened from the home screen: no need to say how to put it there.
+  if (window.matchMedia("(display-mode: standalone)").matches || navigator.standalone) {
+    document.querySelector("[data-home-screen]").hidden = true;
+  }
+</script>
 <script>
   // Save changes stays in reach and says when something's changed, a warning comes up before
   // leaving with changes not saved, and the bank details stay hidden until Change is tapped.

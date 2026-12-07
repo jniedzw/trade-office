@@ -1627,3 +1627,26 @@ def test_the_calendar_needs_logging_in(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
 
     assert client.get("/calendar", follow_redirects=False).status_code in (302, 303, 401)
+
+
+# On the home screen: My page can be added like an app.
+def test_my_page_can_go_on_the_home_screen(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+
+    manifest = client.get("/manifest.webmanifest")
+    icon = client.get("/static/icon-192.png")
+    text = client.get("/me", headers=as_cookie(log_in(OWNER))).text
+
+    assert manifest.headers["content-type"].startswith("application/manifest+json")
+    assert manifest.json()["start_url"] == "/me" and manifest.json()["display"] == "standalone"
+    assert icon.status_code == 200 and icon.headers["content-type"] == "image/png"
+    assert '<link rel="manifest" href="/manifest.webmanifest">' in text
+    assert "Add to Home Screen" in client.get("/settings", headers=as_cookie(log_in(OWNER))).text
+
+
+def test_only_my_page_offers_the_home_screen(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+
+    # Logged out: no app to add, and nothing outside static/ is served from it.
+    assert 'rel="manifest"' not in client.get("/me").text
+    assert client.get("/static/../.env").status_code == 404

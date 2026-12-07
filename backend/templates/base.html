@@ -6,6 +6,13 @@
   {# Private pages: keep them out of search engines. #}
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#0F1B2D">
+  {# My page can go on the home screen like an app. Customers' quote pages and admin don't offer it. #}
+  {% if client and tab %}
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-title" content="Ask Jack">
+  {% endif %}
+  <link rel="icon" href="/static/icon-192.png">
   <title>{% block title %}Ask Jack{% endblock %}</title>
   <style>
 {% include "app.css" %}
