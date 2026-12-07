@@ -20,7 +20,7 @@ class Client(SQLModel, table=True):
     active: bool = True
     # Added to materials on quotes, as a percentage.
     markup_percent: int = 0
-    # The owner's first name, so Jack can say "Morning Andy". Empty if not given.
+    # The owner's first name, so Jack can say "Morning Dave". Empty if not given.
     owner_name: str = ""
     # "starter" (missed calls only) or "pro" (everything, including Jack on WhatsApp).
     plan: str = "pro"

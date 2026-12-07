@@ -1227,7 +1227,7 @@ def test_nobody_can_quote_for_another_clients_customer(monkeypatch, tmp_path):
 
 def test_a_quote_is_built_up_from_costs(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
-    database.save_quote(1, "Andy", "New tap", "NT", 0)
+    database.save_quote(1, "Mr Patel", "New tap", "NT", 0)
     with Session(database.engine) as session:
         owner = session.get(Client, 1)
         owner.markup_percent = 10
@@ -1252,7 +1252,7 @@ def test_a_quote_is_built_up_from_costs(monkeypatch, tmp_path):
 
 def test_a_typed_price_is_kept_when_a_cost_is_added(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
-    database.save_quote(1, "Andy", "New tap", "NT", 12000)
+    database.save_quote(1, "Mr Patel", "New tap", "NT", 12000)
     cookie = as_cookie(log_in())
 
     client.post("/quote/1/costs", data={"item": "Skip", "amount": "150", "kind": "other"}, headers=cookie)
@@ -1263,7 +1263,7 @@ def test_a_typed_price_is_kept_when_a_cost_is_added(monkeypatch, tmp_path):
 
 def test_a_bad_cost_is_turned_away(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
-    database.save_quote(1, "Andy", "New tap", "NT", 0)
+    database.save_quote(1, "Mr Patel", "New tap", "NT", 0)
     cookie = as_cookie(log_in())
 
     for data in [{"item": "", "amount": "10"}, {"item": "Tap", "amount": "ten"}, {"item": "Tap", "amount": "-5"},
@@ -1276,11 +1276,11 @@ def test_a_bad_cost_is_turned_away(monkeypatch, tmp_path):
 
 def test_a_quote_with_no_price_cant_be_made_final(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
-    database.save_quote(1, "Andy", "New tap", "NT", 0)
+    database.save_quote(1, "Mr Patel", "New tap", "NT", 0)
     cookie = as_cookie(log_in())
 
     client.post("/quote/1/final", headers=cookie)
-    client.post(f"/customers/{customer_id('Andy')}/quotes/1/final", headers=cookie)
+    client.post(f"/customers/{customer_id('Mr Patel')}/quotes/1/final", headers=cookie)
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "FINAL Q1")
 
     assert database.get_quote(1).status == "draft"
@@ -1289,7 +1289,7 @@ def test_a_quote_with_no_price_cant_be_made_final(monkeypatch, tmp_path):
 
 def test_changing_the_work_and_undoing_it(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
-    quote_id = database.save_quote(1, "Andy", "New tap", "NT", 12000, lines=["Fit tap"])
+    quote_id = database.save_quote(1, "Mr Patel", "New tap", "NT", 12000, lines=["Fit tap"])
     database.finish_quote(1, quote_id)
     cookie = as_cookie(log_in())
 
@@ -1306,7 +1306,7 @@ def test_an_invoiced_or_someone_elses_quote_cant_be_changed(monkeypatch, tmp_pat
     use_fakes(monkeypatch, tmp_path)
     add_other_client()
     database.save_quote(2, "Their Customer", "Their quote", "TQ", 1000)
-    mine = database.save_quote(1, "Andy", "New tap", "NT", 12000)
+    mine = database.save_quote(1, "Mr Patel", "New tap", "NT", 12000)
     database.save_invoice(1, mine, "1 Test Road")
     cookie = as_cookie(log_in())
 
@@ -1321,19 +1321,19 @@ def test_an_invoiced_or_someone_elses_quote_cant_be_changed(monkeypatch, tmp_pat
 def test_whatsapp_can_start_a_quote_with_no_price(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
     monkeypatch.setattr(whatsapp, "read_quote", lambda *args, **kwargs: {
-        "customer_name": "Andy", "title": "New tap", "job_code": "NT", "total_pence": 0, "lines": [], "breakdown": [],
+        "customer_name": "Mr Patel", "title": "New tap", "job_code": "NT", "total_pence": 0, "lines": [], "breakdown": [],
     })
 
-    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "Quote Andy new tap")
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "Quote Mr Patel new tap")
 
-    assert text.startswith("Draft quote Q1 saved: New tap for Andy, no price yet. Add the costs on My page")
+    assert text.startswith("Draft quote Q1 saved: New tap for Mr Patel, no price yet. Add the costs on My page")
     assert link is None and buttons is None
 
 
 def test_a_saved_price_is_added_with_a_quantity(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
     database.set_price(1, "day rate", 25000)
-    database.save_quote(1, "Andy", "Bathroom", "BA", 0)
+    database.save_quote(1, "Mr Patel", "Bathroom", "BA", 0)
     cookie = as_cookie(log_in())
 
     assert "Day rate" in client.get("/quote/1", headers=cookie).text
@@ -1347,7 +1347,7 @@ def test_a_saved_price_is_added_with_a_quantity(monkeypatch, tmp_path):
 def test_a_saved_price_must_be_theirs_and_the_quantity_sensible(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
     database.set_price(1, "day rate", 25000)
-    database.save_quote(1, "Andy", "Bathroom", "BA", 0)
+    database.save_quote(1, "Mr Patel", "Bathroom", "BA", 0)
     cookie = as_cookie(log_in())
 
     for data in [{"saved": "gold tap", "quantity": "1"}, {"saved": "day rate", "quantity": "0"},
