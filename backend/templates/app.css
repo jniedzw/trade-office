@@ -12,7 +12,7 @@
   --accent-line: #F5C29B;   /* an orange edge on light buttons */
   --accent-on-navy: #FDBA74;/* orange that reads well on navy */
   --text: #0F1B2D;
-  --muted: #64748B;         /* 4.8:1 on white */
+  --muted: #475569;         /* 7.6:1 on white: secondary, but easy to read outdoors */
   --line: #E2E8F0;
   --line-strong: #CBD5E1;
   --bg: #F8FAFC;
@@ -36,10 +36,11 @@
 
 /* 2. Basics */
 *, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
-body { margin: 0; font-family: var(--font); font-size: 16px; line-height: 1.5; background: var(--bg); color: var(--text);
+/* 17px text: easy to read at arm's length on a phone. Everything in rem grows with it. */
+html { -webkit-text-size-adjust: 100%; font-size: 106.25%; }
+body { margin: 0; font-family: var(--font); font-size: 1rem; line-height: 1.5; background: var(--bg); color: var(--text);
        overflow-wrap: break-word; -webkit-font-smoothing: antialiased; }
-h1 { font-size: 1.375rem; line-height: 1.25; margin: 0 0 var(--s2); }
+h1 { font-size: 1.5rem; line-height: 1.25; margin: 0 0 var(--s2); }
 h2 { font-size: 1rem; margin: var(--s6) 0 var(--s2); }
 h3 { font-size: 1rem; margin: 0 0 var(--s1); }
 a { color: var(--accent-strong); }
@@ -203,7 +204,7 @@ form.inline { display: inline; margin: 0; }
 .badge.overdue { background: var(--overdue-bg); color: var(--overdue-text); box-shadow: inset 0 0 0 1px var(--overdue-line); }
 .badge.draft { color: var(--muted); }
 /* Small labels like J4 and Q12, and the older status tags */
-.tag { display: inline-block; font-size: .75rem; font-weight: 700; color: var(--muted); background: var(--soft); border-radius: 6px;
+.tag { display: inline-block; font-size: .8125rem; font-weight: 700; color: var(--muted); background: var(--soft); border-radius: 6px;
   padding: 2px 7px; line-height: 1.4; white-space: nowrap; }
 .tag.done { background: var(--paid-bg); color: var(--paid-text); }
 .tag.late { background: var(--overdue-bg); color: var(--overdue-text); }
@@ -217,10 +218,10 @@ a.tag { text-decoration: none; color: var(--muted); }
   border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); color: inherit; text-decoration: none;
   transition: border-color var(--fast); }
 a.stat:hover { border-color: var(--line-strong); }
-.stat .label { display: flex; align-items: center; gap: 6px; font-size: .8125rem; font-weight: 600; color: var(--muted); }
+.stat .label { display: flex; align-items: center; gap: 6px; font-size: .875rem; font-weight: 600; color: var(--muted); }
 .stat .label .icon { width: 16px; height: 16px; }
-.stat .value { font-size: 1.375rem; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.stat .note { font-size: .8125rem; color: var(--muted); }
+.stat .value { font-size: 1.5rem; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.stat .note { font-size: .875rem; color: var(--muted); }
 .stat.alert { border-color: var(--overdue-line); }
 .stat.alert .value, .stat.alert .note { color: var(--overdue-text); }
 
@@ -244,22 +245,22 @@ a.stat:hover { border-color: var(--line-strong); }
 .empty > :last-child { margin-bottom: 0; }
 
 /* Sections and their headings */
-body.app h2 { font-size: .8125rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: var(--s6) 0 var(--s2); }
+body.app h2 { font-size: 1.0625rem; font-weight: 700; color: var(--text); margin: var(--s8) 0 var(--s3); }
 body.app h2 .hint { text-transform: none; letter-spacing: 0; }
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); margin: var(--s6) 0 var(--s2); }
 .section-head h2 { margin: 0 !important; }
 .section-head a { font-size: .875rem; font-weight: 600; text-decoration: none; min-height: var(--tap); display: inline-flex; align-items: center; }
 
 /* Lists inside a card: rows with a line between */
-.job { padding: var(--s3) 0; border-top: 1px solid var(--line); }
+.job { padding: var(--s4) 0; border-top: 1px solid var(--line); }
 .job:first-of-type { border-top: 0; padding-top: 0; }
 .job:last-child { padding-bottom: 0; }
 .job a { color: var(--text); }
 .time { font-weight: 700; display: inline-block; min-width: 56px; font-variant-numeric: tabular-nums; }
-.where { font-size: .875rem; color: var(--muted); margin-top: 2px; }
+.where { font-size: .9375rem; color: var(--muted); margin-top: 4px; }
 .money-line { display: flex; justify-content: space-between; gap: var(--s3); align-items: baseline; }
 .money-line > :last-child { text-align: right; }
-.day { font-size: .8125rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: var(--s4) 0 0; }
+.day { font-size: .9375rem; font-weight: 700; color: var(--text); margin: var(--s5) 0 0; }
 .day:first-child { margin-top: 0; }
 .day + .job { border-top: 0; padding-top: var(--s2); }
 .list-row { padding: var(--s3) var(--s4); border-top: 1px solid var(--line); }
@@ -273,7 +274,7 @@ a.job-row { display: block; text-decoration: none; color: inherit; }
 .row-link > .icon { color: var(--line-strong); }
 .chevron-sm { color: var(--muted); font-size: 1.3rem; line-height: 1; }
 .tip { font-size: .875rem; color: var(--muted); text-align: center; margin: var(--s6) 0 var(--s2); }
-.hello { font-size: 1.375rem; margin: var(--s2) 0 2px; }
+.hello { font-size: 1.5rem; margin: var(--s2) 0 2px; }
 
 /* Call and Directions, and other small buttons in a row */
 .chips { display: flex; gap: var(--s2); flex-wrap: wrap; margin-top: var(--s2); align-items: center; }
@@ -290,7 +291,7 @@ a.job-row { display: block; text-decoration: none; color: inherit; }
 @media (min-width: 700px) { .fields.two { grid-template-columns: 1fr 1fr; } .wide { grid-column: 1 / -1; } }
 .field label { display: block; font-size: .875rem; font-weight: 600; margin-bottom: 6px; }
 .field .hint, .hint { font-weight: 400; color: var(--muted); }
-input, textarea, select { font: inherit; font-size: 16px; color: var(--text); width: 100%; min-height: var(--tap);
+input, textarea, select { font: inherit; font-size: 1rem; color: var(--text); width: 100%; min-height: var(--tap);
   padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: #fff; }
 textarea { min-height: 88px; resize: vertical; }
 input[type=checkbox], input[type=radio] { width: 20px; height: 20px; min-height: 0; padding: 0; margin: 2px 0 0; accent-color: var(--accent-strong); flex: none; }
