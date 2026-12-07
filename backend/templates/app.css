@@ -299,6 +299,8 @@ textarea { min-height: 88px; resize: vertical; }
 input[type=checkbox], input[type=radio] { width: 20px; height: 20px; min-height: 0; padding: 0; margin: 2px 0 0; accent-color: var(--accent-strong); flex: none; }
 input[type=color] { width: 64px; height: var(--tap); padding: 4px; }
 input[type=file] { border: 0; padding: 0; min-height: 0; background: none; max-width: 100%; }
+input[type=file]::file-selector-button { min-height: var(--tap); margin-right: var(--s3); padding: 0 var(--s4); border: 1px solid var(--line);
+  border-radius: var(--pill); background: #fff; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
 input:focus, textarea:focus, select:focus { outline: 3px solid rgba(217, 98, 11, .3); outline-offset: 0; border-color: var(--accent); }
 input[type=search] { margin-bottom: var(--s3); }
 .search { position: relative; margin-bottom: var(--s3); }
@@ -505,6 +507,12 @@ body.app .profile-about h2 { margin-top: 0; }
 .item .title { font-weight: 700; color: var(--text); text-decoration: none; }
 .item .title:hover { text-decoration: underline; }
 .item .title .what { font-weight: 400; }
+/* Links in rows and lines of text: a tap area at least 44px tall (the size of a fingertip), without moving anything */
+.item .title, .job .job-link, .contact-lines a { padding-block: 10px; margin-block: -10px; }
+.inv .who a { display: inline-block; padding-block: 14px; margin-block: -14px; }
+.job-head h1 a { padding-block: 9px; margin-block: -9px; }
+.job .job-link { color: var(--text); text-decoration: none; }
+.job .job-link:hover strong { text-decoration: underline; }
 .item .amount { font-weight: 700; text-align: right; }
 .item .meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--s2); margin-top: 4px;
   color: var(--muted); font-size: .875rem; }

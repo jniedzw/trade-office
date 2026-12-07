@@ -172,6 +172,8 @@ def test_today_shows_todays_jobs_with_map_and_phone_links(monkeypatch, tmp_path)
     assert "Mrs Jones</strong>: Leaking radiator" in text
     assert "maps/search/?api=1&query=12%20Test%20Road%2C%20Liverpool" in text
     assert 'href="tel:+447700900123"' in text
+    # Tapping the name and the work opens the job; the J number is just a label.
+    assert '<a class="job-link" href="/jobs/1">' in text and '<span class="tag">J1</span>' in text
 
 
 def test_today_shows_only_the_essentials(monkeypatch, tmp_path):
@@ -417,6 +419,17 @@ def test_customer_page_has_their_buttons_at_the_top_and_asks_before_mark_as_paid
     # Nothing to call or find yet: a link to add them instead.
     smith = client.get(f"/customers/{customer_id('Mr Smith')}", headers=cookie).text
     assert "Add a phone number" in smith and "Add an address" in smith and "tel:" not in smith
+
+
+def test_not_found_pages_offer_a_way_back(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+    for path, button in [("/jobs/99", 'href="/jobs">See all jobs'), ("/customers/99", 'href="/customers">See all customers'),
+                         ("/quote/99", 'href="/money?show=quotes">See open quotes'),
+                         ("/my/quotes/99.pdf", 'href="/money?show=quotes">See open quotes'),
+                         ("/my/invoices/99.pdf", 'href="/money">Go to Money')]:
+        response = client.get(path, headers=cookie)
+        assert response.status_code == 404 and button in response.text, path
 
 
 def test_nobody_can_open_or_change_another_clients_customer(monkeypatch, tmp_path):

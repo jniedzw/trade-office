@@ -430,7 +430,8 @@ def customer_page(request: Request, customer_id: int, saved: str = "", problem: 
     customer = get_customer(client.id, customer_id)
     if customer is None:
         return page(request, "message.html", status_code=404, client=client,
-                    heading="Customer not found", text="They may have been removed.")
+                    heading="Customer not found", text="They may have been removed.",
+                        link=("/customers", "See all customers"))
     # Overdue and due dates the same way as on Money and the PDF.
     figures = money_figures(client)
     days_to_pay, now = figures["days_to_pay"], now_utc()
@@ -723,7 +724,8 @@ def quote_edit_page(request: Request, number: int):
     quote = editable_quote(client, number)
     if quote is None:
         return page(request, "message.html", status_code=404, client=client, heading="Quote not found",
-                    text="It may have been invoiced already. Invoiced quotes can't change.")
+                    text="It may have been invoiced already. Invoiced quotes can't change.",
+                    link=("/money?show=quotes", "See open quotes"))
     return page(
         request, "quote_edit.html", client=client, quote=quote, tab="customers", label=quote_label(number),
         costs=quote_costs(quote), lines=get_quote_lines(quote.id), money=money, prices=get_prices(client.id),
@@ -906,7 +908,7 @@ def job_page(request: Request, number: int, problem: str = ""):
     job = get_job_by_number(client.id, number)
     if job is None:
         return page(request, "message.html", status_code=404, client=client,
-                    heading="Job not found", text="It may have been deleted.")
+                    heading="Job not found", text="It may have been deleted.", link=("/jobs", "See all jobs"))
     start = to_uk(job.starts_at) if job.starts_at else None
     return page(
         request, "job_page.html", client=client, tab="calendar", job=job, problem=problem,
@@ -1250,7 +1252,8 @@ def my_quote_pdf(request: Request, quote_id: int):
     # Someone else's quote gets the same answer as one that doesn't exist.
     if quote is None or quote.client_id != client.id:
         return page(request, "message.html", status_code=404, client=client,
-                    heading="Quote not found", text="It may have been removed.")
+                    heading="Quote not found", text="It may have been removed.",
+                        link=("/money?show=quotes", "See open quotes"))
     return pdf_response(quote_pdf_for(quote), f"{quote_label(quote.number)}.pdf")
 
 
@@ -1263,7 +1266,7 @@ def my_invoice_pdf(request: Request, invoice_id: int):
     invoice = get_invoice(invoice_id)
     if invoice is None or invoice.client_id != client.id:
         return page(request, "message.html", status_code=404, client=client,
-                    heading="Invoice not found", text="It may have been removed.")
+                    heading="Invoice not found", text="It may have been removed.", link=("/money", "Go to Money"))
     return pdf_response(invoice_pdf_for(invoice), f"{invoice_label(invoice.number)}.pdf")
 
 
