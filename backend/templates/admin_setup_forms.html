@@ -1,58 +1,105 @@
-{% extends "base.html" %}
-{% block title %}Setup forms · Admin{% endblock %}
-{% block body_class %}admin{% endblock %}
-{% block header %}{% include "admin_nav.html" %}{% endblock %}
+{% extends "admin_base.html" %}
+{% block title %}Setup forms · Admin · Ask Jack{% endblock %}
 {% block content %}
-{% if error %}<div class="problem">{{ error }}</div>{% endif %}
+{# Setup forms: make a private link for a new customer, then add them as a client from their answers.
+   Forms sent back come first, as they need me, then the ones still waiting, then the ones already added. #}
+{% set sent = setup_forms | selectattr("form.sent_at") | rejectattr("form.client_id") | list %}
+{% set waiting = setup_forms | rejectattr("form.sent_at") | rejectattr("form.client_id") | list %}
+{% set added = setup_forms | selectattr("form.client_id") | list %}
+<div class="page-head">
+  <div>
+    <h1>Setup forms</h1>
+    <p class="sub">A private link for a new customer to fill in. Their answers come back here.</p>
+  </div>
+</div>
+{% if error %}<div class="problem" role="alert">{{ error }}</div>{% endif %}
 
 {% if new_link %}
-<div class="card needs-you">
-  <h2>New link made</h2>
-  <p>Copy it now and send it to them: it's only shown once.</p>
-  <div class="row"><input readonly value="{{ new_link }}" onclick="this.select()" id="new-link" aria-label="The new link">
-    <button type="button" class="small" onclick="navigator.clipboard.writeText(document.getElementById('new-link').value); this.textContent = 'Copied'">Copy</button></div>
+<div class="card new-link" role="status">
+  <h3>{{ icon("check") }}New link made</h3>
+  <p class="hint">Copy it now and send it to them: it's only shown once.</p>
+  <div class="add-row">
+    <input readonly value="{{ new_link }}" id="new-link" aria-label="The new link">
+    <button type="button" class="auto" data-copy>Copy</button>
+  </div>
 </div>
 {% endif %}
 
-<h2>Make a link</h2>
-<form method="post" action="/admin/setup-forms" class="card row stack">
-  <input name="label" placeholder="Who it's for, like: Dave, plumber" maxlength="80" required aria-label="Who the setup form is for">
-  <button type="submit">Make a link</button>
+<form method="post" action="/admin/setup-forms" class="card" id="make-link">
+  <label class="form-title" for="label"><strong>Make a link</strong> <span class="hint">Who's it for?</span></label>
+  <div class="add-row">
+    <input id="label" name="label" placeholder="Like: Dave, plumber" maxlength="80" required autocomplete="off" autocapitalize="words">
+    <button type="submit" class="auto">{{ icon("plus") }}Make a link</button>
+  </div>
 </form>
 
-<h2>Forms ({{ setup_forms|length }})</h2>
-{% for item in setup_forms %}
-<details class="card setup-form"{% if item.form.sent_at and not item.form.client_id %} open{% endif %}>
-  <summary class="row">
-    <strong style="flex: 1;">{{ item.form.label }}</strong>
-    <span class="muted small-text">made {{ item.created.strftime("%-d %b") }}</span>
-    {% if item.form.client_id %}<span class="pill plan">Added</span>
-    {% else %}<span class="pill {{ 'on' if item.form.sent_at else 'plan' }}">{{ "Sent" if item.form.sent_at else "Waiting" }}</span>{% endif %}
-  </summary>
-  {% if item.form.client_id %}
-  <p><a href="/admin/clients/{{ item.form.client_id }}" class="name">Added as a client: open their page →</a></p>
-  {% elif item.form.sent_at %}
-  <form method="post" action="/admin/setup-forms/{{ item.form.id }}/client" class="add-from-form">
-    <label for="twilio-{{ item.form.id }}"><strong>Add as a client.</strong> Buy their Twilio number first, then type it here. Everything else is filled in from their answers.</label>
-    <div class="row stack">
-      <input id="twilio-{{ item.form.id }}" name="twilio_number" placeholder="+447..." required>
-      <button type="submit">Add as a client</button>
-    </div>
-  </form>
-  {% endif %}
-  {% if item.answers %}
-  <dl class="answers">
-    {% for question, answer in item.answers %}<dt>{{ question }}</dt><dd>{{ answer }}</dd>{% endfor %}
-  </dl>
-  {% else %}
-  <p class="muted">Not filled in yet.</p>
-  {% endif %}
-  <form method="post" action="/admin/setup-forms/{{ item.form.id }}/delete" onsubmit="return confirm('Delete this setup form and its answers?')">
-    <button type="submit" class="quiet">Delete this form</button>
-  </form>
+{% macro form_card(item) %}
+<details class="fold stack setup-form"{% if item.form.sent_at and not item.form.client_id %} open{% endif %}>
+  <summary>{{ icon("form") }}{{ item.form.label }} <span class="peek">Made {{ item.created.strftime("%-d %b") }}
+    {%- if item.form.client_id %} · added as a client{% elif item.form.sent_at %} · sent back{% else %} · not filled in yet{% endif %}</span></summary>
+  <div>
+    {% if item.form.client_id %}
+    <a class="btn light auto" href="/admin/clients/{{ item.form.client_id }}">{{ icon("user") }}Open their page</a>
+    {% elif item.form.sent_at %}
+    <form method="post" action="/admin/setup-forms/{{ item.form.id }}/client" class="add-from-form">
+      <label for="twilio-{{ item.form.id }}"><strong>Add as a client.</strong> Buy their Twilio number first, then type it here. Everything else is filled in from their answers.</label>
+      <div class="add-row">
+        <input id="twilio-{{ item.form.id }}" name="twilio_number" type="tel" placeholder="+447..." required autocomplete="off">
+        <button type="submit" class="auto">{{ icon("user-plus") }}Add as a client</button>
+      </div>
+    </form>
+    {% endif %}
+    {% if item.answers %}
+    <dl class="answers">
+      {% for question, answer in item.answers %}<dt>{{ question }}</dt><dd>{{ answer }}</dd>{% endfor %}
+    </dl>
+    {% else %}
+    <p class="muted">Not filled in yet.</p>
+    {% endif %}
+    <form method="post" action="/admin/setup-forms/{{ item.form.id }}/delete" data-confirm="Delete this setup form and its answers?">
+      <button type="submit" class="small light">{{ icon("trash", 16) }}Delete this form</button>
+    </form>
+  </div>
 </details>
-{% else %}
-<div class="card"><p class="muted" style="margin: 0;">No setup forms. Make a link above for your next customer.</p></div>
-{% endfor %}
-<p class="tip">Add them as a client from their answers. Anything left to do shows on their page.</p>
+{% endmacro %}
+
+{% if sent %}
+<h2>Sent back, to add <span class="count">{{ sent | length }}</span></h2>
+{% for item in sent %}{{ form_card(item) }}{% endfor %}
+{% endif %}
+{% if waiting %}
+<h2>Waiting for answers <span class="count">{{ waiting | length }}</span></h2>
+{% for item in waiting %}{{ form_card(item) }}{% endfor %}
+{% endif %}
+{% if added %}
+<h2>Added as clients <span class="count">{{ added | length }}</span></h2>
+{% for item in added %}{{ form_card(item) }}{% endfor %}
+{% endif %}
+{% if not setup_forms %}
+<div class="card empty">
+  <div class="empty-icon">{{ icon("form", 24) }}</div>
+  <h3>No setup forms yet</h3>
+  <p>Make a link above for your next customer. Their answers show here when they send it.</p>
+</div>
+{% endif %}
+<p class="hint page-foot">Add them as a client from their answers. Anything left to do shows on their page.</p>
+
+<script>
+  // Copy puts the new link on the clipboard. If the phone won't allow it, the link is selected to copy by hand.
+  (() => {
+    const copy = document.querySelector("[data-copy]");
+    if (!copy) return;
+    const box = document.getElementById("new-link");
+    box.addEventListener("focus", () => box.select());
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(box.value);
+        copy.textContent = "Copied";
+      } catch {
+        box.focus();
+        copy.textContent = "Selected: copy it";
+      }
+    });
+  })();
+</script>
 {% endblock %}

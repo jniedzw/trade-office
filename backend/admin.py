@@ -52,7 +52,7 @@ from logos import MAX_UPLOAD_BYTES, clean_logo
 from setup_form import FIELDS, FORM_PAGE, default_text_back, details_from, family_numbers, still_to_do
 from summary import month_range
 from quotes import invoice_label, money, quote_label
-from web import page, pdf_response, sample_quote_pdf
+from web import bank_ending, page, pdf_response, sample_quote_pdf
 
 router = APIRouter(prefix="/admin")
 
@@ -322,8 +322,11 @@ def client_page(request: Request, client_id: int, error: str = "", saved: str = 
         return back_to("/admin")
     today = uk_now(now_utc())
     month_start, _ = month_range(today.year, today.month)
+    details = get_business_details(client_id)
     return page(
-        request, "admin_client.html", tab="clients", client_row=client, details=get_business_details(client_id),
+        request, "admin_client.html", tab="clients", client_row=client, details=details,
+        # Bank details show only their last four digits until Change is tapped, unless something needs fixing.
+        bank_ending="" if error or details is None else bank_ending(details.bank_details),
         plans=PLANS, next_numbers=upcoming_numbers(client_id), invoice_label=invoice_label, quote_label=quote_label,
         skip=skip_numbers(client_id), error=error, saved=saved, month=month_stats(client_id, month_start, now_utc()),
         from_form=from_form(client_id),

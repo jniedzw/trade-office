@@ -1,139 +1,270 @@
-{% extends "base.html" %}
-{% block title %}{{ client_row.business_name }} · Admin{% endblock %}
-{% block body_class %}admin{% endblock %}
-{% block header %}{% include "admin_nav.html" %}{% endblock %}
+{% extends "admin_base.html" %}
+{% block title %}{{ client_row.business_name }} · Admin · Ask Jack{% endblock %}
 {% block content %}
-{# Each part folds away. The one just saved stays open, and on a problem they all open. #}
+{# One client: who they are and this month's numbers, then each part of their setup folded away.
+   The part just saved stays open, and on a problem they all open. On a computer the parts sit on the right;
+   on a phone anything still to do from their setup form comes straight after their name. #}
 {% macro opened(name) %}{% if error or saved == name %} open{% endif %}{% endmacro %}
-<p style="margin: 4px 0 0;"><a href="/admin" class="name">← All clients</a></p>
-<div class="row" style="margin: 8px 0 4px;">
-  <h1 style="flex: 1; margin: 0; font-size: 1.5rem;">{{ client_row.business_name }}</h1>
-  <span class="pill plan">{{ plans[client_row.plan] }}</span>
-  <span class="pill {{ 'on' if client_row.active else 'off' }}">{{ "Active" if client_row.active else "Paused" }}</span>
-</div>
-<p class="who" style="margin: 0 0 12px;">{{ client_row.owner_name or "No name" }} · {{ client_row.owner_mobile }} · Twilio {{ client_row.twilio_number }}</p>
-<div class="numbers-line">
-  <span><strong>{{ month.calls }}</strong> missed call{{ "s" if month.calls != 1 }}</span>
-  <span><strong>{{ month.texted }}</strong> texted back</span>
-  {% if client_row.plan == "pro" %}
-  <span><strong>{{ month.quotes_sent }}</strong> quote{{ "s" if month.quotes_sent != 1 }} sent</span>
-  <span><strong>{{ month.accepted }}</strong> accepted</span>
-  {% endif %}
-  <span class="muted">this month</span>
-</div>
-{% if error %}<div class="problem">{{ error }}</div>{% endif %}
-{% if saved %}<div class="notice">{{ "Added from their setup form." if saved == "added" else "Saved." }}</div>{% endif %}
-
-{% if from_form %}
-<div class="card needs-you">
-  <h2>Still to do from their setup form</h2>
-  {% if from_form.to_do %}
-  <p class="muted">Filled in for you: their name, mobile, plan, text-back, family numbers{% if details %} and quote and invoice details (check them below){% endif %}. These need doing by hand:</p>
-  <dl class="answers">
-    {% for question, answer in from_form.to_do %}<dt>{{ question }}</dt><dd>{{ answer }}</dd>{% endfor %}
-  </dl>
-  {% else %}
-  <p class="muted">Everything from their form is filled in. Check it below.</p>
-  {% endif %}
-  <form method="post" action="/admin/setup-forms/{{ from_form.form.id }}/delete" onsubmit="return confirm('Delete their setup form? Their answers above will be gone.')">
-    <input type="hidden" name="back" value="/admin/clients/{{ client_row.id }}">
-    <button type="submit" class="small light">Done: delete the form</button>
-  </form>
+{% set here = "/admin/clients/" ~ client_row.id %}
+<a class="back" href="/admin">{{ icon("chevron-left") }}All clients</a>
+{% if error %}<div class="problem" role="alert">{{ error }}</div>{% endif %}
+{% if saved %}
+<div class="toast" role="status" data-toast data-autohide>
+  {{ icon("check") }}<span class="toast-text">{{ "Added from their setup form." if saved == "added" else "Saved." }}</span>
+  <button type="button" class="toast-close" aria-label="Close this message" data-toast-close>{{ icon("close") }}</button>
 </div>
 {% endif %}
 
-<details class="card section"{{ opened("client") }}>
-<summary><span>Client and text-back</span><span class="summary-note">{{ client_row.owner_name or "No name" }}, {{ plans[client_row.plan] }}</span></summary>
-<form method="post" action="/admin/clients/{{ client_row.id }}">
-  <div class="fields two">
-    <div class="field"><label>Business name</label><input name="business_name" value="{{ client_row.business_name }}" required></div>
-    <div class="field"><label>First name <span class="hint">(for Jack's greetings)</span></label><input name="owner_name" value="{{ client_row.owner_name }}"></div>
-    <div class="field"><label>Plan <span class="hint">(Starter has no Jack on WhatsApp)</span></label>
-      <select name="plan">
-        {% for value, title in plans.items() %}<option value="{{ value }}"{% if client_row.plan == value %} selected{% endif %}>{{ title }}</option>{% endfor %}
-      </select></div>
-    <div class="field"><label>Their mobile</label><input name="owner_mobile" value="{{ client_row.owner_mobile }}" required></div>
-    <div class="field"><label>Twilio number <span class="hint">(can't be changed here)</span></label><input value="{{ client_row.twilio_number }}" disabled></div>
-    <div class="field wide"><label>Text-back message</label><textarea name="text_back_message" rows="3" required>{{ client_row.text_back_message }}</textarea></div>
-    <div class="field wide"><label style="font-weight: 400;"><input type="checkbox" name="active" value="yes" {% if client_row.active %}checked{% endif %}> Active <span class="hint">(untick to pause their service)</span></label></div>
+<div class="client-layout">
+  <div class="side">
+    <div class="card profile-head">
+      <h1>{{ client_row.business_name }}</h1>
+      <p class="badges"><span class="badge">{{ plans[client_row.plan] }}</span>
+        {% if client_row.active %}<span class="badge paid">{{ icon("check", 14) }}Active</span>
+        {% else %}<span class="badge awaiting">{{ icon("pause", 14) }}Paused</span>{% endif %}</p>
+      <ul class="contact-lines">
+        <li>{{ icon("user", 18) }}<span>{{ client_row.owner_name or "No first name yet" }}</span></li>
+        <li>{{ icon("phone", 18) }}<a class="num" href="tel:{{ client_row.owner_mobile }}">{{ client_row.owner_mobile | phone }}</a></li>
+        <li>{{ icon("send", 18) }}<span>Their Twilio number <span class="num">{{ client_row.twilio_number | phone }}</span></span></li>
+      </ul>
+      <div class="toolbar compact">
+        <a href="tel:{{ client_row.owner_mobile }}">{{ icon("phone") }}Call</a>
+        {% if details %}<a href="{{ here }}/preview.pdf" target="_blank" rel="noopener">{{ icon("file") }}Sample quote</a>{% endif %}
+      </div>
+    </div>
+
+    <div class="month">
+    <h2>This month</h2>
+    <div class="stat-grid">
+      <div class="stat"><span class="label">{{ icon("phone", 16) }}Missed calls</span><span class="value">{{ month.calls }}</span></div>
+      <div class="stat"><span class="label">{{ icon("send", 16) }}Texted back</span><span class="value">{{ month.texted }}</span></div>
+      {% if client_row.plan == "pro" %}
+      <div class="stat"><span class="label">{{ icon("quote", 16) }}Quotes sent</span><span class="value">{{ month.quotes_sent }}</span></div>
+      <div class="stat"><span class="label">{{ icon("check", 16) }}Accepted</span><span class="value">{{ month.accepted }}</span></div>
+      {% endif %}
+    </div>
+    </div>
   </div>
-  <br><button type="submit">Save client</button>
-</form>
-</details>
 
-<details class="card section"{{ opened("details") }}>
-<summary><span>Quotes and invoices</span><span class="summary-note">{{ "Set up" if details else "Not set up yet" }}</span></summary>
-<form method="post" action="/admin/clients/{{ client_row.id }}/details">
-  <div class="fields two">
-    <div class="field wide"><label>Legal name</label><input name="legal_name" value="{{ details.legal_name if details else '' }}" placeholder="Dave Smith t/a Dave's Plumbing"></div>
-    <div class="field"><label>Business address</label><textarea name="address" rows="4">{{ details.address if details else '' }}</textarea></div>
-    <div class="field"><label>Bank details <span class="hint">(on invoices)</span></label><textarea name="bank_details" rows="4">{{ details.bank_details if details else '' }}</textarea></div>
-    <div class="field"><label>Phone or email for customers</label><input name="contact" value="{{ details.contact if details else '' }}"></div>
-    <div class="field"><label>Reference letters</label><input name="ref_letters" value="{{ details.ref_letters if details else '' }}" placeholder="DPL"></div>
-    <div class="field"><label>Days to pay</label><input name="payment_days" value="{{ details.payment_days if details else 14 }}"></div>
-    <div class="field"><label>Start invoices from <span class="hint">(really next: {{ invoice_label(next_numbers[0]) }})</span></label><input name="invoice_start" value="{{ details.invoice_start if details else 1 }}"></div>
-    <div class="field"><label>Start quotes from <span class="hint">(really next: {{ quote_label(next_numbers[1]) }})</span></label><input name="quote_start" value="{{ details.quote_start if details else 1 }}"></div>
-    <div class="field"><label>PDF colour <span class="hint">(their own, for quotes and invoices)</span></label><input name="brand_colour" value="{{ details.brand_colour if details else '#b8975a' }}"></div>
-    <div class="field"><label>Google review link <span class="hint">(blank for none)</span></label><input name="review_link" value="{{ details.review_link if details else '' }}"></div>
-    <div class="field"><label>Style</label><select name="pdf_style">
-      <option value="bold" {% if not details or details.pdf_style != "clean" %}selected{% endif %}>Bold: coloured band and total box</option>
-      <option value="clean" {% if details and details.pdf_style == "clean" %}selected{% endif %}>Clean: white, less ink</option>
-    </select></div>
-    <div class="field"><label>Second colour <span class="hint">(band and total box, Bold)</span></label><input name="header_colour" value="{{ details.header_colour if details else '#1a1a1a' }}"></div>
-    <div class="field wide"><label style="font-weight: 400;"><input type="checkbox" name="show_breakdown" value="yes" {% if details and details.show_breakdown %}checked{% endif %}> Show a price for each part on quotes and invoices <span class="hint">(off: just the total)</span></label></div>
+  <div class="parts">
+    {% if from_form %}
+    <div class="card todo">
+      <h3>{{ icon("form") }}Still to do from their setup form</h3>
+      {% if from_form.to_do %}
+      <p class="hint">Filled in for you: their name, mobile, plan, text-back, family numbers{% if details %} and quote and invoice details (check them below){% endif %}. These need doing by hand:</p>
+      <dl class="answers">
+        {% for question, answer in from_form.to_do %}<dt>{{ question }}</dt><dd>{{ answer }}</dd>{% endfor %}
+      </dl>
+      {% else %}
+      <p class="hint">Everything from their form is filled in. Check it below.</p>
+      {% endif %}
+      <form method="post" action="/admin/setup-forms/{{ from_form.form.id }}/delete" data-confirm="Delete their setup form? Their answers above will be gone.">
+        <input type="hidden" name="back" value="{{ here }}">
+        <button type="submit" class="small light">{{ icon("check", 16) }}Done: delete the form</button>
+      </form>
+    </div>
+    {% endif %}
+
+    <details class="fold stack" id="client"{{ opened("client") }}>
+      <summary>{{ icon("user") }}Client and text-back <span class="peek">{{ client_row.owner_name or "No name" }} · {{ plans[client_row.plan] }} · {{ "Active" if client_row.active else "Paused" }}</span></summary>
+      <form method="post" action="{{ here }}" data-warn>
+        <div class="fields two">
+          <div class="field">
+            <label for="business_name">Business name</label>
+            <input id="business_name" name="business_name" value="{{ client_row.business_name }}" required autocapitalize="words">
+          </div>
+          <div class="field">
+            <label for="owner_name">First name <span class="hint">(for Jack's greetings)</span></label>
+            <input id="owner_name" name="owner_name" value="{{ client_row.owner_name }}" autocapitalize="words">
+          </div>
+          <div class="field">
+            <label for="plan">Plan <span class="hint">(Starter has no Jack on WhatsApp)</span></label>
+            <select id="plan" name="plan">
+              {% for value, title in plans.items() %}<option value="{{ value }}"{% if client_row.plan == value %} selected{% endif %}>{{ title }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="field">
+            <label for="owner_mobile">Their mobile</label>
+            <input id="owner_mobile" name="owner_mobile" type="tel" value="{{ client_row.owner_mobile }}" required autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="twilio_shown">Twilio number <span class="hint">(can't be changed here)</span></label>
+            <input id="twilio_shown" value="{{ client_row.twilio_number }}" disabled>
+          </div>
+          <div class="field wide">
+            <label for="text_back_message">Text-back message</label>
+            <textarea id="text_back_message" name="text_back_message" rows="3" required>{{ client_row.text_back_message }}</textarea>
+          </div>
+        </div>
+        <label class="check-row">
+          <input type="checkbox" name="active" value="yes"{% if client_row.active %} checked{% endif %}>
+          <span><strong>Active</strong> <span class="hint">Untick to pause their service.</span></span>
+        </label>
+        <button type="submit">Save client</button>
+      </form>
+    </details>
+
+    <details class="fold stack" id="details"{{ opened("details") }}>
+      <summary>{{ icon("invoice") }}Quotes and invoices <span class="peek">{% if details %}Set up · next {{ invoice_label(next_numbers[0]) }} and {{ quote_label(next_numbers[1]) }}{% else %}Not set up yet{% endif %}</span></summary>
+      <form method="post" action="{{ here }}/details" data-warn>
+        <div class="fields two">
+          <div class="field wide">
+            <label for="legal_name">Legal name</label>
+            <input id="legal_name" name="legal_name" value="{{ details.legal_name if details else '' }}" placeholder="Dave Smith t/a Dave's Plumbing" autocapitalize="words">
+          </div>
+          <div class="field">
+            <label for="address">Business address <span class="hint">(one line each)</span></label>
+            <textarea id="address" name="address" rows="4" autocapitalize="words">{{ details.address if details else '' }}</textarea>
+          </div>
+          <div class="field">
+            <label for="bank_details">Bank details <span class="hint">(on invoices)</span></label>
+            {% if bank_ending %}
+            <div class="masked-box" data-masked>
+              <span class="num" aria-label="Hidden, ending {{ bank_ending }}">•••• {{ bank_ending }}</span>
+              <button type="button" class="small light" data-reveal>{{ icon("edit", 16) }}Change</button>
+            </div>
+            {% endif %}
+            <textarea id="bank_details" name="bank_details" rows="4"{% if bank_ending %} hidden{% endif %}>{{ details.bank_details if details else '' }}</textarea>
+          </div>
+          <div class="field">
+            <label for="contact">Phone or email for customers</label>
+            <input id="contact" name="contact" value="{{ details.contact if details else '' }}" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="ref_letters">Reference letters</label>
+            <input id="ref_letters" name="ref_letters" value="{{ details.ref_letters if details else '' }}" placeholder="DPL" maxlength="4" autocapitalize="characters">
+          </div>
+          <div class="field">
+            <label for="payment_days">Days to pay</label>
+            <input id="payment_days" name="payment_days" inputmode="numeric" value="{{ details.payment_days if details else 14 }}">
+          </div>
+          <div class="field">
+            <label for="invoice_start">Start invoices from <span class="hint">(really next: {{ invoice_label(next_numbers[0]) }})</span></label>
+            <input id="invoice_start" name="invoice_start" inputmode="numeric" value="{{ details.invoice_start if details else 1 }}">
+          </div>
+          <div class="field">
+            <label for="quote_start">Start quotes from <span class="hint">(really next: {{ quote_label(next_numbers[1]) }})</span></label>
+            <input id="quote_start" name="quote_start" inputmode="numeric" value="{{ details.quote_start if details else 1 }}">
+          </div>
+          <div class="field">
+            <label for="pdf_style">Style</label>
+            <select id="pdf_style" name="pdf_style">
+              <option value="bold"{% if not details or details.pdf_style != "clean" %} selected{% endif %}>Bold: coloured band and total box</option>
+              <option value="clean"{% if details and details.pdf_style == "clean" %} selected{% endif %}>Clean: white, less ink</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="brand_colour">PDF colour <span class="hint">(their own)</span></label>
+            <input id="brand_colour" name="brand_colour" value="{{ details.brand_colour if details else '#b8975a' }}" autocapitalize="off" spellcheck="false">
+          </div>
+          <div class="field">
+            <label for="header_colour">Second colour <span class="hint">(band and total box, Bold)</span></label>
+            <input id="header_colour" name="header_colour" value="{{ details.header_colour if details else '#1a1a1a' }}" autocapitalize="off" spellcheck="false">
+          </div>
+          <div class="field">
+            <label for="review_link">Google review link <span class="hint">(blank for none)</span></label>
+            <input id="review_link" name="review_link" inputmode="url" value="{{ details.review_link if details else '' }}" autocomplete="off" autocapitalize="off" spellcheck="false">
+          </div>
+        </div>
+        <p class="hint">Numbers already used never change: the start only moves where the next one begins.</p>
+        <label class="check-row">
+          <input type="checkbox" name="show_breakdown" value="yes"{% if details and details.show_breakdown %} checked{% endif %}>
+          <span><strong>Show a price for each part</strong> on quotes and invoices <span class="hint">(off: just the total)</span></span>
+        </label>
+        <div class="button-row">
+          <button type="submit" class="auto">Save details</button>
+          {% if details %}<a class="btn light auto" href="{{ here }}/preview.pdf" target="_blank" rel="noopener">{{ icon("file") }}Preview a sample quote</a>{% endif %}
+        </div>
+      </form>
+    </details>
+
+    <details class="fold stack" id="logo"{{ opened("logo") }}>
+      <summary>{{ icon("brush") }}Logo <span class="peek">{{ "Added" if details and details.logo else "None yet" }}</span></summary>
+      <div>
+        <p class="hint">At the top of their quotes and invoices.</p>
+        {% if details and details.logo %}
+        <img class="logo-preview" src="{{ here }}/logo.png" alt="Their logo">
+        {% elif not details %}
+        <p class="hint">Save their quote and invoice details above first.</p>
+        {% else %}
+        <p class="hint">No logo yet: their PDFs show their business name instead.</p>
+        {% endif %}
+        {% if details %}
+        <form method="post" action="{{ here }}/logo" enctype="multipart/form-data">
+          <input type="file" name="logo" accept="image/png,image/jpeg,image/webp" required aria-label="Choose their logo">
+          <div class="chips">
+            <button type="submit" class="small">{{ "Replace logo" if details.logo else "Upload logo" }}</button>
+          </div>
+        </form>
+        {% if details.logo %}
+        <form method="post" action="{{ here }}/logo/remove" data-confirm="Take the logo off their quotes and invoices?">
+          <button class="small light" type="submit">{{ icon("trash", 16) }}Remove logo</button>
+        </form>
+        {% endif %}
+        {% endif %}
+      </div>
+    </details>
+
+    <details class="fold stack" id="family"{{ opened("family") }}>
+      <summary>{{ icon("customers") }}Family and friends <span class="peek">{{ skip | length }} number{{ "s" if skip | length != 1 }}</span></summary>
+      <div>
+        <p class="hint">These numbers never get the missed-call text.</p>
+        {% for number in skip %}
+        <div class="item">
+          <span class="title num">{{ number | phone }}</span>
+          <form class="amount" method="post" action="{{ here }}/skip/remove">
+            <input type="hidden" name="number" value="{{ number }}">
+            <button class="small light" type="submit" aria-label="Remove {{ number | phone }}">Remove</button>
+          </form>
+        </div>
+        {% else %}
+        <p class="muted">None yet.</p>
+        {% endfor %}
+        <form method="post" action="{{ here }}/skip" class="add-row">
+          <label class="visually-hidden" for="skip_number">A number to never text</label>
+          <input id="skip_number" name="number" type="tel" placeholder="07700 900123" autocomplete="off">
+          <button type="submit" class="auto">{{ icon("plus") }}Add</button>
+        </form>
+      </div>
+    </details>
+
+    <details class="fold stack danger-fold" id="delete">
+      <summary>{{ icon("trash") }}Delete client <span class="peek">Can't be undone</span></summary>
+      <form method="post" action="{{ here }}/delete">
+        <p class="hint">Deletes everything for {{ client_row.business_name }}. Have they had their EXPORT first? Type the business name to confirm.</p>
+        <div class="add-row">
+          <label class="visually-hidden" for="confirm">Type the business name to confirm</label>
+          <input id="confirm" name="confirm" placeholder="{{ client_row.business_name }}" autocomplete="off">
+          <button type="submit" class="danger auto">{{ icon("trash") }}Delete for good</button>
+        </div>
+      </form>
+    </details>
   </div>
-  <br><button type="submit">Save details</button>
-  {% if details %}<p><a href="/admin/clients/{{ client_row.id }}/preview.pdf" target="_blank" rel="noopener" class="name">Preview a sample quote</a></p>{% endif %}
-</form>
-</details>
+</div>
 
-<details class="card section"{{ opened("logo") }}>
-<summary><span>Logo</span><span class="summary-note">{{ "Added" if details and details.logo else "None" }}</span></summary>
-<p class="muted">At the top of their quotes and invoices.</p>
-  {% if details and details.logo %}
-  <p><img src="/admin/clients/{{ client_row.id }}/logo.png" alt="Their logo" style="max-height: 80px; max-width: 100%; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px;"></p>
-  <form method="post" action="/admin/clients/{{ client_row.id }}/logo/remove" style="margin-bottom: 12px;">
-    <button class="quiet" type="submit">Remove logo</button>
-  </form>
-  {% elif not details %}
-  <p class="muted">Save their quote and invoice details above first.</p>
-  {% else %}
-  <p class="muted">No logo yet: their PDFs show their business name instead.</p>
-  {% endif %}
-  {% if details %}
-  <form method="post" action="/admin/clients/{{ client_row.id }}/logo" enctype="multipart/form-data" class="row">
-    <input type="file" name="logo" accept="image/png,image/jpeg,image/webp" required>
-    <button type="submit">{{ "Replace logo" if details.logo else "Upload logo" }}</button>
-  </form>
-  {% endif %}
-</details>
-
-<details class="card section"{{ opened("family") }}>
-<summary><span>Family and friends</span><span class="summary-note">{{ skip|length }} number{{ "s" if skip|length != 1 }}</span></summary>
-<p class="muted">These numbers never get the missed-call text.</p>
-  {% for number in skip %}
-  <form method="post" action="/admin/clients/{{ client_row.id }}/skip/remove" class="row job">
-    <span style="flex: 1;">{{ number }}</span>
-    <input type="hidden" name="number" value="{{ number }}">
-    <button class="quiet" type="submit">Remove</button>
-  </form>
-  {% else %}
-  <p class="muted">None yet.</p>
-  {% endfor %}
-  <form method="post" action="/admin/clients/{{ client_row.id }}/skip" class="row" style="margin-top: 12px;">
-    <input name="number" placeholder="07700 900123">
-    <button type="submit">Add</button>
-  </form>
-</details>
-
-<details class="card section danger">
-<summary><span class="late">Delete client</span><span class="summary-note">Can't be undone</span></summary>
-<form method="post" action="/admin/clients/{{ client_row.id }}/delete">
-  <p class="muted">Deletes everything for {{ client_row.business_name }}. Have they had their EXPORT first? Type the business name to confirm.</p>
-  <div class="row stack">
-    <input name="confirm" placeholder="{{ client_row.business_name }}">
-    <button type="submit">Delete</button>
-  </div>
-</form>
-</details>
+<script>
+  // A warning before leaving with changes not saved, and the bank details stay hidden until Change is tapped.
+  (() => {
+    const changed = new Set();
+    for (const form of document.querySelectorAll("form[data-warn]")) {
+      form.addEventListener("input", () => changed.add(form));
+      form.addEventListener("submit", () => changed.clear());
+      // A box that needs filling in opens its section, so the browser can point to it.
+      form.addEventListener("invalid", (event) => {
+        const fold = event.target.closest("details");
+        if (fold) fold.open = true;
+      }, true);
+    }
+    addEventListener("beforeunload", (event) => {
+      if (changed.size) { event.preventDefault(); event.returnValue = ""; }
+    });
+    const reveal = document.querySelector("[data-reveal]");
+    if (reveal) reveal.addEventListener("click", () => {
+      const box = document.getElementById("bank_details");
+      box.hidden = false;
+      document.querySelector("[data-masked]").hidden = true;
+      box.focus();
+    });
+  })();
+</script>
 {% endblock %}

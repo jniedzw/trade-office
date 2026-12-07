@@ -1,7 +1,22 @@
-{# The admin pages' top bar, shared by every admin page. tab says which one is open. #}
-<strong><a href="/admin" style="color: inherit; text-decoration: none;">Ask <span style="color: var(--brand-light)">Jack</span> admin</a></strong>
-<nav>
-  <a href="/admin"{% if tab == "clients" %} class="here"{% endif %}>Clients</a>
-  <a href="/admin/setup-forms"{% if tab == "setup" %} class="here"{% endif %}>Setup forms</a>
-  <a href="/admin/stats"{% if tab == "stats" %} class="here"{% endif %}>Stats</a>
+{# The admin pages' navigation, like My page's: a tab bar on phones, a navy sidebar on computers.
+   tab says which page is open. #}
+<nav class="appnav" aria-label="Admin">
+  <div class="side-top"><a class="wordmark" href="/admin">Ask <span>Jack</span></a><span class="business">Admin</span></div>
+  <details class="quick">
+    <summary class="fab" aria-label="Add something new">{{ icon("plus") }}<span class="fab-label">New</span></summary>
+    <div class="quick-backdrop" data-close></div>
+    <div class="quick-sheet">
+      <h2>Add something new</h2>
+      <a href="/admin#add-client" data-close><span class="icon-box">{{ icon("user-plus") }}</span>
+        <span><strong>Add a client</strong><span class="what">Their business, mobile, Twilio number and plan</span></span></a>
+      <a href="/admin/setup-forms#make-link" data-close><span class="icon-box">{{ icon("form") }}</span>
+        <span><strong>Make a setup link</strong><span class="what">A private form for a new customer to fill in</span></span></a>
+    </div>
+  </details>
+  <ul>
+    {% for key, label, href, symbol in [("clients", "Clients", "/admin", "customers"), ("setup", "Setup forms", "/admin/setup-forms", "form"),
+                                        ("stats", "Stats", "/admin/stats", "chart")] %}
+    <li><a class="tab" href="{{ href }}"{% if tab == key %} aria-current="page"{% endif %}>{{ icon(symbol) }}<span>{{ label }}</span></a></li>
+    {% endfor %}
+  </ul>
 </nav>

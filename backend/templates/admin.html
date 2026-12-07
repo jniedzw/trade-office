@@ -1,101 +1,152 @@
-{% extends "base.html" %}
-{% block title %}Admin · Ask Jack{% endblock %}
-{% block body_class %}admin{% endblock %}
-{% block header %}{% include "admin_nav.html" %}{% endblock %}
+{% extends "admin_base.html" %}
+{% block title %}Clients · Admin · Ask Jack{% endblock %}
 {% block content %}
-{% if error %}<div class="problem">{{ error }}</div>{% endif %}
-
+{# Clients: the numbers that matter, anything that needs me, then every client.
+   Adding a client, this week's problems and the backup fold away underneath. #}
 {% set paused = rows | rejectattr("client.active") | list %}
-{% set low = checks.balance and checks.balance[1] %}
 {% set active = rows | selectattr("client.active") | list %}
-<div class="card">
-  <p class="head-title">{{ rows | length }} client{{ "s" if rows | length != 1 }}</p>
-  <p class="muted" style="margin:2px 0 0">{{ active | length }} active · {{ rows | sum(attribute="month.calls") }} missed calls this month{% if checks.balance %} · Twilio <span{% if low %} class="late"{% endif %}>{{ checks.balance[0] }}</span>{% endif %}</p>
-  <div class="head-buttons">
-    <a href="#add-client"><button type="button">Add a client</button></a>
-    <a href="/admin/backup"><button type="button" class="light">Download a backup</button></a>
+{% set low = checks.balance and checks.balance[1] %}
+{% set calls = rows | sum(attribute="month.calls") %}
+<div class="page-head">
+  <div>
+    <h1>Clients</h1>
+    <p class="sub">{{ active | length }} active{% if paused %}, {{ paused | length }} paused{% endif %} · {{ calls }} missed call{{ "s" if calls != 1 }} this month</p>
   </div>
+  <a class="btn" href="#add-client">{{ icon("user-plus") }}Add a client</a>
+</div>
+{% if error %}<div class="problem" role="alert">{{ error }}</div>{% endif %}
+
+<div class="stat-grid">
+  <div class="stat"><span class="label">{{ icon("customers", 16) }}Clients</span><span class="value">{{ rows | length }}</span>
+    <span class="note">{{ active | length }} active{% if paused %}, {{ paused | length }} paused{% endif %}</span></div>
+  <div class="stat"><span class="label">{{ icon("phone", 16) }}Missed calls</span><span class="value">{{ calls }}</span>
+    <span class="note">This month</span></div>
+  <div class="stat{% if low %} alert{% endif %}"><span class="label">{{ icon("money", 16) }}Twilio balance</span>
+    <span class="value">{{ checks.balance[0] if checks.balance else "–" }}</span>
+    <span class="note">{% if low %}Low: top it up{% elif checks.balance %}Enough for now{% else %}Couldn't check just now{% endif %}</span></div>
+  <a class="stat{% if checks.backup %} alert{% endif %}" href="#backup"><span class="label">{{ icon("download", 16) }}Backup</span>
+    <span class="value">{% if checks.backup == "never" %}None yet{% elif checks.backup %}Due{% else %}Up to date{% endif %}</span>
+    <span class="note">{% if checks.backup and checks.backup != "never" %}Last one {{ checks.backup }}{% else %}One a week{% endif %}</span></a>
 </div>
 
-{% if forms_sent or paused or checks.backup or low or checks.problems or checks.quiet %}
-<div class="card needs-you">
-  <h2>Needs you</h2>
-  {% if low %}<p><strong>Twilio balance is {{ checks.balance[0] }}.</strong> Top it up, or missed-call texts stop for everyone.</p>{% endif %}
-  {% if checks.backup %}<p><a href="#backup">Backup due</a>: {% if checks.backup == "never" %}you haven't made one yet{% else %}the last one was {{ checks.backup }}{% endif %}.</p>{% endif %}
-  {% if checks.problems %}<p><a href="#problems">{{ checks.problems | length }} problem{{ "s" if checks.problems | length != 1 }} this week</a>.</p>{% endif %}
-  {% for client in checks.quiet %}<p><a href="/admin/clients/{{ client.id }}">{{ client.business_name }}</a> hasn't messaged Jack for {{ quiet_days }}+ days. Worth a check-in?</p>{% endfor %}
-  {% if forms_sent %}<p><a href="/admin/setup-forms">{{ forms_sent }} setup form{{ "s" if forms_sent != 1 }} sent back</a>: copy the answers in, then delete.</p>{% endif %}
-  {% for row in paused %}<p><a href="/admin/clients/{{ row.client.id }}">{{ row.client.business_name }}</a> is paused.</p>{% endfor %}
+<h2>Needs you</h2>
+{% if low or checks.backup or checks.problems or checks.quiet or forms_sent or paused %}
+<div class="card flush needs">
+  {% if low %}<div class="need bad">{{ icon("alert") }}<span><strong>Twilio balance is {{ checks.balance[0] }}.</strong> Top it up, or missed-call texts stop for everyone.</span></div>{% endif %}
+  {% if checks.backup %}<a class="need" href="#backup">{{ icon("download") }}<span><strong>Backup due</strong>: {% if checks.backup == "never" %}you haven't made one yet{% else %}the last one was {{ checks.backup }}{% endif %}.</span>{{ icon("chevron-right", 18) }}</a>{% endif %}
+  {% if checks.problems %}<a class="need bad" href="#problems">{{ icon("alert") }}<span><strong>{{ checks.problems | length }} problem{{ "s" if checks.problems | length != 1 }} this week</strong>: what went wrong, and for whom.</span>{{ icon("chevron-right", 18) }}</a>{% endif %}
+  {% for client in checks.quiet %}<a class="need" href="/admin/clients/{{ client.id }}">{{ icon("clock") }}<span><strong>{{ client.business_name }}</strong> hasn't messaged Jack for {{ quiet_days }}+ days. Worth a check-in?</span>{{ icon("chevron-right", 18) }}</a>{% endfor %}
+  {% if forms_sent %}<a class="need" href="/admin/setup-forms">{{ icon("form") }}<span><strong>{{ forms_sent }} setup form{{ "s" if forms_sent != 1 }} sent back</strong>: add them as a client.</span>{{ icon("chevron-right", 18) }}</a>{% endif %}
+  {% for row in paused %}<a class="need" href="/admin/clients/{{ row.client.id }}">{{ icon("pause") }}<span><strong>{{ row.client.business_name }}</strong> is paused.</span>{{ icon("chevron-right", 18) }}</a>{% endfor %}
 </div>
 {% else %}
-<p class="muted">Nothing needs you right now.</p>
+<div class="card all-clear">{{ icon("check") }}<span>Nothing needs you right now.</span></div>
 {% endif %}
 
-<h2>Clients</h2>
-{% if rows|length > 5 %}
-<input type="search" placeholder="Find a client" aria-label="Find a client"
-  oninput="for (const c of document.querySelectorAll('.client-line')) c.hidden = !c.textContent.toLowerCase().includes(this.value.toLowerCase())">
-{% endif %}
-<div class="card list">
-{% for row in rows %}
-<a class="client-line" href="/admin/clients/{{ row.client.id }}">
-  <span class="client-main">
-    <strong>{{ row.client.business_name }}</strong>
-    <span class="who">{{ row.client.owner_name or "No name" }} · {{ row.client.owner_mobile }}{% if row.seen %} · on WhatsApp {{ row.seen }}{% endif %}</span>
-  </span>
-  <span class="client-side">
-    <span class="month"><strong>{{ row.month.calls }}</strong> missed call{{ "s" if row.month.calls != 1 }}</span>
-    <span class="pill plan">{{ plans[row.client.plan] }}</span>
-    <span class="pill {{ 'on' if row.client.active else 'off' }}">{{ "Active" if row.client.active else "Paused" }}</span>
-    <span class="chevron" aria-hidden="true">›</span>
-  </span>
-</a>
-{% else %}
-<p class="muted" style="margin: 0;">No clients yet. Tap Add a client above.</p>
-{% endfor %}
+<h2>Every client</h2>
+{% if rows %}
+{% if rows | length > 5 %}
+<div class="search">
+  {{ icon("search") }}
+  <input type="search" id="find" placeholder="Business, name or number" aria-label="Find a client" autocomplete="off" enterkeyhint="search">
 </div>
+{% endif %}
+<div class="client-grid" id="client-list">
+  {% for row in rows %}
+  <a class="card client-card" href="/admin/clients/{{ row.client.id }}"
+     data-search="{{ row.client.business_name }} {{ row.client.owner_name or "" }} {{ row.client.owner_mobile }} {{ row.client.owner_mobile | phone }} {{ row.client.twilio_number }}">
+    <span class="name-line"><strong>{{ row.client.business_name }}</strong>{{ icon("chevron-right", 18) }}</span>
+    <span class="line">{{ row.client.owner_name or "No name" }} · <span class="num">{{ row.client.owner_mobile | phone }}</span>{% if row.seen %} · on WhatsApp {{ row.seen }}{% endif %}</span>
+    <span class="foot">
+      <span class="calls"><strong>{{ row.month.calls }}</strong> missed call{{ "s" if row.month.calls != 1 }}</span>
+      <span class="badge">{{ plans[row.client.plan] }}</span>
+      {% if row.client.active %}<span class="badge paid">{{ icon("check", 14) }}Active</span>
+      {% else %}<span class="badge awaiting">{{ icon("pause", 14) }}Paused</span>{% endif %}
+    </span>
+  </a>
+  {% endfor %}
+</div>
+<div class="card empty" id="none" hidden>
+  <div class="empty-icon">{{ icon("search", 24) }}</div>
+  <h3>No clients match that</h3>
+  <p>Try part of the business name, their name or a number.</p>
+</div>
+{% else %}
+<div class="card empty">
+  <div class="empty-icon">{{ icon("customers", 24) }}</div>
+  <h3>No clients yet</h3>
+  <p>Add one below, or send a setup form link and add them from their answers.</p>
+  <a class="btn light auto" href="/admin/setup-forms#make-link">{{ icon("form") }}Make a setup link</a>
+</div>
+{% endif %}
 
-<details class="fold" id="add-client"{% if error or not rows %} open{% endif %}>
-<summary>Add a client</summary>
-<form method="post" action="/admin/clients">
-  <div class="fields two">
-    <div class="field wide"><label>Business name</label><input name="business_name" required></div>
-    <div class="field"><label>Their mobile</label><input name="owner_mobile" placeholder="07700 900123" required></div>
-    <div class="field"><label>Their Twilio number</label><input name="twilio_number" placeholder="+447..." required></div>
-    <div class="field"><label>Plan</label>
-      <select name="plan">
-        <option value="pro">Pro: everything, £99</option>
-        <option value="starter">Starter: missed calls only, £49</option>
-      </select></div>
-  </div>
-  <p class="muted">Next: fill in their quote and invoice details on their page.</p>
-  <button type="submit">Add client</button>
-</form>
+<h2>More</h2>
+<details class="fold stack" id="add-client"{% if error or not rows %} open{% endif %}>
+  <summary>{{ icon("user-plus") }}Add a client <span class="peek">Business, mobile, Twilio number and plan</span></summary>
+  <form method="post" action="/admin/clients">
+    <div class="fields two">
+      <div class="field wide">
+        <label for="business_name">Business name</label>
+        <input id="business_name" name="business_name" required autocomplete="off" autocapitalize="words">
+      </div>
+      <div class="field">
+        <label for="owner_mobile">Their mobile</label>
+        <input id="owner_mobile" name="owner_mobile" type="tel" placeholder="07700 900123" required autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="twilio_number">Their Twilio number <span class="hint">(buy it first)</span></label>
+        <input id="twilio_number" name="twilio_number" type="tel" placeholder="+447..." required autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="plan">Plan</label>
+        <select id="plan" name="plan">
+          <option value="pro">Pro: everything, £99</option>
+          <option value="starter">Starter: missed calls only, £49</option>
+        </select>
+      </div>
+    </div>
+    <p class="hint">Next: fill in their quote and invoice details on their page.</p>
+    <button type="submit">Add client</button>
+  </form>
 </details>
 
 {% if checks.problems %}
-<details class="fold" id="problems">
-<summary>Problems this week <span class="peek">{{ checks.problems | length }}</span></summary>
-<div class="list">
-  {% for problem in checks.problems %}
-  <div class="client-line"><span class="client-main"><strong style="font-size:.95rem">{{ problem.text }}</strong>
-    <span class="who">{% if problem.who %}{{ problem.who }} · {% endif %}{{ problem.when }}</span></span></div>
-  {% endfor %}
-</div>
+<details class="fold stack" id="problems">
+  <summary>{{ icon("alert") }}Problems this week <span class="peek">{{ checks.problems | length }} in the last 7 days</span></summary>
+  <div>
+    {% for problem in checks.problems %}
+    <div class="item">
+      <span class="title">{{ problem.text }}</span>
+      <div class="meta">{% if problem.who %}<span>{{ problem.who }}</span>{% endif %}<span>{{ problem.when }}</span></div>
+    </div>
+    {% endfor %}
+  </div>
 </details>
 {% endif %}
 
-<details class="fold" id="backup"{% if checks.backup %} open{% endif %}>
-<summary>Backup <span class="peek">{% if checks.backup == "never" %}none yet{% elif checks.backup %}due: last one {{ checks.backup }}{% else %}up to date{% endif %}</span></summary>
-<div class="row backup">
-  <p class="muted" style="flex: 1; margin: 0;">Download one every week onto encrypted storage. Delete each after four weeks (the agreement promises it). Never email it or put it on GitHub.</p>
-  <a href="/admin/backup"><button type="button">Download a backup</button></a>
-</div>
+<details class="fold stack" id="backup"{% if checks.backup %} open{% endif %}>
+  <summary>{{ icon("download") }}Backup <span class="peek">{% if checks.backup == "never" %}None yet{% elif checks.backup %}Due: the last one was {{ checks.backup }}{% else %}Up to date{% endif %}</span></summary>
+  <div>
+    <p class="hint">Download one every week onto encrypted storage. Delete each after four weeks (the agreement promises it). Never email it or put it on GitHub.</p>
+    <a class="btn auto{% if not checks.backup %} light{% endif %}" href="/admin/backup">{{ icon("download") }}Download a backup</a>
+  </div>
 </details>
 
+{% if rows | length > 5 %}
 <script>
-  // A link to a folded part opens it first, so "Problems" or "Add a client" isn't a jump to a closed box.
-  for (const link of document.querySelectorAll('a[href^="#"]'))
-    link.addEventListener("click", () => { const part = document.querySelector(link.getAttribute("href")); if (part && part.tagName === "DETAILS") part.open = true; });
+  // Shows only the clients that match what's typed.
+  (() => {
+    const find = document.getElementById("find");
+    find.addEventListener("input", () => {
+      const words = find.value.trim().toLowerCase();
+      let shown = 0;
+      for (const card of document.querySelectorAll(".client-card")) {
+        card.hidden = !card.dataset.search.toLowerCase().includes(words);
+        shown += !card.hidden;
+      }
+      document.getElementById("none").hidden = shown > 0;
+    });
+  })();
 </script>
+{% endif %}
 {% endblock %}

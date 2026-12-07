@@ -1,41 +1,64 @@
-{% extends "base.html" %}
-{% block title %}Stats · Admin{% endblock %}
-{% block body_class %}admin{% endblock %}
-{% block header %}{% include "admin_nav.html" %}{% endblock %}
+{% extends "admin_base.html" %}
+{% block title %}Stats · Admin · Ask Jack{% endblock %}
 {% block content %}
-<h2>This month</h2>
-<div class="tiles four">
-  <div class="tile"><span class="big">{{ totals.active }}</span><span class="small">active client{{ "s" if totals.active != 1 }} ({{ totals.pro }} Pro){% if totals.paused %}, {{ totals.paused }} paused{% endif %}</span></div>
-  <div class="tile"><span class="big">{{ totals.calls }}</span><span class="small">missed call{{ "s" if totals.calls != 1 }}, {{ totals.texted }} texted back</span></div>
-  <div class="tile"><span class="big">{{ totals.quotes_sent }}</span><span class="small">quote{{ "s" if totals.quotes_sent != 1 }} sent, {{ totals.accepted }} accepted</span></div>
-  <div class="tile"><span class="big">{{ totals.paid }}</span><span class="small">paid on their invoices</span></div>
+{# All the numbers: this month's totals, then each client. A card for each client on phones and tablets,
+   one table on a big screen. #}
+<div class="page-head">
+  <div>
+    <h1>Stats</h1>
+    <p class="sub">This month, counted from the 1st (UK time).</p>
+  </div>
 </div>
-<p class="muted small-text">AI cost, last 30 days (roughly, it's billed in dollars): <strong>{{ totals.ai_cost }}</strong></p>
-<p class="muted small-text">Twilio balance: {% if balance %}<strong{% if balance[1] %} class="late"{% endif %}>{{ balance[0] }}</strong>{% if balance[1] %}, low: top it up{% endif %}{% else %}couldn't check just now{% endif %}</p>
+
+<div class="stat-grid three">
+  <div class="stat"><span class="label">{{ icon("customers", 16) }}Active clients</span><span class="value">{{ totals.active }}</span>
+    <span class="note">{{ totals.pro }} Pro{% if totals.paused %}, {{ totals.paused }} paused{% endif %}</span></div>
+  <div class="stat"><span class="label">{{ icon("phone", 16) }}Missed calls</span><span class="value">{{ totals.calls }}</span>
+    <span class="note">{{ totals.texted }} texted back</span></div>
+  <div class="stat"><span class="label">{{ icon("quote", 16) }}Quotes sent</span><span class="value">{{ totals.quotes_sent }}</span>
+    <span class="note">{{ totals.accepted }} accepted</span></div>
+  <div class="stat"><span class="label">{{ icon("check", 16) }}Paid</span><span class="value">{{ totals.paid }}</span>
+    <span class="note">On their invoices</span></div>
+  <div class="stat"><span class="label">{{ icon("chart", 16) }}AI cost</span><span class="value">{{ totals.ai_cost }}</span>
+    <span class="note">Last 30 days, roughly: billed in dollars</span></div>
+  <div class="stat{% if balance and balance[1] %} alert{% endif %}"><span class="label">{{ icon("money", 16) }}Twilio balance</span>
+    <span class="value">{{ balance[0] if balance else "–" }}</span>
+    <span class="note">{% if balance and balance[1] %}Low: top it up{% elif balance %}Enough for now{% else %}Couldn't check just now{% endif %}</span></div>
+</div>
 
 <h2>Each client</h2>
-<div class="card table-card">
+{% if rows %}
+<div class="card flush">
   <table class="stats-table">
     <thead>
-      <tr><th>Client</th><th>Missed calls</th><th>Texted back</th><th>Quotes sent</th><th>Accepted</th><th>Paid</th><th>AI (30 days)</th><th>All time</th></tr>
+      <tr><th scope="col">Client</th><th scope="col">Missed calls</th><th scope="col">Texted back</th><th scope="col">Quotes sent</th>
+        <th scope="col">Accepted</th><th scope="col">Paid</th><th scope="col">AI, 30 days</th><th scope="col">All time</th></tr>
     </thead>
     <tbody>
     {% for row in rows %}
-      <tr{% if not row.client.active %} class="paused"{% endif %}>
-        <td><a href="/admin/clients/{{ row.client.id }}" class="name">{{ row.client.business_name }}</a> <span class="pill plan">{{ plans[row.client.plan] }}</span></td>
-        <td data-label="Missed calls"><strong>{{ row.month.calls }}</strong></td>
-        <td data-label="Texted back">{{ row.month.texted }}</td>
-        <td data-label="Quotes sent">{{ row.month.quotes_sent if row.client.plan == "pro" else "–" }}</td>
-        <td data-label="Accepted">{{ row.month.accepted if row.client.plan == "pro" else "–" }}</td>
-        <td data-label="Paid">{{ money(row.month.paid_pence) if row.client.plan == "pro" else "–" }}</td>
-        <td data-label="AI (30 days)">{{ row.ai_cost }}</td>
-        <td class="muted" data-label="All time">{{ row.jobs }} jobs · {{ row.quotes }} quotes · {{ row.invoices }} invoices</td>
+      {% set pro = row.client.plan == "pro" %}
+      <tr>
+        <th scope="row"><a href="/admin/clients/{{ row.client.id }}">{{ row.client.business_name }}</a>
+          <span class="badges"><span class="badge">{{ plans[row.client.plan] }}</span>
+          {% if not row.client.active %}<span class="badge awaiting">{{ icon("pause", 14) }}Paused</span>{% endif %}</span></th>
+        <td class="num" data-label="Missed calls"><strong>{{ row.month.calls }}</strong></td>
+        <td class="num" data-label="Texted back">{{ row.month.texted }}</td>
+        <td class="num" data-label="Quotes sent">{{ row.month.quotes_sent if pro else "–" }}</td>
+        <td class="num" data-label="Accepted">{{ row.month.accepted if pro else "–" }}</td>
+        <td class="num" data-label="Paid">{{ money(row.month.paid_pence) if pro else "–" }}</td>
+        <td class="num" data-label="AI, 30 days">{{ row.ai_cost }}</td>
+        <td class="all-time" data-label="All time"><span><span class="nowrap">{{ row.jobs }} jobs,</span> <span class="nowrap">{{ row.quotes }} quotes,</span>
+          <span class="nowrap">{{ row.invoices }} invoices</span></span></td>
       </tr>
-    {% else %}
-      <tr><td colspan="8" class="muted">No clients yet.</td></tr>
     {% endfor %}
     </tbody>
   </table>
 </div>
-<p class="tip">“This month” counts from the 1st, UK time.</p>
+{% else %}
+<div class="card empty">
+  <div class="empty-icon">{{ icon("chart", 24) }}</div>
+  <h3>No clients yet</h3>
+  <p>Their numbers show here once they're added.</p>
+</div>
+{% endif %}
 {% endblock %}

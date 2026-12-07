@@ -104,6 +104,20 @@ def test_admin_saves_business_details_and_checks_them(monkeypatch, tmp_path):
     assert (details.ref_letters, details.invoice_start, details.address) == ("TP", 244, "1 Test Street\nLiverpool")
 
 
+def test_admin_hides_bank_details_until_change_is_tapped(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = admin_cookie()
+    client.post("/admin/clients/1/details", headers=cookie, data={
+        "legal_name": "Test Plumbing", "address": "1 Test Street", "ref_letters": "TP", "payment_days": "14",
+        "bank_details": "Test Bank 12-34-56 12345678", "brand_colour": "#b8975a", "invoice_start": "1"})
+
+    text = client.get("/admin/clients/1", headers=cookie).text
+
+    assert "•••• 5678" in text
+    # Still in the form, just hidden, so saving without tapping Change keeps them.
+    assert 'rows="4" hidden>Test Bank 12-34-56 12345678</textarea>' in text
+
+
 def test_admin_pauses_a_client(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
 
@@ -213,7 +227,7 @@ def test_the_stats_page_adds_up_every_client(monkeypatch, tmp_path):
 
     text = client.get("/admin/stats", headers=admin_cookie()).text
 
-    assert '<span class="big">2</span><span class="small">missed calls, 1 texted back' in text
+    assert 'Missed calls</span><span class="value">2</span>' in text and "1 texted back" in text
     assert "Test Plumbing" in text
 
 
@@ -238,8 +252,10 @@ def test_a_clients_page_opens_the_part_just_saved(monkeypatch, tmp_path):
     text = client.get(response.headers["location"], headers=cookie).text
 
     assert response.headers["location"] == "/admin/clients/1?saved=family"
-    assert '<details class="card section" open>\n<summary><span>Family and friends' in text
+    assert '<details class="fold stack" id="family" open>' in text
     assert "1 number<" in text
+    # Only the part just saved is open.
+    assert '<details class="fold stack" id="client">' in text
 
 
 # The Needs you box: backups, the Twilio balance, problems and quiet clients.
@@ -248,7 +264,7 @@ def test_needs_you_asks_for_a_backup_until_one_is_taken(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
     cookie = admin_cookie()
 
-    assert "Backup due</a>: you haven't made one yet" in client.get("/admin", headers=cookie).text
+    assert "Backup due</strong>: you haven't made one yet" in client.get("/admin", headers=cookie).text
     client.get("/admin/backup", headers=cookie)
 
     assert "Backup due" not in client.get("/admin", headers=cookie).text
@@ -304,7 +320,8 @@ def test_admin_home_starts_with_a_summary(monkeypatch, tmp_path):
 
     text = client.get("/admin", headers=cookie).text
 
-    summary = text.split('<div class="card">')[1]
-    assert "missed calls this month" in summary and 'href="/admin/backup"' in summary
+    summary = text.split('class="page-head"')[1].split('id="client-list"')[0]
+    assert "missed calls this month" in summary and "Twilio balance" in summary and 'href="#backup"' in summary
+    assert 'href="/admin/backup"' in text
     assert text.index("missed calls this month") < text.index("Test Sparks")
     assert 'id="add-client"' in text and 'action="/admin/clients"' in text

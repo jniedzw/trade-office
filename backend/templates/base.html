@@ -19,7 +19,7 @@
     {% endblock %}
   </header>
 
-  {% if client %}
+  {% block nav %}{% if client %}
   <nav class="appnav" aria-label="Main">
     <div class="side-top"><span class="wordmark">Ask <span>Jack</span></span><span class="business">{{ client.business_name }}</span></div>
     <details class="quick">
@@ -44,7 +44,7 @@
       {% endfor %}
     </ul>
   </nav>
-  {% endif %}
+  {% endif %}{% endblock %}
 
   {% if flash %}
   {% set problem_flash = request.query_params.get("did") in PROBLEM_FLASHES %}
@@ -78,6 +78,16 @@
         if (event.key !== "Escape") return;
         for (const menu of document.querySelectorAll("details.menu[open], details.quick[open]")) menu.open = false;
       });
+      // A link to a folded part, like /admin#add-client, opens it.
+      const openPart = (id) => {
+        const part = id && document.getElementById(id);
+        if (part && part.tagName === "DETAILS") part.open = true;
+      };
+      openPart(location.hash.slice(1));
+      document.addEventListener("click", (event) => {
+        const link = event.target.closest('a[href*="#"]');
+        if (link && link.pathname === location.pathname) openPart(link.hash.slice(1));
+      });
       // Buttons that need a yes first, like Mark as paid: <form data-confirm="...">.
       document.addEventListener("submit", (event) => {
         const question = event.target.dataset ? event.target.dataset.confirm : null;
@@ -97,6 +107,7 @@
         const address = new URL(window.location.href);
         address.searchParams.delete("did");
         address.searchParams.delete("n");
+        address.searchParams.delete("saved");
         history.replaceState(null, "", address);
       }
     })();

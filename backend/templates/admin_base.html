@@ -1,0 +1,5 @@
+{% extends "base.html" %}
+{# Every admin page: the same top bar, tab bar and sidebar as My page, with the admin pages in them. #}
+{% block body_class %}admin app{% endblock %}
+{% block header %}<a class="wordmark" href="/admin">Ask <span>Jack</span></a> <span class="business">· Admin</span>{% endblock %}
+{% block nav %}{% include "admin_nav.html" %}{% endblock %}
