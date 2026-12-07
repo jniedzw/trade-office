@@ -71,7 +71,7 @@ def test_logging_in_shows_your_page(monkeypatch, tmp_path):
 
     assert response.status_code == 200
     assert "Test Plumbing" in response.text
-    assert "Nothing booked today." in response.text
+    assert "Nothing booked today" in response.text
 
 
 def test_the_cookie_is_private_and_lasts_30_days(monkeypatch, tmp_path):
@@ -186,13 +186,64 @@ def test_today_shows_only_the_essentials(monkeypatch, tmp_path):
 
     text = client.get("/me", headers=as_cookie(log_in())).text
 
-    assert " Dave</strong>" in text
-    assert "1 job today" in text and "Mrs Jones" in text
+    assert "Morning, Dave</h1>" in text or "Afternoon, Dave</h1>" in text or "Evening, Dave</h1>" in text
+    assert 'Jobs today</span><span class="value">1</span>' in text and "Mrs Jones" in text
     # An accepted quote needs booking in, so it shows. One still waiting for an answer doesn't.
-    assert "Ms Brown</a> accepted Q2. Book it in." in text
+    assert "<strong>Ms Brown</strong> accepted Q2" in text
     assert "Mr Smith" not in text
-    assert 'href="/new/quote"' not in text
-    assert '<a href="/me" class="here">Today</a>' in text
+    # New job and New quote are in the + menu on every page, not big buttons on Today.
+    assert text.count('href="/new/quote"') == 1
+    assert 'href="/me" aria-current="page"' in text
+
+
+def age_invoice(invoice_id, days):
+    """Make an invoice look as if it was made days ago."""
+    with Session(database.engine) as session:
+        invoice = session.get(database.Invoice, invoice_id)
+        invoice.time = database.now_utc() - timedelta(days=days)
+        session.add(invoice)
+        session.commit()
+
+
+def test_today_shows_the_money_and_a_banner_only_when_something_is_overdue(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    late = database.save_invoice(1, database.save_quote(1, "Mrs Jones", "Boiler", "BS", 125050), "12 Test Road")
+    database.save_invoice(1, database.save_quote(1, "Mr Smith", "Tap", "TP", 8500), "4 Test Lane")
+    cookie = as_cookie(log_in())
+
+    text = client.get("/me", headers=cookie).text
+    assert 'Owed to you</span><span class="value">£1,335.50</span>' in text and "2 unpaid invoices</span>" in text
+    assert 'href="/money?show=overdue"' not in text
+
+    # 14 days to pay, so 15 days old is overdue. Paying the other one moves it to "Paid this month".
+    age_invoice(late.id, 15)
+    database.mark_paid(1, 2)
+    text = client.get("/me", headers=cookie).text
+    assert 'href="/money?show=overdue"' in text and "1 invoice overdue</strong>" in text
+    assert 'Owed to you</span><span class="value">£1,250.50</span>' in text and "1 unpaid invoice</span>" in text
+    assert 'Paid this month</span><span class="value">£85.00</span>' in text
+
+
+def test_today_with_nothing_booked_offers_to_schedule_a_job(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    today = diary.uk_now(database.now_utc()).date()
+
+    text = client.get("/me", headers=as_cookie(log_in())).text
+
+    assert "Nothing booked today" in text and f'href="/new/job?day={today.isoformat()}"' in text
+    assert "Nothing else booked in the next 7 days." in text
+
+
+def test_coming_up_shows_a_long_job_once_with_its_last_day(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    start = diary.uk_now(database.now_utc()).date() + timedelta(days=1)
+    job_id = database.save_job(1, "Mrs Patel", "Bathroom refit")
+    database.book_job(job_id, datetime(start.year, start.month, start.day, 8, tzinfo=diary.UK), start + timedelta(days=2))
+
+    text = client.get("/me", headers=as_cookie(log_in())).text
+
+    assert text.count("Bathroom refit") == 1 and "Until " in text
+    assert 'Next 7 days</span><span class="value">1</span>' in text
 
 
 def test_customer_details_cant_run_code_in_the_page(monkeypatch, tmp_path):
@@ -1141,7 +1192,8 @@ def test_every_page_has_a_plain_title(monkeypatch, tmp_path):
     cookie = as_cookie(log_in())
 
     for path in ["/me", "/jobs", "/jobs/1", "/customers", f"/customers/{customer_id()}", "/money", "/settings",
-                 "/prices", "/quote/1", "/new/quote", "/new/job", "/new/quote?job=1", "/calendar"]:
+                 "/prices", "/quote/1", "/new/quote", "/new/job", "/new/quote?job=1", "/calendar",
+                 "/new/invoice"]:
         title = client.get(path, headers=cookie).text.split("<title>")[1].split("</title>")[0]
         # Only words: a form or heading in here would mean a block went in the wrong place.
         assert "<" not in title and len(title) < 100, path
@@ -1268,11 +1320,33 @@ def test_a_new_job_checks_the_boxes(monkeypatch, tmp_path):
 def test_new_pages_need_logging_in(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
 
+    assert client.get("/new/invoice", follow_redirects=False).status_code in (302, 303, 401)
     for path in ["/new/quote", "/new/job"]:
         assert client.get(path, follow_redirects=False).status_code in (302, 303, 401), path
         assert client.post(path, data={"customer_name": "X", "words": "Y", "work": "Y"},
                            follow_redirects=False).status_code in (302, 303, 401), path
     assert database.get_job_by_number(1, 1) is None and database.get_quote(1) is None
+
+
+def test_create_invoice_lists_final_quotes_one_tap_from_an_invoice(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_business_details(1, legal_name="Test", address="1 Test Street", ref_letters="TP", bank_details="Bank")
+    cookie = as_cookie(log_in())
+
+    empty = client.get("/new/invoice", headers=cookie).text
+    assert "No quotes ready to invoice" in empty and "Create a quote" in empty
+
+    job_id = database.save_job(1, "Mrs Jones", "Radiator", address="12 Test Road")
+    ready = database.save_quote(1, "Mrs Jones", "New radiator", "NR", 42000, job_id=job_id)
+    database.finish_quote(1, ready)
+    database.save_quote(1, "Mr Smith", "New tap", "NT", 9000)  # still a draft, so not ready
+    text = client.get("/new/invoice", headers=cookie).text
+    action = f"/customers/{customer_id()}/quotes/1/invoice"
+    assert f'action="{action}"' in text and "New radiator" in text and "New tap" not in text
+
+    client.post(action, headers=cookie)
+    assert database.get_invoice_for_quote(ready).number == 1
+    assert "No quotes ready to invoice" in client.get("/new/invoice", headers=cookie).text
 
 
 def test_the_customer_page_starts_new_quotes_and_jobs(monkeypatch, tmp_path):
@@ -1304,7 +1378,7 @@ def test_the_calendar_shows_this_week_with_free_days(monkeypatch, tmp_path):
     assert "The next 7 days · 1 job" in text
     # A logged job with no day yet is listed to book in.
     assert "Not booked yet" in text and "Mr Green</strong>: New tap" in text
-    assert '<a href="/calendar" class="here">Calendar</a>' in text
+    assert 'href="/calendar" aria-current="page"' in text
 
 
 def test_the_calendar_moves_a_week_at_a_time(monkeypatch, tmp_path):

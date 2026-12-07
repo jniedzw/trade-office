@@ -2,250 +2,104 @@
 <html lang="en-GB">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   {# Private pages: keep them out of search engines. #}
   <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#0F1B2D">
   <title>{% block title %}Ask Jack{% endblock %}</title>
   <style>
-    /* Ask Jack's colours, the same as askjack.uk. The PDFs use each trade's own colour instead. */
-    :root {
-      --ink: #0f172a;        /* dark navy: text and the header */
-      --muted: #64748b;      /* grey text */
-      --brand: #ea580c;      /* Ask Jack orange: lines and highlights */
-      --brand-text: #c2410c; /* darker orange for buttons and links, so white and small text stay readable */
-      --brand-light: #fb923c;/* lighter orange, for use on the dark header */
-      --page: #f8fafc;
-      --line: #e2e8f0;
-      --soft: #f1f5f9;
-    }
-    body { font-family: system-ui, sans-serif; margin: 0; background: var(--page); color: var(--ink); }
-    header { background: var(--ink); color: #fff; padding: 16px; }
-    main { max-width: 640px; margin: 0 auto; padding: 16px; }
-    .card { background: #fff; border-radius: 12px; padding: 16px; margin-bottom: 16px; border: 1px solid var(--line); }
-    button { font: inherit; font-weight: 600; border: 0; border-radius: 10px; padding: 14px 20px;
-             background: var(--brand-text); color: #fff; width: 100%; cursor: pointer; }
-    .quiet { background: none; color: var(--muted); width: auto; padding: 8px 0; text-decoration: underline; }
-    .muted { color: var(--muted); }
-    nav { margin-top: 10px; display: flex; gap: 13px; overflow-x: auto; scrollbar-width: none; font-size: .95rem; }
-    nav a { white-space: nowrap; }
-    nav a { color: #cbd5e1; text-decoration: none; font-weight: 600; padding-bottom: 4px; }
-    nav a.here { color: var(--brand-light); border-bottom: 2px solid var(--brand-light); }
-    h2 { font-size: 1rem; margin: 24px 0 8px; }
-    .job { padding: 10px 0; border-top: 1px solid var(--line); }
-    .job:first-of-type { border-top: 0; }
-    .time { font-weight: 600; display: inline-block; min-width: 56px; }
-    .job a { color: var(--ink); }
-    .late { color: #b3261e; font-weight: 600; }
-    /* Forms: one field per row on phones, two side by side on wider screens. */
-    .fields { display: grid; gap: 14px; }
-    @media (min-width: 700px) { .fields.two { grid-template-columns: 1fr 1fr; } .wide { grid-column: 1 / -1; } }
-    .field label { display: block; font-size: .85rem; font-weight: 600; margin-bottom: 4px; }
-    .field .hint { font-weight: 400; color: var(--muted); }
-    input[type=text], input:not([type]), textarea { font: inherit; width: 100%; box-sizing: border-box;
-      padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; }
-    input[type=color] { width: 64px; height: 40px; padding: 2px; border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; }
-    input[type=file] { font: inherit; max-width: 100%; }
-    input:focus, textarea:focus { outline: 2px solid var(--brand); border-color: var(--brand); }
-    .row { display: flex; gap: 10px; align-items: center; }
-    .row input { flex: 1; }
-    .row button { width: auto; }
-    .pill { display: inline-block; font-size: .75rem; font-weight: 700; padding: 2px 10px; border-radius: 999px; }
-    .pill.on { background: #e5f4e4; color: #1e6b2a; }
-    .pill.off { background: #fbebeb; color: #b3261e; }
-    .pill.plan { background: var(--soft); color: var(--ink); margin-right: 6px; }
-    select { font: inherit; width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid #cbd5e1;
-             border-radius: 10px; background: #fff; }
-    .stats { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; font-size: .9rem; color: var(--muted); }
-    .stats strong { color: var(--ink); }
-    .notice { background: #e5f4e4; color: #1e6b2a; border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; font-weight: 600; }
-    .problem { background: #fbebeb; color: #b3261e; border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; font-weight: 600; }
-    .danger { border: 1px solid #f0c8c8; }
-    .danger button { background: #b3261e; }
-    body.admin main { max-width: 960px; }
-    /* The admin pages: easy to scan, with the numbers on their own Stats page. */
-    .tiles.four { grid-template-columns: repeat(2, 1fr); }
-    @media (min-width: 700px) { .tiles.four { grid-template-columns: repeat(4, 1fr); } }
-    .needs-you { border-left: 4px solid var(--brand); }
-    .needs-you h2 { margin-top: 0; }
-    .needs-you p { margin: 8px 0; }
-    .needs-you a { color: var(--brand-text); font-weight: 600; }
-    .heading-row h2 { margin-bottom: 8px; }
-    a.button-link { color: var(--brand-text); font-weight: 600; text-decoration: none; margin-top: 16px; }
-    .card.list { padding: 0; overflow: hidden; }
-    .client-line { display: flex; align-items: center; gap: 12px; padding: 14px 16px; text-decoration: none;
-                   color: inherit; border-top: 1px solid var(--line); }
-    .client-line:first-child { border-top: 0; }
-    .client-line:hover { background: var(--soft); }
-    .client-main { flex: 1; min-width: 0; }
-    .client-main strong { display: block; font-size: 1.05rem; }
-    .who { display: block; color: var(--muted); font-size: .85rem; margin-top: 2px; }
-    .client-side { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
-    .client-side .month { font-size: .85rem; color: var(--muted); margin-right: 6px; }
-    .client-side .month strong { color: var(--ink); }
-    .client-side .pill.plan { margin-right: 0; }
-    .chevron { color: var(--muted); font-size: 1.4rem; line-height: 1; margin-left: 4px; }
-    @media (max-width: 600px) {
-      .client-line { flex-wrap: wrap; row-gap: 8px; }
-      .client-main { flex-basis: calc(100% - 30px); }
-      .client-side { width: 100%; justify-content: flex-start; flex-wrap: nowrap; }
-      .client-side .month { margin-right: auto; }
-      .chevron { display: none; }
-    }
-    .add-from-form { margin: 14px 0 0; padding: 12px; background: var(--soft); border-radius: 10px; }
-    .add-from-form label { display: block; font-size: .9rem; margin-bottom: 8px; }
-    .setup-form summary .small-text, .setup-form summary .pill { white-space: nowrap; }
-    /* On a phone, rows that sit side by side go one under the other. */
-    @media (max-width: 600px) { .row.stack { flex-direction: column; align-items: stretch; } .row.stack button { width: 100%; } }
-    .setup-form summary { cursor: pointer; list-style: none; }
-    .setup-form summary::-webkit-details-marker { display: none; }
-    .small-text { font-size: .8rem; }
-    .answers { display: grid; grid-template-columns: minmax(8rem, 14rem) 1fr; gap: 6px 16px; margin: 14px 0 4px;
-               padding-top: 12px; border-top: 1px solid var(--line); font-size: .9rem; }
-    .answers dt { color: var(--muted); }
-    .answers dd { margin: 0; white-space: pre-wrap; }
-    @media (max-width: 600px) { .answers { grid-template-columns: 1fr; gap: 2px; } .answers dd { margin-bottom: 10px; } }
-    .backup a button { white-space: nowrap; }
-    @media (max-width: 600px) { .row.backup { flex-direction: column; align-items: stretch; } .backup a button { width: 100%; } }
-    .table-card { padding: 0; overflow-x: auto; }
-    .stats-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
-    .stats-table th { text-align: left; font-size: .75rem; text-transform: uppercase; letter-spacing: .03em; color: var(--muted);
-                      padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-    .stats-table td { padding: 12px; border-top: 1px solid var(--line); white-space: nowrap; }
-    .stats-table tbody tr:first-child td { border-top: 0; }
-    .stats-table tr.paused { opacity: .6; }
-    /* A client's admin page: each part folds away, with a short note of what's in it. */
-    details.section { padding: 0; }
-    details.section > summary { display: flex; align-items: center; gap: 12px; padding: 16px; cursor: pointer;
-                                list-style: none; font-weight: 700; }
-    details.section > summary::-webkit-details-marker { display: none; }
-    details.section > summary::after { content: "›"; color: var(--muted); font-size: 1.4rem; line-height: 1; transition: transform .15s; }
-    details.section[open] > summary::after { transform: rotate(90deg); }
-    details.section > summary span:first-child { flex: 1; }
-    .summary-note { font-weight: 400; font-size: .85rem; color: var(--muted); }
-    details.section > :not(summary) { margin-left: 16px; margin-right: 16px; }
-    details.section[open] { padding-bottom: 16px; }
-    details.section[open] > summary { border-bottom: 1px solid var(--line); margin-bottom: 12px; }
-    .numbers-line { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 12px 16px; background: #fff; border: 1px solid var(--line);
-                    border-radius: 12px; margin-bottom: 16px; font-size: .9rem; }
-    /* On a phone, the table turns into a card for each client, every number labelled. */
-    @media (max-width: 700px) {
-      .stats-table thead { display: none; }
-      .stats-table, .stats-table tbody, .stats-table tr, .stats-table td { display: block; }
-      .stats-table tr { padding: 12px 16px; border-top: 1px solid var(--line); }
-      .stats-table tbody tr:first-child { border-top: 0; }
-      .stats-table td { border: 0; padding: 3px 0; display: flex; justify-content: space-between; gap: 12px; white-space: normal; }
-      .stats-table td::before { content: attr(data-label); color: var(--muted); white-space: nowrap; }
-      .stats-table td { text-align: right; }
-      .stats-table td:first-child { padding-bottom: 8px; }
-      .stats-table td:first-child::before { content: none; }
-    }
-    body.admin nav { flex-wrap: wrap; gap: 6px 18px; }
-    body.admin nav a { white-space: nowrap; }
-    body.admin nav a:hover { color: #fff; }
-    /* The tradesperson's pages: made for a phone in a van. */
-    .hello { font-size: 1.4rem; margin: 8px 0 2px; }
-    .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 16px 0; }
-    .tile { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px; text-decoration: none; color: inherit; }
-    .tile .big { display: block; font-size: 1.3rem; font-weight: 700; }
-    .tile .small { font-size: .8rem; color: var(--muted); }
-    .tile.alert .big { color: #b3261e; }
-    .tag { font-size: .75rem; font-weight: 700; color: var(--muted); background: var(--soft); border-radius: 6px; padding: 1px 6px; }
-    .tag.done { background: #e5f4e4; color: #1e6b2a; }
-    .tag.late { background: #fbebeb; color: #b3261e; }
-    .actions { display: flex; gap: 8px; margin-top: 8px; }
-    .actions a { flex: 1; text-align: center; padding: 9px; border: 1px solid #cbd5e1; border-radius: 10px;
-                 text-decoration: none; color: var(--ink); font-weight: 600; font-size: .9rem; }
-    .where { font-size: .9rem; color: var(--muted); margin-top: 2px; }
-    .day { font-size: .8rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 14px 0 0; }
-    .day:first-child { margin-top: 0; }
-    .money-line { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
-    /* Small buttons that sit in a list, like Job done. */
-    button.small { width: auto; padding: 7px 12px; font-size: .85rem; }
-    button.light { background: #fff; color: var(--ink); border: 1px solid #cbd5e1; }
-    .actions form { flex: 1; margin: 0; }
-    .actions button { padding: 9px; font-size: .9rem; }
-    form.inline { display: inline; margin: 0; }
-    .filters { display: flex; gap: 8px; margin: 8px 0 12px; }
-    .filters a { padding: 6px 14px; border-radius: 999px; border: 1px solid #cbd5e1; text-decoration: none;
-                 color: var(--ink); font-weight: 600; font-size: .9rem; background: #fff; }
-    .filters a.here { background: var(--ink); color: #fff; border-color: var(--ink); }
-    a.tag { text-decoration: none; color: inherit; }
-    a.plain { color: var(--ink); text-decoration: none; }
-    a.job-row { display: block; text-decoration: none; color: inherit; }
-    input[type=date], input[type=time] { font: inherit; width: 100%; box-sizing: border-box; padding: 10px 12px;
-      border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; }
-    a.name { color: var(--brand-text); text-decoration: none; font-weight: 600; }
-    .tip { font-size: .85rem; color: var(--muted); text-align: center; margin: 24px 0 8px; }
-    /* A cleaner look for the tradesperson's pages (not admin). */
-    body:not(.admin) .card { border-radius: 14px; padding: 14px 16px; }
-    body:not(.admin) h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 22px 0 8px; }
-    body:not(.admin) h2 .hint { text-transform: none; letter-spacing: 0; }
-    .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
-    .chip { display: inline-flex; align-items: center; gap: 5px; padding: 5px 11px; border-radius: 999px; font-size: .8rem;
-            font-weight: 600; text-decoration: none; color: var(--ink); background: var(--soft); border: 1px solid var(--line); }
-    .chip svg { width: 13px; height: 13px; color: var(--muted); }
-    .chips form { margin: 0; }
-    /* Buttons in lists are light, so a page of them isn't a wall of orange. */
-    body:not(.admin) button.small { background: #fff; color: var(--brand-text); border: 1px solid #fdba74; padding: 5px 12px;
-                                    border-radius: 999px; font-size: .8rem; }
-    body:not(.admin) button.small.light { color: var(--ink); border-color: #cbd5e1; }
-    /* Form buttons sit at their own size, not the full width. */
-    body:not(.admin) form.card > button[type=submit], body:not(.admin) details form > button[type=submit] { width: auto; padding: 11px 22px; }
-    /* Parts of a page that fold away, like Notes, with a short preview when closed. */
-    details.fold { background: #fff; border: 1px solid var(--line); border-radius: 14px; margin-bottom: 10px; }
-    details.fold > summary { display: flex; align-items: center; gap: 10px; padding: 13px 16px; cursor: pointer; list-style: none; font-weight: 600; }
-    details.fold > summary::-webkit-details-marker { display: none; }
-    details.fold > summary::after { content: "›"; color: var(--muted); font-size: 1.3rem; line-height: 1; margin-left: auto; transition: transform .15s; }
-    details.fold[open] > summary::after { transform: rotate(90deg); }
-    details.fold > summary .peek { font-weight: 400; color: var(--muted); font-size: .85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-    details.fold > form, details.fold > div { padding: 0 16px 16px; }
-    /* The top of a page: a summary card with the main buttons, like New quote or Make final. */
-    .head-buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
-    .head-buttons > * { flex: 1 1 40%; margin: 0; }
-    .head-buttons button { width: 100%; padding: 12px; }
-    .head-title { font-size: 1.3rem; font-weight: 700; margin: 0; }
-    /* The Calendar: one week, a day at a time. */
-    .cal-day { padding: 8px 0 10px; border-top: 1px solid var(--line); }
-    .cal-day:first-child { border-top: 0; padding-top: 0; }
-    .cal-day .day { margin: 0 0 4px; display: flex; justify-content: space-between; }
-    .cal-day.today .day { color: var(--brand-text); }
-    .cal-job { display: flex; gap: 8px; align-items: baseline; padding: 6px 0; color: var(--ink); text-decoration: none; }
-    .cal-what { flex: 1; min-width: 0; }
-    .cal-day .free { font-weight: 400; text-transform: none; letter-spacing: 0; }
-    .cal-day.empty { padding: 6px 0; }
-    .row-link { display: flex; align-items: center; gap: 10px; text-decoration: none; color: inherit; }
-    .row-link .grow { flex: 1; min-width: 0; }
-    .chevron-sm { color: var(--muted); font-size: 1.3rem; line-height: 1; }
-    input[type=search] { font: inherit; width: 100%; box-sizing: border-box; padding: 10px 12px;
-      border: 1px solid #cbd5e1; border-radius: 10px; margin-bottom: 12px; }
+{% include "app.css" %}
   </style>
 </head>
-<body class="{% block body_class %}{% endblock %}">
+{# "app" is the tradesperson's own pages: they get the tab bar, the sidebar and the + button. #}
+<body class="{% block body_class %}{% endblock %}{% if client %} app{% endif %}">
   <header>
     {% block header %}
-    <strong>Ask <span style="color: var(--brand-light)">Jack</span></strong>{% if client %} · {{ client.business_name }}{% endif %}
-    {% if client %}
-    <nav>
-      <a href="/me"{% if tab == "today" %} class="here"{% endif %}>Today</a>
-      <a href="/calendar"{% if tab == "calendar" %} class="here"{% endif %}>Calendar</a>
-      <a href="/customers"{% if tab == "customers" %} class="here"{% endif %}>Customers</a>
-      <a href="/money"{% if tab == "money" %} class="here"{% endif %}>Money</a>
-      <a href="/settings"{% if tab == "settings" %} class="here"{% endif %}>Settings</a>
-    </nav>
-    {% endif %}
+    <span class="wordmark">Ask <span>Jack</span></span>{% if client %} <span class="business">· {{ client.business_name }}</span>{% endif %}
     {% endblock %}
   </header>
-  <main>
-    {% if flash %}
-    <div class="notice money-line">
-      <span>{{ flash }}</span>
-      {% if request.query_params.get("did") in ("done", "paid", "cancelled", "saved") %}
-      <form method="post" action="/undo"><input type="hidden" name="back" value="{{ request.url.path }}">
-        <button class="small light" type="submit">Undo</button></form>
-      {% endif %}
-    </div>
+
+  {% if client %}
+  <nav class="appnav" aria-label="Main">
+    <div class="side-top"><span class="wordmark">Ask <span>Jack</span></span><span class="business">{{ client.business_name }}</span></div>
+    <details class="quick">
+      <summary class="fab" aria-label="Add something new">{{ icon("plus") }}<span class="fab-label">New</span></summary>
+      <div class="quick-backdrop" data-close></div>
+      <div class="quick-sheet">
+        <h2>Add something new</h2>
+        <a href="/new/job"><span class="icon-box">{{ icon("job") }}</span>
+          <span><strong>New job</strong><span class="what">Log a job, and book it in if you know the day</span></span></a>
+        <a href="/new/job?new=customer"><span class="icon-box">{{ icon("user-plus") }}</span>
+          <span><strong>New customer</strong><span class="what">Add them with their first job</span></span></a>
+        <a href="/new/quote"><span class="icon-box">{{ icon("quote") }}</span>
+          <span><strong>Create quote</strong><span class="what">Price a job, then add the costs</span></span></a>
+        <a href="/new/invoice"><span class="icon-box">{{ icon("invoice") }}</span>
+          <span><strong>Create invoice</strong><span class="what">From a quote that's ready</span></span></a>
+      </div>
+    </details>
+    <ul>
+      {% for key, label, href in [("today", "Today", "/me"), ("calendar", "Calendar", "/calendar"), ("customers", "Customers", "/customers"),
+                                  ("money", "Money", "/money"), ("settings", "Settings", "/settings")] %}
+      <li><a class="tab" href="{{ href }}"{% if tab == key %} aria-current="page"{% endif %}>{{ icon(key) }}<span>{{ label }}</span></a></li>
+      {% endfor %}
+    </ul>
+  </nav>
+  {% endif %}
+
+  {% if flash %}
+  {% set problem_flash = request.query_params.get("did") in PROBLEM_FLASHES %}
+  <div class="toast{% if problem_flash %} problem-toast{% endif %}" role="{{ 'alert' if problem_flash else 'status' }}" data-toast{% if not problem_flash %} data-autohide{% endif %}>
+    {{ icon("alert" if problem_flash else "check") }}
+    <span class="toast-text">{{ flash }}</span>
+    {% if request.query_params.get("did") in ("done", "paid", "cancelled", "saved") %}
+    <form method="post" action="/undo"><input type="hidden" name="back" value="{{ request.url.path }}">
+      <button type="submit">Undo</button></form>
     {% endif %}
+    <button type="button" class="toast-close" aria-label="Close this message" data-toast-close>{{ icon("close") }}</button>
+  </div>
+  {% endif %}
+
+  <main>
     {% block content %}{% endblock %}
   </main>
+
+  <script>
+    // Small helpers for every page. Nothing here sends anything anywhere.
+    (() => {
+      // The + menu and the More menus close on Escape, or a tap anywhere else.
+      const quick = document.querySelector(".quick");
+      if (quick) quick.addEventListener("click", (event) => { if (event.target.closest("[data-close]")) quick.open = false; });
+      document.addEventListener("click", (event) => {
+        for (const menu of document.querySelectorAll("details.menu[open], details.quick[open]")) {
+          if (!menu.contains(event.target)) menu.open = false;
+        }
+      });
+      document.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape") return;
+        for (const menu of document.querySelectorAll("details.menu[open], details.quick[open]")) menu.open = false;
+      });
+      // Buttons that need a yes first, like Mark as paid: <form data-confirm="...">.
+      document.addEventListener("submit", (event) => {
+        const question = event.target.dataset ? event.target.dataset.confirm : null;
+        if (question && !window.confirm(question)) event.preventDefault();
+      });
+      // The message after a button slides away after a few seconds (problems stay until closed),
+      // and the address is tidied so a reload doesn't show it again.
+      const toast = document.querySelector("[data-toast]");
+      if (toast) {
+        const hide = () => toast.classList.add("hide");
+        toast.querySelector("[data-toast-close]").addEventListener("click", hide);
+        if (toast.hasAttribute("data-autohide")) {
+          const timer = setTimeout(hide, 8000);
+          toast.addEventListener("pointerenter", () => clearTimeout(timer));
+          toast.addEventListener("focusin", () => clearTimeout(timer));
+        }
+        const address = new URL(window.location.href);
+        address.searchParams.delete("did");
+        address.searchParams.delete("n");
+        history.replaceState(null, "", address);
+      }
+    })();
+  </script>
 </body>
 </html>

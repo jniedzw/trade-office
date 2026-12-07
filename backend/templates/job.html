@@ -1,18 +1,19 @@
-{# One booked job. Expects "at" (its start time, or "") and "job". #}
+{# One booked job. Expects "at" (its start time, or "") and "job". "later" hides Job done for days to come. #}
 {% from "contact.html" import contact_chips %}
 <div class="job">
   <div class="money-line">
     <span>{% if at %}<span class="time">{{ at }}</span>{% endif %}<strong>{{ job.customer_name }}</strong>: {{ job.work }}</span>
     <span>
-      {% if job.done_at %}<span class="tag done">Done</span>{% endif %}
+      {% if job.done_at %}<span class="badge paid">{{ icon("check", 14) }}Done</span>{% endif %}
       {% if job.number %}<a class="tag" href="/jobs/{{ job.number }}">J{{ job.number }}</a>{% endif %}
     </span>
   </div>
+  {% if later and job.ends_on %}<div class="where">Until {{ day_name(job.ends_on) }}</div>{% endif %}
   {% if job.address %}<div class="where">{{ job.address | replace('\n', ', ') }}</div>{% endif %}
   {% call contact_chips(job.customer_phone, job.address) %}
-    {% if not job.done_at %}
+    {% if not job.done_at and not later %}
     <form method="post" action="/jobs/{{ job.number }}/done"><input type="hidden" name="back" value="/me">
-      <button class="small" type="submit">Job done</button></form>
+      <button class="small" type="submit" aria-label="Job done: {{ job.customer_name }}">{{ icon("check", 16) }}Done</button></form>
     {% endif %}
   {% endcall %}
 </div>

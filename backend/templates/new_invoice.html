@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Create invoice · {{ client.business_name }}{% endblock %}
+{% block content %}
+<a class="back" href="/money">{{ icon("chevron-left") }}Money</a>
+<div class="page-head">
+  <div>
+    <h1>Create invoice</h1>
+    <p class="sub">An invoice is made from a final quote, so the price matches what the customer agreed.</p>
+  </div>
+</div>
+{% if ready %}
+<div class="card flush">
+  <ul class="inv-list">
+  {% for quote, customer_id in ready %}
+    <li class="inv">
+      <span class="who">{{ quote.customer_name }}</span>
+      <span class="ref">{{ quote.title }} · {{ quote_label(quote.number) }}</span>
+      <span class="amount">{{ money(quote.total_pence) }}</span>
+      <span class="status">
+        {% if quote.accepted_at %}<span class="badge paid">{{ icon("check", 14) }}Accepted</span>
+        {% elif quote.sent_at %}<span class="badge awaiting">{{ icon("clock", 14) }}Sent {{ day_name(quote.sent_at) }}</span>
+        {% else %}<span class="badge draft">Final, not sent</span>{% endif %}
+      </span>
+      <span class="acts">
+        {% if customer_id %}
+        <form method="post" action="/customers/{{ customer_id }}/quotes/{{ quote.number }}/invoice"><button type="submit" class="small">Make invoice</button></form>
+        {% endif %}
+        <a class="btn small light" href="/quote/{{ quote.number }}">View quote</a>
+      </span>
+    </li>
+  {% endfor %}
+  </ul>
+</div>
+{% else %}
+<div class="card empty">
+  <div class="empty-icon">{{ icon("invoice", 24) }}</div>
+  <h3>No quotes ready to invoice</h3>
+  <p>Make a quote final first. It'll show here, one tap from an invoice.</p>
+  <a class="btn auto" href="/new/quote">{{ icon("plus") }}Create a quote</a>
+</div>
+{% endif %}
+{% endblock %}

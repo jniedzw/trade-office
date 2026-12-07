@@ -23,6 +23,7 @@ from database import (
     save_pending_alert,
     whatsapp_alerts_on,
     quotes_to_book,
+    quotes_to_invoice,
     SESSION_DAYS,
     booked_jobs,
     client_for_session,
@@ -57,6 +58,7 @@ from details_form import check_details
 from diary import NO_TIME, calendar_days, day_name, start_time, to_uk, uk_now, week_days, when
 from export import XLSX, make_export
 from logos import MAX_UPLOAD_BYTES, clean_logo
+from icons import icon
 from models import Quote
 from pdfs import DEFAULT_ACCENT, DEFAULT_HEADER, make_invoice_pdf, make_quote_pdf
 from sms import send_template
@@ -69,6 +71,14 @@ from quotes import (
 router = APIRouter()
 # Found next to this file, whichever folder the server is started from.
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
+# Every page can draw the same icons: {{ icon("phone") }}.
+templates.env.globals["icon"] = icon
+# Messages after a button that say something went wrong. They stay on screen until closed.
+PROBLEM_FLASHES = frozenset({
+    "need_name", "bad_phone", "job_limit", "cost_bad", "no_price", "quote_failed", "quote_limit", "no_mobile",
+    "not_sent", "invoice_no_mobile", "no_address", "no_details", "nothing", "bad_day",
+})
+templates.env.globals["PROBLEM_FLASHES"] = PROBLEM_FLASHES
 
 COOKIE = "session"
 
@@ -235,23 +245,57 @@ def log_in(request: Request, token: str):
 
 @router.get("/me", response_class=HTMLResponse)
 def me(request: Request):
-    """The Today page: only the essentials. Today's jobs, and anything that needs the trade."""
+    """The Today page: today's jobs, the money that matters, and what needs doing. The rest is in the tabs."""
     client = logged_in_client(request)
     if client is None:
         return logged_out(request)
     now = uk_now(now_utc())
     today = now.date()
-    todays = calendar_days(booked_jobs(client.id, now_utc()), today, 1)[0][1]
-    invoices = unpaid_invoices(client.id)
-    days_to_pay = payment_days(client)
-    late = [invoice for invoice in invoices if (now_utc() - invoice["time"]).days > days_to_pay]
-    to_book = [(quote, book_link(client, quote)) for quote in quotes_to_book(client.id)]
+    week = calendar_days(booked_jobs(client.id, now_utc()), today)
+    # Each job once, on the first day it shows: a three-day job isn't listed three times.
+    upcoming, seen = [], {job.id for _, job in week[0][1]}
+    for day, jobs in week[1:]:
+        new = [(at, job) for at, job in jobs if job.id not in seen]
+        seen.update(job.id for _, job in new)
+        if new:
+            upcoming.append((day, new))
     return page(
-        request, "me.html", client=client, today=today, todays=todays, tab="today",
+        request, "me.html", client=client, today=today, todays=week[0][1], upcoming=upcoming, tab="today",
         hello="Morning" if now.hour < 12 else "Afternoon" if now.hour < 17 else "Evening",
-        late=len(late), late_total=money(sum(invoice["total_pence"] for invoice in late)) if late else None,
-        to_book=to_book, quote_label=quote_label, day_name=day_name,
+        week_count=len({job.id for _, jobs in week for _, job in jobs}),
+        figures=money_figures(client), money=money,
+        to_book=[(quote, book_link(client, quote)) for quote in quotes_to_book(client.id)],
+        quote_label=quote_label, day_name=day_name, long_day=lambda day: f"{day:%A} {day.day} {day:%B}",
     )
+
+
+def money_figures(client):
+    """Return the money numbers for Today and Money, worked out one way so both pages always agree.
+
+    Overdue means more days since the invoice than the client gives customers to pay,
+    the same as the due date printed on the invoice.
+    """
+    days_to_pay = payment_days(client)
+    now = now_utc()
+    unpaid = unpaid_invoices(client.id)
+    overdue = [invoice for invoice in unpaid if (now - invoice["time"]).days > days_to_pay]
+    # This month in UK time, so payments on the 1st just after midnight count.
+    this_month = uk_now(now).strftime("%Y-%m")
+    invoices = everything_for(client.id)["invoices"]
+    return {
+        "days_to_pay": days_to_pay,
+        "unpaid": unpaid,
+        "overdue": overdue,
+        "owed_pence": sum(invoice["total_pence"] for invoice in unpaid),
+        "overdue_pence": sum(invoice["total_pence"] for invoice in overdue),
+        "paid_this_month_pence": sum(
+            quote.total_pence for invoice, quote in invoices
+            if invoice.paid_at and to_uk(invoice.paid_at).strftime("%Y-%m") == this_month
+        ),
+        "invoiced_this_month_pence": sum(
+            quote.total_pence for invoice, quote in invoices if to_uk(invoice.time).strftime("%Y-%m") == this_month
+        ),
+    }
 
 
 def book_link(client, quote):
@@ -404,6 +448,23 @@ def customer_new_quote(request: Request, customer_id: int, job: str = Form("")):
     if problem:
         return back_to(f"/customers/{customer_id}", problem)
     return back_to(f"/quote/{number}", "drafted", number)
+
+
+@router.get("/new/invoice", response_class=HTMLResponse)
+def new_invoice_page(request: Request):
+    """Create invoice: the final quotes with no invoice yet, accepted ones first, each a tap from an invoice.
+
+    An invoice is always made from a final quote, so the price and the work match what the customer agreed.
+    """
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    ids = {database.name_key(customer["name"]): customer["id"] for customer in customers_for(client.id)}
+    ready = [(quote, ids.get(database.name_key(quote.customer_name))) for quote in quotes_to_invoice(client.id)]
+    return page(
+        request, "new_invoice.html", client=client, tab="money", ready=ready, money=money, quote_label=quote_label,
+        day_name=lambda moment: day_name(to_uk(moment)),
+    )
 
 
 # Starting a quote or a job from the web, from Today's shortcuts or a customer's or job's page.
@@ -1084,9 +1145,14 @@ def back_to(where, did, number=0):
     where comes from the form, so only our own pages are allowed: anything else goes
     to Today, so a link elsewhere can't use this to send someone to another site.
     """
-    if not (where in ("/me", "/money", "/jobs", "/settings", "/prices", "/new/quote", "/new/job") or re.fullmatch(r"/(customers|jobs|quote)/\d+", where)):
+    if not (
+        where in ("/me", "/money", "/jobs", "/settings", "/prices", "/new/quote", "/new/job", "/new/invoice")
+        or re.fullmatch(r"/(customers|jobs|quote)/\d+", where)
+        or re.fullmatch(r"/money\?show=(outstanding|overdue|paid|quotes)", where)
+    ):
         where = "/me"
-    return RedirectResponse(f"{where}?did={did}&n={number}", status_code=303)
+    joiner = "&" if "?" in where else "?"
+    return RedirectResponse(f"{where}{joiner}did={did}&n={number}", status_code=303)
 
 
 @router.post("/jobs/{number}/done")
