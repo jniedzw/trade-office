@@ -335,7 +335,7 @@ input[type=search] { margin-bottom: var(--s3); }
 /* Parts of a page that fold away, with a short preview when closed */
 details.fold { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); margin-bottom: var(--s3); }
 details.fold > summary { display: flex; align-items: center; gap: var(--s3); min-height: 56px; padding: var(--s3) var(--s4); cursor: pointer;
-  list-style: none; font-weight: 600; }
+  list-style: none; font-weight: 600; white-space: nowrap; }
 details.fold > summary::-webkit-details-marker { display: none; }
 details.fold > summary::after { content: ""; flex: none; width: 8px; height: 8px; margin-left: auto; border-right: 2px solid var(--muted);
   border-bottom: 2px solid var(--muted); transform: rotate(-45deg); transition: transform var(--fast); }
@@ -344,6 +344,11 @@ details.fold > summary > .icon { color: var(--accent-strong); }
 details.fold > summary .peek { font-weight: 400; color: var(--muted); font-size: .875rem; overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; min-width: 0; }
 details.fold > form, details.fold > div { padding: 0 var(--s4) var(--s4); }
+/* Settings on a phone: the preview goes under the title, so it isn't cut short */
+@media (max-width: 767px) {
+  details.fold.stack > summary { flex-wrap: wrap; row-gap: 2px; }
+  details.fold.stack > summary .peek { order: 2; flex-basis: 100%; padding-left: calc(20px + var(--s3)); }
+}
 body.app form.card > button[type=submit], body.app details form > button[type=submit] { width: auto; }
 body.app form.card > .fields + button[type=submit] { margin-top: var(--s5); }
 
@@ -513,10 +518,33 @@ p.hint { font-size: .875rem; margin: var(--s2) 0 var(--s3); }
   align-items: center; margin: var(--s4) 0; padding: var(--s3); background: #fff; border: 1px solid var(--line); border-radius: var(--radius);
   box-shadow: var(--shadow-lg); }
 .save-bar button { flex: 1; }
-.save-bar .unsaved { display: none; font-size: .875rem; color: var(--awaiting-text); font-weight: 600; }
-.save-bar.dirty .unsaved { display: block; }
-@media (min-width: 1024px) { .save-bar { bottom: var(--s4); } .save-bar button { flex: none; width: auto; min-width: 200px; } }
+.save-bar .unsaved { display: none; align-items: center; gap: 6px; font-size: .875rem; color: var(--awaiting-text); font-weight: 600; }
+.save-bar.dirty .unsaved { display: inline-flex; }
+.save-bar .all-saved { display: none; align-items: center; gap: 6px; font-size: .875rem; color: var(--muted); }
+@media (min-width: 1024px) { .save-bar { bottom: var(--s4); } .save-bar button { flex: none; width: auto; min-width: 200px; margin-left: auto; }
+  .save-bar:not(.dirty) .all-saved { display: inline-flex; } }
 .masked { white-space: pre-line; font-variant-numeric: tabular-nums; }
+.masked-box { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: var(--tap);
+  padding: var(--s1) var(--s1) var(--s1) var(--s3); border: 1px solid var(--line-strong); border-radius: 10px; background: var(--soft); }
+.masked-box .num { font-weight: 600; letter-spacing: .08em; }
+fieldset.choices { display: grid; gap: var(--s2); border: 0; padding: 0; margin: 0 0 var(--s4); min-width: 0; }
+fieldset.choices legend { padding: 0; margin-bottom: 6px; font-size: .875rem; font-weight: 600; }
+.logo-box { margin: var(--s4) 0; padding-top: var(--s4); border-top: 1px solid var(--line); }
+.logo-title { margin: 0 0 var(--s2); font-size: .875rem; font-weight: 600; }
+.logo-preview { display: block; max-height: 80px; max-width: 100%; margin-bottom: var(--s2); padding: var(--s2); border: 1px solid var(--line);
+  border-radius: 8px; background: #fff; }
+/* A setting on one line: what it is on the left, its button on the right */
+.pref { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 64px; padding: var(--s3) var(--s4);
+  border-top: 1px solid var(--line); }
+.pref:first-child { border-top: 0; }
+.pref > div { min-width: 0; }
+.pref > div > strong { display: block; }
+.pref > div > span { display: block; color: var(--muted); font-size: .875rem; }
+.pref form { margin: 0; flex: none; }
+.pref > .btn { flex: none; }
+.card.row-link { padding: var(--s3) var(--s4); }
+.card.row-link > .icon:first-child { color: var(--accent-strong); }
+.card.row-link .where { display: block; }
 .setting-line { display: flex; justify-content: space-between; gap: var(--s3); padding: var(--s2) 0; border-top: 1px solid var(--line); }
 .setting-line:first-child { border-top: 0; }
 .setting-line span:first-child { color: var(--muted); }

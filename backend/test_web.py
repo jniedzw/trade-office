@@ -914,6 +914,62 @@ def test_changing_bank_details_texts_the_owner_and_james(monkeypatch, tmp_path):
     assert texted == [OWNER, "+447700900321"]
 
 
+def test_settings_hide_the_bank_details_until_change_is_tapped(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+
+    # Nothing saved yet: every section is open to fill in, and the bank box is there to type in.
+    first = client.get("/settings", headers=cookie).text
+    assert first.count('<details class="fold stack" open>') == 5 and "•••• " not in first
+    assert '<textarea id="bank_details" name="bank_details" rows="4" required>' in first
+
+    client.post("/settings/details", data=details_form(), headers=cookie, follow_redirects=False)
+    text = client.get("/settings", headers=cookie).text
+    # Saved: the sections fold away, the bank details show only their last 4 digits until Change is tapped,
+    # and they're still sent with the form so saving something else keeps them.
+    assert '<details class="fold stack" open>' not in text and text.count('<details class="fold stack">') == 5
+    assert "•••• 5678" in text and "Account ending 5678" in text and "data-reveal" in text
+    assert 'required hidden>Test Bank\r\n00-00-00 12345678</textarea>' in text or 'required hidden>Test Bank\n00-00-00 12345678</textarea>' in text
+    assert 'class="save-bar"' in text and "Save changes" in text
+
+
+def test_settings_show_a_mistake_with_everything_open_and_unhidden(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+    client.post("/settings/details", data=details_form(), headers=cookie, follow_redirects=False)
+
+    text = client.post("/settings/details", data=details_form(ref_letters="X"), headers=cookie).text
+
+    assert 'class="problem"' in text and text.count('<details class="fold stack" open>') == 5 and "•••• " not in text
+
+
+def test_notification_switches(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+
+    text = client.get("/settings", headers=cookie).text
+    assert "By text message" in text and "Use WhatsApp" in text and "Turn off" in text
+
+    alerts = flash_after(client.post("/settings/preferences", data={"setting": "alerts", "on": "yes"},
+                                     headers=cookie, follow_redirects=False), cookie)
+    assert database.whatsapp_alerts_on(1) and "Missed-call alerts will come on WhatsApp" in alerts and "Use texts instead" in alerts
+    reminders = flash_after(client.post("/settings/preferences", data={"setting": "reminders", "on": "no"},
+                                        headers=cookie, follow_redirects=False), cookie)
+    assert database.get_client(1).reminders_on is False and "reminders to customers are off" in reminders and "Turn on" in reminders
+    # Anything else changes nothing, and it needs logging in.
+    client.post("/settings/preferences", data={"setting": "plan", "on": "yes"}, headers=cookie)
+    assert client.post("/settings/preferences", data={"setting": "alerts", "on": "no"}, follow_redirects=False).status_code in (302, 303, 401)
+    assert database.whatsapp_alerts_on(1)
+
+
+def test_settings_has_the_account_buttons(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+
+    text = client.get("/settings", headers=as_cookie(log_in())).text
+
+    assert 'href="/download"' in text and 'action="/logout"' in text and 'href="/prices"' in text
+
+
 def test_a_tradesperson_adds_their_own_logo(monkeypatch, tmp_path):
     from test_logos import picture
     use_fakes(monkeypatch, tmp_path)
@@ -1007,7 +1063,7 @@ def test_the_show_each_part_box_is_saved(monkeypatch, tmp_path):
 
     client.post("/settings/details", data=details_form(show_breakdown="yes"), headers=cookie, follow_redirects=False)
     assert database.get_business_details(1).show_breakdown is True
-    assert 'name="show_breakdown" value="yes" style="margin-top: 4px;"\n             checked' in client.get("/settings", headers=cookie).text
+    assert 'name="show_breakdown" value="yes" checked' in client.get("/settings", headers=cookie).text
 
     # An unticked box sends nothing at all.
     client.post("/settings/details", data=details_form(), headers=cookie, follow_redirects=False)

@@ -1,114 +1,218 @@
 {% extends "base.html" %}
 {% block title %}Settings · {{ client.business_name }}{% endblock %}
 {% block content %}
-<p class="hello"><strong>Settings</strong></p>
-<p class="muted">What goes on your quotes and invoices. Change it any time.</p>
+{# Settings: one form split into sections that fold away, with Save changes kept in reach.
+   Notifications, prices and the account sit underneath, each with their own buttons. #}
+{% set setting_up = not has_details %}
+{% set all_open = setting_up or problem %}
+<div class="page-head">
+  <div>
+    <h1>Settings</h1>
+    <p class="sub">What goes on your quotes and invoices, and how Jack works for you.</p>
+  </div>
+</div>
 
-{% if problem %}<div class="problem">{{ problem }}</div>{% endif %}
+{% if problem %}<div class="problem" role="alert">{{ problem }}</div>{% endif %}
+{% if setting_up %}<div class="banner info">{{ icon("alert") }}<span>Fill in your details and save, then you can send quotes and invoices.</span></div>{% endif %}
 
-<h2>Your details</h2>
-<form class="card" method="post" action="/settings/details">
-  <div class="fields two">
-    <div class="field wide">
-      <label for="legal_name">Your name and business <span class="hint">(like "Dave Smith t/a Smith Plumbing")</span></label>
-      <input id="legal_name" name="legal_name" type="text" value="{{ form.legal_name }}" required>
+<form id="details-form" method="post" action="/settings/details">
+  <details class="fold stack"{% if all_open %} open{% endif %}>
+    <summary>{{ icon("building") }}Your details <span class="peek">{{ form.legal_name }}</span></summary>
+    <div class="fields two">
+      <div class="field wide">
+        <label for="legal_name">Your name and business <span class="hint">(like "Dave Smith t/a Smith Plumbing")</span></label>
+        <input id="legal_name" name="legal_name" type="text" value="{{ form.legal_name }}" required autocapitalize="words">
+      </div>
+      <div class="field">
+        <label for="address">Business address <span class="hint">(one line each)</span></label>
+        <textarea id="address" name="address" rows="4" required autocapitalize="words">{{ form.address }}</textarea>
+      </div>
+      <div class="field">
+        <label for="contact">Phone or email for customers</label>
+        <input id="contact" name="contact" type="text" value="{{ form.contact }}" autocomplete="off">
+      </div>
     </div>
+  </details>
+
+  <details class="fold stack"{% if all_open %} open{% endif %}>
+    <summary>{{ icon("bank") }}Payment details <span class="peek">{% if bank_ending %}Account ending {{ bank_ending }} · {% endif %}{{ form.payment_days }} days to pay</span></summary>
+    <div class="fields two">
+      <div class="field">
+        <label for="bank_details">Bank details <span class="hint">(printed on invoices)</span></label>
+        {% if bank_ending %}
+        <div class="masked-box" data-masked>
+          <span class="num" aria-label="Hidden, ending {{ bank_ending }}">•••• {{ bank_ending }}</span>
+          <button type="button" class="small light" data-reveal>{{ icon("edit", 16) }}Change</button>
+        </div>
+        {% endif %}
+        <textarea id="bank_details" name="bank_details" rows="4" required{% if bank_ending %} hidden{% endif %}>{{ form.bank_details }}</textarea>
+        <p class="hint">If they change, we text you to check it was you.</p>
+      </div>
+      <div class="field">
+        <label for="payment_days">Days to pay</label>
+        <input id="payment_days" name="payment_days" type="text" inputmode="numeric" value="{{ form.payment_days }}">
+        <p class="hint">An invoice shows as overdue after this many days.</p>
+      </div>
+    </div>
+  </details>
+
+  <details class="fold stack"{% if all_open %} open{% endif %}>
+    <summary>{{ icon("invoice") }}Invoices and quotes <span class="peek">Next {{ next_invoice }} and {{ next_quote }}</span></summary>
+    <div>
+      <div class="notice">Your next invoice will be <strong>{{ next_invoice }}</strong>, and your next quote <strong>{{ next_quote }}</strong>.</div>
+      <div class="fields two">
+        <div class="field">
+          <label for="last_invoice">Already send your own invoices? <span class="hint">Your last invoice number</span></label>
+          <input id="last_invoice" name="last_invoice" type="text" inputmode="numeric" placeholder="Leave blank if not" value="">
+        </div>
+        <div class="field">
+          <label for="last_quote">Already send your own quotes? <span class="hint">Your last quote number</span></label>
+          <input id="last_quote" name="last_quote" type="text" inputmode="numeric" placeholder="Leave blank if not" value="">
+        </div>
+        <div class="field">
+          <label for="ref_letters">Reference letters <span class="hint">(2 to 4, like SP)</span></label>
+          <input id="ref_letters" name="ref_letters" type="text" value="{{ form.ref_letters }}" maxlength="4" autocapitalize="characters">
+        </div>
+      </div>
+      <p class="hint">Numbers you've already used never change: this only moves where the next one starts.</p>
+      <label class="check-row">
+        <input type="checkbox" name="show_breakdown" value="yes"{% if form.show_breakdown in (True, "yes") %} checked{% endif %}>
+        <span><strong>Show a price for each part</strong> on quotes and invoices, like day rate × 3 and materials.
+          <span class="hint">Off: customers just see the total. Quotes where you typed the total always show just the total.</span></span>
+      </label>
+    </div>
+  </details>
+
+  <details class="fold stack"{% if all_open %} open{% endif %}>
+    <summary>{{ icon("brush") }}Look <span class="peek">{{ "Clean" if form.pdf_style == "clean" else "Bold" }} style{% if has_logo %}, with your logo{% endif %}</span></summary>
+    <div>
+      <fieldset class="choices">
+        <legend>Style of your quotes and invoices</legend>
+        <label class="check-row"><input type="radio" name="pdf_style" value="bold"{% if form.pdf_style != "clean" %} checked{% endif %}>
+          <span><strong>Bold</strong>: a coloured band across the top and a solid box for the total.</span></label>
+        <label class="check-row"><input type="radio" name="pdf_style" value="clean"{% if form.pdf_style == "clean" %} checked{% endif %}>
+          <span><strong>Clean</strong>: a white page with your colour on the headings. Uses less printer ink.</span></label>
+      </fieldset>
+      <div class="fields two">
+        <div class="field">
+          <label for="brand_colour">Your colour <span class="hint">(on your quotes and invoices)</span></label>
+          <input id="brand_colour" name="brand_colour" type="color" value="{{ form.brand_colour }}">
+        </div>
+        <div class="field">
+          <label for="header_colour">Second colour <span class="hint">(the band and total box, Bold style)</span></label>
+          <input id="header_colour" name="header_colour" type="color" value="{{ form.header_colour }}">
+        </div>
+      </div>
+      <p class="hint">Any colours work: if one would be hard to read, Jack darkens it just enough so it's readable.</p>
+
+      <div class="logo-box">
+        <p class="logo-title">Your logo</p>
+        {% if has_logo %}<img class="logo-preview" src="/settings/logo.png" alt="Your logo">{% endif %}
+        {% if has_details %}
+        <p class="hint">A PNG or JPG, or a clear photo of your logo. It goes at the top of your quotes and invoices.</p>
+        <input type="file" name="logo" form="logo-form" accept="image/png,image/jpeg,image/webp" required aria-label="Choose your logo">
+        <div class="chips">
+          <button type="submit" form="logo-form" class="small">{{ "Replace logo" if has_logo else "Upload logo" }}</button>
+          {% if has_logo %}<button type="submit" form="logo-remove-form" class="small light">{{ icon("trash", 16) }}Remove logo</button>{% endif %}
+        </div>
+        {% else %}
+        <p class="hint">Save your details first, then you can add your logo.</p>
+        {% endif %}
+      </div>
+
+      {% if has_details %}
+      <a class="btn light auto" href="/settings/preview.pdf" target="_blank" rel="noopener">{{ icon("file") }}Preview my quote</a>
+      <p class="hint">Save first, then preview: it shows a made-up quote in your saved style.</p>
+      {% endif %}
+    </div>
+  </details>
+
+  <details class="fold stack"{% if all_open %} open{% endif %}>
+    <summary>{{ icon("star") }}Reviews <span class="peek">{% if form.review_link %}Review link added{% else %}No review link yet{% endif %}</span></summary>
     <div class="field">
-      <label for="address">Business address <span class="hint">(one line each)</span></label>
-      <textarea id="address" name="address" rows="4" required>{{ form.address }}</textarea>
-    </div>
-    <div class="field">
-      <label for="bank_details">Bank details <span class="hint">(printed on invoices)</span></label>
-      <textarea id="bank_details" name="bank_details" rows="4" required>{{ form.bank_details }}</textarea>
-    </div>
-    <div class="field">
-      <label for="contact">Phone or email for customers</label>
-      <input id="contact" name="contact" type="text" value="{{ form.contact }}">
-    </div>
-    <div class="field">
-      <label for="payment_days">Days to pay</label>
-      <input id="payment_days" name="payment_days" type="text" inputmode="numeric" value="{{ form.payment_days }}">
-    </div>
-    <div class="field wide">
-      <div class="notice" style="margin: 0; font-weight: 400;">Your next invoice will be <strong>{{ next_invoice }}</strong>, and your next quote <strong>{{ next_quote }}</strong>.</div>
-    </div>
-    <div class="field">
-      <label for="last_invoice">Already send your own invoices? <span class="hint">Your last invoice number</span></label>
-      <input id="last_invoice" name="last_invoice" type="text" inputmode="numeric" placeholder="Leave blank if not" value="">
-    </div>
-    <div class="field">
-      <label for="last_quote">Already send your own quotes? <span class="hint">Your last quote number</span></label>
-      <input id="last_quote" name="last_quote" type="text" inputmode="numeric" placeholder="Leave blank if not" value="">
-    </div>
-    <div class="field">
-      <label for="ref_letters">Reference letters <span class="hint">(2 to 4, like SP)</span></label>
-      <input id="ref_letters" name="ref_letters" type="text" value="{{ form.ref_letters }}" maxlength="4">
-    </div>
-    <div class="field">
-      <label for="brand_colour">Your colour <span class="hint">(on your quotes and invoices)</span></label>
-      <input id="brand_colour" name="brand_colour" type="color" value="{{ form.brand_colour }}">
-    </div>
-    <div class="field wide">
       <label for="review_link">Google review link <span class="hint">(optional: Jack asks happy customers for a review)</span></label>
-      <input id="review_link" name="review_link" type="text" inputmode="url" value="{{ form.review_link }}" placeholder="https://g.page/r/...">
+      <input id="review_link" name="review_link" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"
+             value="{{ form.review_link }}" placeholder="https://g.page/r/...">
     </div>
+  </details>
+
+  <div class="save-bar">
+    <span class="unsaved">{{ icon("alert", 16) }}Unsaved changes</span>
+    {% if has_details %}<span class="all-saved">{{ icon("check", 16) }}No unsaved changes</span>{% endif %}
+    <button type="submit">Save changes</button>
   </div>
-  <div class="fields two" style="margin-top: 14px;">
-    <div class="field wide">
-      <label>Style of your quotes and invoices</label>
-      <label style="font-weight: 400; display: flex; gap: 10px; align-items: flex-start; margin-bottom: 8px;">
-        <input type="radio" name="pdf_style" value="bold" style="margin-top: 4px;" {% if form.pdf_style != "clean" %}checked{% endif %}>
-        <span><strong>Bold</strong>: a coloured band across the top and a solid box for the total.</span>
-      </label>
-      <label style="font-weight: 400; display: flex; gap: 10px; align-items: flex-start;">
-        <input type="radio" name="pdf_style" value="clean" style="margin-top: 4px;" {% if form.pdf_style == "clean" %}checked{% endif %}>
-        <span><strong>Clean</strong>: a white page with your colour on the headings. Uses less printer ink.</span>
-      </label>
-    </div>
-    <div class="field">
-      <label for="header_colour">Second colour <span class="hint">(the band and total box, Bold style)</span></label>
-      <input id="header_colour" name="header_colour" type="color" value="{{ form.header_colour }}">
-    </div>
-  </div>
-  <p class="muted" style="font-size:.8rem">Any colours work: if one would be hard to read, Jack darkens it just enough so it's readable.</p>
-  <div class="field" style="margin-top: 14px;">
-    <label style="font-weight: 400; display: flex; gap: 10px; align-items: flex-start;">
-      <input type="checkbox" name="show_breakdown" value="yes" style="margin-top: 4px;"
-             {% if form.show_breakdown in (True, "yes") %}checked{% endif %}>
-      <span><strong>Show a price for each part</strong> on quotes and invoices, like day rate × 3 and materials.
-        <span class="muted">Off: customers just see the total. Quotes where you typed the total always show just the total.</span></span>
-    </label>
-  </div>
-  <p class="muted" style="font-size:.8rem">If your bank details change, we text you to check it was you.</p>
-  <button type="submit">Save details</button>
-  {% if has_details %}
-  <p style="margin-bottom: 0;"><a href="/settings/preview.pdf" target="_blank" rel="noopener"><button class="light" type="button">Preview my quote</button></a></p>
-  <p class="muted" style="font-size:.8rem; margin-bottom: 0;">Save first, then preview: it shows a made-up quote in your saved style.</p>
-  {% endif %}
 </form>
+{# The logo buttons sit in the Look section but send these forms, as a form can't go inside another. #}
+<form id="logo-form" method="post" action="/settings/logo" enctype="multipart/form-data" hidden></form>
+<form id="logo-remove-form" method="post" action="/settings/logo/remove" data-confirm="Take your logo off your quotes and invoices?" hidden></form>
 
-<h2>Your logo</h2>
-<div class="card">
-  {% if has_logo %}
-  <p><img src="/settings/logo.png" alt="Your logo" style="max-height: 80px; max-width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 8px;"></p>
-  <form method="post" action="/settings/logo/remove" style="margin-bottom: 12px;">
-    <button class="quiet" type="submit">Remove logo</button>
-  </form>
-  {% endif %}
-  {% if has_details %}
-  <form method="post" action="/settings/logo" enctype="multipart/form-data">
-    <p class="muted" style="margin-top:0">A PNG or JPG, or a clear photo of your logo. It goes at the top of your quotes and invoices.</p>
-    <input type="file" name="logo" accept="image/png,image/jpeg,image/webp" required>
-    <p><button type="submit">{{ "Replace logo" if has_logo else "Upload logo" }}</button></p>
-  </form>
-  {% else %}
-  <p class="muted" style="margin:0">Save your details above first, then you can add your logo.</p>
-  {% endif %}
+<h2>Notifications</h2>
+<div class="card flush">
+  <div class="pref">
+    <div><strong>Missed-call alerts</strong><span>{% if alerts_on %}On WhatsApp{% else %}By text message{% endif %}</span></div>
+    <form method="post" action="/settings/preferences"><input type="hidden" name="setting" value="alerts">
+      <input type="hidden" name="on" value="{{ 'no' if alerts_on else 'yes' }}">
+      <button class="small light" type="submit">{{ "Use texts instead" if alerts_on else "Use WhatsApp" }}</button></form>
+  </div>
+  <div class="pref">
+    <div><strong>Day-before reminders</strong><span>{% if reminders_on %}On: customers get a text the day before their job{% else %}Off: customers aren't reminded{% endif %}</span></div>
+    <form method="post" action="/settings/preferences"><input type="hidden" name="setting" value="reminders">
+      <input type="hidden" name="on" value="{{ 'no' if reminders_on else 'yes' }}">
+      <button class="small light" type="submit">{{ "Turn off" if reminders_on else "Turn on" }}</button></form>
+  </div>
 </div>
 
-<h2>Your prices</h2>
-<div class="card">
-  <p style="margin-top:0">Jack uses your saved prices when he writes your quotes.</p>
-  <a href="/prices"><button type="button">See and change your prices</button></a>
+<h2>Prices</h2>
+<a class="card row-link" href="/prices">{{ icon("tag") }}
+  <span class="grow"><strong>Your prices</strong><span class="where">Jack uses them when he writes your quotes</span></span>{{ icon("chevron-right") }}</a>
+
+<h2>Account</h2>
+<div class="card flush">
+  <div class="pref">
+    <div><strong>{{ client.business_name }}</strong><span>Your Ask Jack number: <span class="num">{{ client.twilio_number | phone }}</span></span></div>
+  </div>
+  <div class="pref">
+    <div><strong>Your data</strong><span>Everything Jack keeps for you, as a spreadsheet</span></div>
+    <a class="btn small light" href="/download">{{ icon("download", 16) }}Download</a>
+  </div>
+  <div class="pref">
+    <div><strong>Log out</strong><span>On this phone or computer. Get a new link from Jack on WhatsApp.</span></div>
+    <form method="post" action="/logout"><button class="small light" type="submit">{{ icon("logout", 16) }}Log out</button></form>
+  </div>
 </div>
+
+<script>
+  // Save changes stays in reach and says when something's changed, a warning comes up before
+  // leaving with changes not saved, and the bank details stay hidden until Change is tapped.
+  (() => {
+    const form = document.getElementById("details-form");
+    const bar = form.querySelector(".save-bar");
+    let dirty = false;
+    const changed = (event) => {
+      if (event.target.form !== form) return;  // the logo picker belongs to its own form
+      dirty = true;
+      bar.classList.add("dirty");
+    };
+    form.addEventListener("input", changed);
+    form.addEventListener("change", changed);
+    form.addEventListener("submit", () => { dirty = false; });
+    // A box that needs filling in opens its section, so the browser can point to it.
+    form.addEventListener("invalid", (event) => {
+      const fold = event.target.closest("details");
+      if (fold) fold.open = true;
+      const box = event.target;
+      if (box.hidden) { box.hidden = false; const masked = form.querySelector("[data-masked]"); if (masked) masked.hidden = true; }
+    }, true);
+    addEventListener("beforeunload", (event) => {
+      if (dirty) { event.preventDefault(); event.returnValue = ""; }
+    });
+    const reveal = form.querySelector("[data-reveal]");
+    if (reveal) reveal.addEventListener("click", () => {
+      const box = document.getElementById("bank_details");
+      box.hidden = false;
+      form.querySelector("[data-masked]").hidden = true;
+      box.focus();
+    });
+  })();
+</script>
 {% endblock %}

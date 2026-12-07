@@ -22,6 +22,8 @@ from database import (
     get_quote_lines,
     save_pending_alert,
     whatsapp_alerts_on,
+    set_reminders,
+    set_whatsapp_alerts,
     quotes_to_book,
     quotes_to_invoice,
     SESSION_DAYS,
@@ -107,6 +109,10 @@ def flash_for(request):
         "details": "Your details are saved.",
         "logo": "Your logo is saved.",
         "logo_removed": "Your logo is removed.",
+        "alerts_on": "Missed-call alerts will come on WhatsApp.",
+        "alerts_off": "Missed-call alerts will come by text.",
+        "reminders_on": "Customers will get a reminder the day before their job.",
+        "reminders_off": "Day-before reminders to customers are off.",
         "price": "Price saved.",
         "added": f"{number} price{'' if number == 1 else 's'} saved.",
         "price_deleted": "Price deleted.",
@@ -997,7 +1003,32 @@ def settings_page(request, client, form=None, problem=""):
         request, "settings.html", client=client, tab="settings", form=form, problem=problem,
         has_details=details is not None, has_logo=bool(details and details.logo),
         next_invoice=invoice_label(next_invoice), next_quote=quote_label(next_quote),
+        # Shown hidden until Change is tapped, but never after a mistake, so they can see what they typed.
+        bank_ending="" if problem else bank_ending(form["bank_details"]),
+        alerts_on=whatsapp_alerts_on(client.id), reminders_on=client.reminders_on,
     )
+
+
+def bank_ending(bank_details):
+    """Return the last 4 digits in the bank details, to show them hidden like •••• 5678, or "" if there aren't 4."""
+    digits = re.sub(r"\D", "", bank_details or "")
+    return digits[-4:] if len(digits) >= 4 else ""
+
+
+@router.post("/settings/preferences")
+def save_preferences(request: Request, setting: str = Form(""), on: str = Form("")):
+    """The switches under Notifications: the same as ALERTS ON/OFF and REMINDERS ON/OFF on WhatsApp."""
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    turn_on = on == "yes"
+    if setting == "alerts":
+        set_whatsapp_alerts(client.id, turn_on)
+    elif setting == "reminders":
+        set_reminders(client.id, turn_on)
+    else:
+        return back_to("/settings", "none")
+    return back_to("/settings", f"{setting}_{'on' if turn_on else 'off'}")
 
 
 def start_from(last_typed, current):
