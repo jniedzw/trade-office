@@ -124,9 +124,9 @@ def flash_for(request):
         "quote_limit": "That's the most quotes for one day. Try again tomorrow.",
         "final": f"{quote_label(number)} is final. Send it to the customer, or make the invoice when the job's done.",
         "sent": f"{quote_label(number)} texted to the customer. Jack will tell you if they accept.",
-        "no_mobile": "Add their mobile under Phone and address, then tap Send to customer again.",
+        "no_mobile": "Add their mobile under Phone and address, then tap Send again.",
         "not_sent": "That text didn't go through, or they've replied STOP. Forward the PDF yourself.",
-        "invoiced": f"{invoice_label(number)} made. Tap Send to customer to text it to them.",
+        "invoiced": f"{invoice_label(number)} made. Tap Send invoice to text it to them.",
         "invoice_sent": f"{invoice_label(number)} texted to the customer.",
         "invoice_no_mobile": "Add their mobile under Phone and address on their page, then tap Send again.",
         "no_address": "Add their address under Phone and address, then tap Make invoice again.",
@@ -351,7 +351,7 @@ def customers(request: Request):
         return logged_out(request)
     return page(
         request, "customers.html", client=client, customers=customers_for(client.id), tab="customers",
-        day_name=lambda moment: day_name(to_uk(moment)),
+        short_date=lambda moment: short_date(to_uk(moment)),
     )
 
 
@@ -372,6 +372,24 @@ def uk_phone(text):
     return None
 
 
+def pretty_phone(phone):
+    """Return a UK number the way people write it, like +447700900123 -> 07700 900123.
+
+    Anything that isn't a +44 number comes back as it is.
+    """
+    if not phone or not phone.startswith("+44") or len(phone) != 13:
+        return phone or ""
+    number = "0" + phone[3:]
+    if number.startswith("02"):  # London, Cardiff, Belfast: 020 7946 0018
+        return f"{number[:3]} {number[3:7]} {number[7:]}"
+    if number.startswith(("011", "03")) or (number.startswith("01") and number[3] == "1"):  # 0151 496 0000
+        return f"{number[:4]} {number[4:7]} {number[7:]}"
+    return f"{number[:5]} {number[5:]}"  # mobiles and most landlines: 07700 900123, 01632 960000
+
+
+templates.env.filters["phone"] = pretty_phone
+
+
 @router.get("/customers/{customer_id}", response_class=HTMLResponse)
 def customer_page(request: Request, customer_id: int, saved: str = "", problem: str = ""):
     """One customer: their details, notes, and every job, quote and invoice."""
@@ -382,10 +400,16 @@ def customer_page(request: Request, customer_id: int, saved: str = "", problem: 
     if customer is None:
         return page(request, "message.html", status_code=404, client=client,
                     heading="Customer not found", text="They may have been removed.")
+    # Overdue and due dates the same way as on Money and the PDF.
+    figures = money_figures(client)
+    days_to_pay, now = figures["days_to_pay"], now_utc()
+    late = {invoice["id"]: max(1, (now - invoice["time"]).days - days_to_pay) for invoice in figures["overdue"]}
     return page(
         request, "customer.html", client=client, customer=customer, tab="customers",
-        saved=saved, problem=problem, money=money, quote_label=quote_label,
+        saved=saved, problem=problem, money=money, quote_label=quote_label, late=late,
         invoice_label=invoice_label, day_name=lambda moment: day_name(to_uk(moment)),
+        short_date=lambda moment: short_date(to_uk(moment)),
+        due=lambda invoice: short_date(invoice.time + timedelta(days=days_to_pay)),
     )
 
 
@@ -508,12 +532,16 @@ def new_quote(request: Request, customer_name: str = Form(""), words: str = Form
 
 
 @router.get("/new/job", response_class=HTMLResponse)
-def new_job_page(request: Request, customer: int = 0):
+def new_job_page(request: Request, customer: int = 0, new: str = ""):
+    """The New job form. From + then New customer it's the same form, headed New customer:
+    a customer is added with their first job."""
     client = logged_in_client(request)
     if client is None:
         return logged_out(request)
     who = known_customer(client, customer)
-    return page(request, "new_job.html", client=client, tab="calendar", customers=customers_for(client.id), who=who)
+    adding = new == "customer" and who is None
+    return page(request, "new_job.html", client=client, tab="customers" if adding or who else "calendar",
+                customers=customers_for(client.id), who=who, adding=adding)
 
 
 @router.post("/new/job")

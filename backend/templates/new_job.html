@@ -1,8 +1,15 @@
 {% extends "base.html" %}
-{% block title %}New job · {{ client.business_name }}{% endblock %}
+{% block title %}{{ "New customer" if adding else "New job" }} · {{ client.business_name }}{% endblock %}
 {% block content %}
-<p><a href="{{ '/customers/%d' % who.id if who else '/me' }}" class="muted">← Back</a></p>
-<p class="head-title">New job</p>
+{% if who %}<a class="back" href="/customers/{{ who.id }}">{{ icon("chevron-left") }}{{ who.name }}</a>
+{% elif adding %}<a class="back" href="/customers">{{ icon("chevron-left") }}Customers</a>
+{% else %}<a class="back" href="/calendar">{{ icon("chevron-left") }}Calendar</a>{% endif %}
+<div class="page-head">
+  <div>
+    <h1>{{ "New customer" if adding else "New job" }}</h1>
+    {% if adding %}<p class="sub">Add them with their first job. They'll be in Customers from then on.</p>{% endif %}
+  </div>
+</div>
 <form class="card" method="post" action="/new/job" style="margin-top:12px">
   <div class="fields">
     <div class="field">

@@ -1,128 +1,171 @@
 {% extends "base.html" %}
 {% block title %}{{ customer.name }} · {{ client.business_name }}{% endblock %}
 {% block content %}
-<style>.quote-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }</style>
-<p><a href="/customers" class="muted">← All customers</a></p>
-{% from "contact.html" import contact_chips %}
-<div class="card">
-  <p class="head-title">{{ customer.name }}</p>
-  <p class="muted" style="margin:2px 0 0">{{ customer.jobs }} job{{ "" if customer.jobs == 1 else "s" }} · last seen {{ day_name(customer.last_seen) }}</p>
-  {{ contact_chips(customer.phone, customer.address) }}
-  <div class="head-buttons">
-    <a href="/new/quote?customer={{ customer.id }}"><button type="button">New quote</button></a>
-    <a href="/new/job?customer={{ customer.id }}"><button type="button" class="light">New job</button></a>
-  </div>
-</div>
-
-{% if saved %}<div class="notice">Saved.</div>{% endif %}
-{% if problem == "phone" %}<div class="problem">That doesn't look like a UK phone number, like 07700 900123. Nothing was changed.</div>{% endif %}
-
+{# One customer: who they are and how to reach them at the top, then their jobs, quotes and
+   invoices, then notes and contact details to change. On a computer the lists sit on the right. #}
+{% set address = (customer.address or "") | replace("\n", ", ") %}
+{% set here = "/customers/" ~ customer.id %}
 {% set invoiced = customer.invoice_list | map(attribute="1.id") | list %}
 {% set open_jobs = customer.job_list | selectattr("status", "in", ["logged", "quoted", "booked"]) | list %}
 {% set open_quotes = customer.quote_list | rejectattr("id", "in", invoiced) | list %}
 {% set unpaid = customer.invoice_list | map(attribute="0") | selectattr("paid_at", "none") | list %}
 
-<details class="fold"{% if open_jobs %} open{% endif %}>
-<summary>Jobs <span class="peek">{% if open_jobs %}{{ open_jobs | length }} open{% else %}{{ customer.job_list | length }} done or closed{% endif %}</span></summary>
-<div>
-  {% for job in customer.job_list %}
-  <div class="job money-line">
-    <span><a class="name" href="/jobs/{{ job.number }}">{{ job.work }}</a>{% if job.starts_at %}<br><span class="muted">Booked {{ day_name(job.starts_at) }}</span>{% endif %}</span>
-    <span><span class="tag{% if job.status in ('done', 'invoiced', 'paid') %} done{% endif %}">{{ job.status | capitalize }}</span>
-      {% if job.number %}<span class="tag">J{{ job.number }}</span>{% endif %}
-      {% if not job.done_at and job.status in ("logged", "quoted", "booked") %}
-      <form class="inline" method="post" action="/jobs/{{ job.number }}/done"><input type="hidden" name="back" value="/customers/{{ customer.id }}">
-        <button class="small" type="submit">Job done</button></form>
-      {% endif %}</span>
+<a class="back" href="/customers">{{ icon("chevron-left") }}Customers</a>
+
+{% if saved %}<div class="notice">Saved.</div>{% endif %}
+{% if problem == "phone" %}<div class="problem">That doesn't look like a UK phone number, like 07700 900123. Nothing was changed.</div>{% endif %}
+
+<div class="profile">
+  <div class="card profile-head">
+    <h1>{{ customer.name }}</h1>
+    <p class="sub">{{ customer.jobs }} job{{ "s" if customer.jobs != 1 }} · last seen {{ short_date(customer.last_seen) }}</p>
+    <ul class="contact-lines">
+      <li>{{ icon("phone", 18) }}{% if customer.phone %}<a class="num" href="tel:{{ customer.phone }}">{{ customer.phone | phone }}</a>
+        {% else %}<a class="muted" href="#details" data-open>Add a phone number</a>{% endif %}</li>
+      <li>{{ icon("pin", 18) }}{% if address %}<span>{{ address }}</span>
+        {% else %}<a class="muted" href="#details" data-open>Add an address</a>{% endif %}</li>
+      {% if customer.notes %}<li>{{ icon("file", 18) }}<span>{{ customer.notes | truncate(140) }}</span></li>{% endif %}
+    </ul>
+    <div class="toolbar compact">
+      {% if customer.phone %}<a href="tel:{{ customer.phone }}">{{ icon("phone") }}Call</a>{% endif %}
+      {% if address %}<a href="https://www.google.com/maps/search/?api=1&query={{ address | urlencode }}">{{ icon("pin") }}Directions</a>{% endif %}
+      <a href="/new/job?customer={{ customer.id }}">{{ icon("job") }}New job</a>
+      <a class="main" href="/new/quote?customer={{ customer.id }}">{{ icon("quote") }}New quote</a>
+    </div>
   </div>
-  {% else %}
-  <p class="muted">No jobs yet.</p>
-  {% endfor %}
+
+  <div class="profile-lists">
+    <details class="fold"{% if open_jobs %} open{% endif %}>
+      <summary>{{ icon("job") }}Jobs <span class="peek">{% if open_jobs %}{{ open_jobs | length }} open{% elif customer.job_list %}all done or closed{% else %}none yet{% endif %}</span></summary>
+      <div>
+        {% for job in customer.job_list %}
+        <div class="item">
+          <a class="title" href="/jobs/{{ job.number }}">{{ job.work }}</a>
+          <span class="amount"><span class="tag">J{{ job.number }}</span></span>
+          <div class="meta">
+            {% if job.status in ("done", "invoiced", "paid") %}<span class="badge paid">{{ icon("check", 14) }}{{ job.status | capitalize }}</span>
+            {% elif job.status == "booked" %}<span class="badge">{{ icon("calendar", 14) }}Booked</span>
+            {% else %}<span class="badge draft">{{ job.status | capitalize }}</span>{% endif %}
+            {% if job.starts_at and job.status not in ("cancelled",) %}<span>{{ day_name(job.starts_at) }}</span>{% endif %}
+          </div>
+          {% if not job.done_at and job.status in ("logged", "quoted", "booked") %}
+          <div class="acts">
+            <form method="post" action="/jobs/{{ job.number }}/done"><input type="hidden" name="back" value="{{ here }}">
+              <button class="small" type="submit">{{ icon("check", 16) }}Job done</button></form>
+          </div>
+          {% endif %}
+        </div>
+        {% else %}
+        <p class="muted">No jobs yet.</p>
+        {% endfor %}
+      </div>
+    </details>
+
+    <details class="fold"{% if open_quotes %} open{% endif %}>
+      <summary>{{ icon("quote") }}Quotes <span class="peek">{% if open_quotes %}{{ open_quotes | length }} not invoiced yet{% elif customer.quote_list %}all invoiced{% else %}none yet{% endif %}</span></summary>
+      <div>
+        {% for quote in customer.quote_list %}
+        {% set to = here ~ "/quotes/" ~ quote.number %}
+        <div class="item">
+          <a class="title" href="{% if quote.id in invoiced %}/my/quotes/{{ quote.id }}.pdf{% else %}/quote/{{ quote.number }}{% endif %}">{{ quote.title }}</a>
+          <span class="amount num">{% if quote.total_pence %}{{ money(quote.total_pence) }}{% else %}<span class="muted">No price yet</span>{% endif %}</span>
+          <div class="meta">
+            <span class="tag">{{ quote_label(quote.number) }}</span>
+            {% if quote.id in invoiced %}<span class="badge paid">{{ icon("check", 14) }}Invoiced</span>
+            {% elif quote.accepted_at %}<span class="badge paid">{{ icon("check", 14) }}Accepted {{ day_name(quote.accepted_at) }}</span>
+            {% elif quote.sent_at %}<span class="badge awaiting">{{ icon("clock", 14) }}Sent {{ day_name(quote.sent_at) }}</span><span>No answer yet</span>
+            {% elif quote.status == "final" %}<span class="badge draft">Final, not sent</span>
+            {% else %}<span class="badge draft">Draft</span>{% endif %}
+          </div>
+          {% if quote.status == "draft" and not quote.total_pence %}
+          <div class="acts"><a class="btn small" href="/quote/{{ quote.number }}">{{ icon("plus", 16) }}Add costs</a></div>
+          {% elif quote.status == "draft" %}
+          <div class="acts">
+            <form method="post" action="{{ to }}/final"><button class="small" type="submit">{{ icon("check", 16) }}Make final</button></form>
+            <a class="btn small light" href="/quote/{{ quote.number }}">{{ icon("edit", 16) }}Change</a>
+          </div>
+          {% elif quote.status == "final" and quote.id not in invoiced %}
+          <div class="acts">
+            {% if not quote.sent_at %}<form method="post" action="{{ to }}/send"><button class="small" type="submit">{{ icon("send", 16) }}Send quote</button></form>{% endif %}
+            <form method="post" action="{{ to }}/invoice"><button class="small{% if not quote.sent_at %} light{% endif %}" type="submit">{{ icon("invoice", 16) }}Make invoice</button></form>
+          </div>
+          {% endif %}
+        </div>
+        {% else %}
+        <p class="muted">No quotes yet.</p>
+        {% endfor %}
+      </div>
+    </details>
+
+    <details class="fold"{% if unpaid %} open{% endif %}>
+      <summary>{{ icon("invoice") }}Invoices <span class="peek">{% if unpaid %}{{ unpaid | length }} unpaid{% elif customer.invoice_list %}all paid{% else %}none yet{% endif %}</span></summary>
+      <div>
+        {% for invoice, quote in customer.invoice_list %}
+        {% set label = invoice_label(invoice.number) %}
+        <div class="item">
+          <a class="title" href="/my/invoices/{{ invoice.id }}.pdf">{{ label }}</a>
+          <span class="amount num">{{ money(quote.total_pence) }}</span>
+          <div class="meta">
+            {% if invoice.paid_at %}<span class="badge paid">{{ icon("check", 14) }}Paid</span><span>{{ short_date(invoice.paid_at) }}</span>
+            {% elif invoice.id in late %}<span class="badge overdue">{{ icon("alert", 14) }}Overdue</span>
+              <span class="late">{{ late[invoice.id] }} day{{ "s" if late[invoice.id] != 1 }} overdue</span>
+            {% else %}<span class="badge awaiting">{{ icon("clock", 14) }}Awaiting payment</span><span>Due {{ due(invoice) }}</span>{% endif %}
+            {% if not invoice.paid_at %}<span>{% if invoice.sent_at %}Sent {{ day_name(invoice.sent_at) }}{% else %}Not sent yet{% endif %}</span>{% endif %}
+          </div>
+          {% if not invoice.paid_at %}
+          <div class="acts">
+            {% if not invoice.sent_at %}<form method="post" action="/invoices/{{ invoice.number }}/send"><input type="hidden" name="back" value="{{ here }}">
+              <button class="small" type="submit">{{ icon("send", 16) }}Send invoice</button></form>{% endif %}
+            <form method="post" action="/invoices/{{ invoice.number }}/paid" data-confirm="Mark {{ label }} as paid? That's {{ money(quote.total_pence) }} from {{ customer.name }}.">
+              <input type="hidden" name="back" value="{{ here }}">
+              <button class="small{% if not invoice.sent_at %} light{% endif %}" type="submit">{{ icon("check", 16) }}Mark as paid</button></form>
+          </div>
+          {% endif %}
+        </div>
+        {% else %}
+        <p class="muted">No invoices yet.</p>
+        {% endfor %}
+      </div>
+    </details>
+  </div>
+
+  <div class="profile-about">
+    <h2>About them</h2>
+    <details class="fold"{% if saved == "notes" %} open{% endif %}>
+      <summary>Notes <span class="peek">{{ customer.notes or "Gate codes, parking…" }}</span></summary>
+      <form method="post" action="/customers/{{ customer.id }}/notes">
+        <div class="field">
+          <label for="notes">Anything worth remembering <span class="hint">(like a gate code or where to park)</span></label>
+          <textarea id="notes" name="notes" rows="4" maxlength="2000">{{ customer.notes }}</textarea>
+        </div>
+        <p class="hint">Only what you need for the job. Nothing about their health, and nothing you wouldn't want them to read.</p>
+        <button type="submit">Save notes</button>
+      </form>
+    </details>
+
+    <details class="fold" id="details"{% if saved == "details" or problem %} open{% endif %}>
+      <summary><span class="nowrap">Phone and address</span> <span class="peek">{{ customer.phone | phone }}{% if customer.phone and address %} · {% endif %}{{ address }}</span></summary>
+      <form method="post" action="/customers/{{ customer.id }}/details">
+        <div class="fields">
+          <div class="field">
+            <label for="phone">Phone</label>
+            <input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="off" value="{{ customer.phone | phone }}">
+          </div>
+          <div class="field">
+            <label for="address">Address <span class="hint">(one line each)</span></label>
+            <textarea id="address" name="address" rows="3" autocapitalize="words">{{ customer.address or '' }}</textarea>
+          </div>
+        </div>
+        <p class="hint">Changes go on their open jobs too. Sent invoices stay as they were.</p>
+        <button type="submit">Save details</button>
+      </form>
+    </details>
+  </div>
 </div>
-</details>
-
-<details class="fold"{% if open_quotes %} open{% endif %}>
-<summary>Quotes <span class="peek">{% if open_quotes %}{{ open_quotes | length }} not invoiced yet{% elif customer.quote_list %}all invoiced{% else %}none yet{% endif %}</span></summary>
-<div>
-  {% for quote in customer.quote_list %}
-  <div class="job">
-    <div class="money-line">
-      <span><a class="name" href="{% if quote.id in invoiced %}/my/quotes/{{ quote.id }}.pdf{% else %}/quote/{{ quote.number }}{% endif %}">{{ quote.title }}</a><br><span class="muted">
-        {% if quote.id in invoiced %}Invoiced{% elif quote.accepted_at %}Accepted {{ day_name(quote.accepted_at) }}{% elif quote.sent_at %}Sent {{ day_name(quote.sent_at) }}, no answer yet{% else %}{{ quote.status | capitalize }}, not sent{% endif %}</span></span>
-      <span><strong>{{ money(quote.total_pence) if quote.total_pence else "No price yet" }}</strong> <span class="tag">{{ quote_label(quote.number) }}</span></span>
-    </div>
-    {% set to = "/customers/" ~ customer.id ~ "/quotes/" ~ quote.number %}
-    {% if quote.status == "draft" and not quote.total_pence %}
-    <div class="quote-buttons"><form class="inline" method="get" action="/quote/{{ quote.number }}"><button class="small" type="submit">Add costs</button></form></div>
-    {% elif quote.status == "draft" %}
-    <div class="quote-buttons"><form class="inline" method="post" action="{{ to }}/final"><button class="small" type="submit">Make final</button></form>
-      <form class="inline" method="get" action="/quote/{{ quote.number }}"><button class="small" type="submit">Change</button></form></div>
-    {% elif quote.status == "final" and quote.id not in invoiced %}
-    <div class="quote-buttons">
-      {% if not quote.sent_at %}<form class="inline" method="post" action="{{ to }}/send"><button class="small" type="submit">Send to customer</button></form>{% endif %}
-      <form class="inline" method="post" action="{{ to }}/invoice"><button class="small" type="submit">Make invoice</button></form>
-    </div>
-    {% endif %}
-  </div>
-  {% else %}
-  <p class="muted">No quotes yet.</p>
-  {% endfor %}
-</div>
-</details>
-
-<details class="fold"{% if unpaid %} open{% endif %}>
-<summary>Invoices <span class="peek">{% if unpaid %}{{ unpaid | length }} unpaid{% elif customer.invoice_list %}all paid{% else %}none yet{% endif %}</span></summary>
-<div>
-  {% for invoice, quote in customer.invoice_list %}
-  <div class="job">
-    <div class="money-line">
-      <span><a class="name" href="/my/invoices/{{ invoice.id }}.pdf">{{ invoice_label(invoice.number) }}</a>: {{ money(quote.total_pence) }}</span>
-      {% if invoice.paid_at %}<span class="tag done">Paid {{ day_name(invoice.paid_at) }}</span>{% else %}
-      <span><span class="tag late">Unpaid</span>{% if invoice.sent_at %} <span class="tag">Sent {{ day_name(invoice.sent_at) }}</span>{% endif %}</span>{% endif %}
-    </div>
-    {% if not invoice.paid_at %}
-    <div class="quote-buttons">
-      {% if not invoice.sent_at %}<form class="inline" method="post" action="/invoices/{{ invoice.number }}/send"><input type="hidden" name="back" value="/customers/{{ customer.id }}">
-        <button class="small" type="submit">Send to customer</button></form>{% endif %}
-      <form class="inline" method="post" action="/invoices/{{ invoice.number }}/paid"><input type="hidden" name="back" value="/customers/{{ customer.id }}">
-        <button class="small" type="submit">Mark as paid</button></form>
-    </div>
-    {% endif %}
-  </div>
-  {% else %}
-  <p class="muted">No invoices yet.</p>
-  {% endfor %}
-</div>
-</details>
-
-<h2 style="margin-top:22px">About them</h2>
-<details class="fold"{% if saved == "notes" %} open{% endif %}>
-<summary>Notes <span class="peek">{{ customer.notes or "Gate codes, parking…" }}</span></summary>
-<form method="post" action="/customers/{{ customer.id }}/notes">
-  <div class="field">
-    <label for="notes">Anything worth remembering <span class="hint">(like a gate code or where to park)</span></label>
-    <textarea id="notes" name="notes" rows="4" maxlength="2000">{{ customer.notes }}</textarea>
-  </div>
-  <p class="hint muted" style="font-size:.8rem">Only what you need for the job. Nothing about their health, and nothing you wouldn't want them to read.</p>
-  <button type="submit">Save notes</button>
-</form>
-</details>
-
-<details class="fold"{% if saved == "details" or problem %} open{% endif %}>
-<summary><span style="white-space:nowrap">Phone and address</span> <span class="peek">{{ customer.phone or "" }}{% if customer.phone and customer.address %} · {% endif %}{{ (customer.address or "") | replace('\n', ', ') }}</span></summary>
-<form method="post" action="/customers/{{ customer.id }}/details">
-  <div class="fields">
-    <div class="field">
-      <label for="phone">Phone</label>
-      <input id="phone" name="phone" type="text" inputmode="tel" autocomplete="off" value="{{ customer.phone or '' }}">
-    </div>
-    <div class="field">
-      <label for="address">Address <span class="hint">(one line each)</span></label>
-      <textarea id="address" name="address" rows="3">{{ customer.address or '' }}</textarea>
-    </div>
-  </div>
-  <p class="muted" style="font-size:.8rem">Changes go on their open jobs too. Sent invoices stay as they were.</p>
-  <button type="submit">Save details</button>
-</form>
-</details>
+<script>
+  // "Add a phone number" opens the Phone and address section it points to.
+  for (const link of document.querySelectorAll("[data-open]")) {
+    link.addEventListener("click", () => { document.getElementById("details").open = true; });
+  }
+</script>
 {% endblock %}

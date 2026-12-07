@@ -1,42 +1,76 @@
 {% extends "base.html" %}
 {% block title %}Customers · {{ client.business_name }}{% endblock %}
 {% block content %}
-{% from "contact.html" import contact_chips %}
-<h2>Customers{% if customers %} ({{ customers | length }}){% endif %}</h2>
-{% if customers %}
-<input type="search" id="find" placeholder="Search by name, address or number" aria-label="Search customers">
-{% endif %}
-<div class="card">
-  {% for customer in customers %}
-  <div class="job customer">
-    <a href="/customers/{{ customer.id }}" class="row-link">
-      <span class="grow">
-        <strong>{{ customer.name }}</strong>
-        {% if customer.address %}<span class="where" style="display:block">{{ customer.address | replace('\n', ', ') }}</span>{% endif %}
-        {% if customer.notes %}<span class="where" style="display:block">{{ customer.notes | truncate(60) }}</span>{% endif %}
-        <span class="where" style="display:block">{{ customer.jobs }} job{{ "" if customer.jobs == 1 else "s" }} · last {{ day_name(customer.last_seen) }}</span>
-      </span>
-      <span class="chevron-sm" aria-hidden="true">›</span>
-    </a>
-    {{ contact_chips(customer.phone, customer.address) }}
+{# Every customer, from their jobs and quotes, most recent first. Search runs on the phone:
+   nothing typed here leaves it. #}
+<div class="page-head">
+  <div>
+    <h1>Customers</h1>
+    {% if customers %}<p class="sub" id="shown">{{ customers | length }} customer{{ "s" if customers | length != 1 }}</p>{% endif %}
   </div>
-  {% else %}
-  <p class="muted">No customers yet. Log a job on WhatsApp and they'll show here.</p>
+  <a class="btn" href="/new/job?new=customer">{{ icon("user-plus") }}New customer</a>
+</div>
+
+{% if customers %}
+<div class="search">
+  {{ icon("search") }}
+  <input type="search" id="find" placeholder="Name, address, postcode or phone" aria-label="Search customers"
+         autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+</div>
+<div class="cust-grid">
+  {% for customer in customers %}
+  {% set address = (customer.address or "") | replace("\n", ", ") %}
+  <div class="cust" data-search="{{ [customer.name, address, customer.notes or '', customer.phone or '', customer.phone | phone] | join(' ') }}">
+    <a class="cust-main" href="/customers/{{ customer.id }}">
+      <span class="name-line"><strong>{{ customer.name }}</strong>
+        <span class="meta">{{ customer.jobs }} job{{ "s" if customer.jobs != 1 }}</span></span>
+      {% if address %}<span class="line">{{ address }}</span>{% endif %}
+      <span class="line">{% if customer.phone %}<span class="num">{{ customer.phone | phone }}</span> · {% endif %}Last seen {{ short_date(customer.last_seen) }}</span>
+      {% if customer.notes %}<span class="line note">{{ customer.notes | truncate(70) }}</span>{% endif %}
+    </a>
+    <div class="toolbar compact">
+      {% if customer.phone %}<a href="tel:{{ customer.phone }}" aria-label="Call {{ customer.name }}">{{ icon("phone") }}Call</a>{% endif %}
+      {% if address %}<a href="https://www.google.com/maps/search/?api=1&query={{ address | urlencode }}" aria-label="Directions to {{ customer.name }}">{{ icon("pin") }}Directions</a>{% endif %}
+      <a href="/customers/{{ customer.id }}" aria-label="History for {{ customer.name }}">{{ icon("history") }}History</a>
+      <a href="/new/job?customer={{ customer.id }}" aria-label="New job for {{ customer.name }}">{{ icon("plus") }}New job</a>
+    </div>
+  </div>
   {% endfor %}
-  <p class="muted" id="none" hidden>No customers match that.</p>
+</div>
+<div class="card empty" id="none" hidden>
+  <div class="empty-icon">{{ icon("search", 24) }}</div>
+  <h3>No customers match that</h3>
+  <p>Try part of their name, street, postcode or phone number.</p>
 </div>
 <script>
-  // Hides the customers that don't match what's typed. Nothing leaves the phone.
-  const find = document.getElementById("find");
-  if (find) find.addEventListener("input", () => {
-    const words = find.value.trim().toLowerCase();
-    let shown = 0;
-    for (const row of document.querySelectorAll(".customer")) {
-      const match = row.textContent.toLowerCase().includes(words);
-      row.hidden = !match;
-      shown += match;
-    }
-    document.getElementById("none").hidden = shown > 0;
-  });
+  // Shows only the customers that match what's typed. Names and streets match word by word,
+  // so "mrs" finds Mrs Jones but not Mr Smith. In numbers and postcodes spaces don't matter,
+  // so "l18 2ab", "L182AB", "07700 900111" and "+447700900111" all find the same person.
+  (() => {
+    const find = document.getElementById("find");
+    const words = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const flat = (text) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const rows = [...document.querySelectorAll(".cust")].map((row) => [row, ` ${words(row.dataset.search)} `, flat(row.dataset.search)]);
+    const shown = document.getElementById("shown"), total = rows.length;
+    find.addEventListener("input", () => {
+      const typed = words(find.value), squashed = flat(find.value), number = /[0-9]/.test(squashed);
+      let count = 0;
+      for (const [row, text, digits] of rows) {
+        row.hidden = typed !== "" && !text.includes(typed) && !(number && digits.includes(squashed));
+        count += !row.hidden;
+      }
+      document.getElementById("none").hidden = count > 0;
+      document.querySelector(".cust-grid").hidden = count === 0;
+      shown.textContent = typed ? `${count} of ${total}` : `${total} customer${total === 1 ? "" : "s"}`;
+    });
+  })();
 </script>
+{% else %}
+<div class="card empty">
+  <div class="empty-icon">{{ icon("customers", 24) }}</div>
+  <h3>No customers yet</h3>
+  <p>Customers show here when you log a job or make a quote for them.</p>
+  <a class="btn light auto" href="/new/job?new=customer">{{ icon("user-plus") }}Add a customer</a>
+</div>
+{% endif %}
 {% endblock %}

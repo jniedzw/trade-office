@@ -349,6 +349,76 @@ def test_uk_phone():
         assert web.uk_phone(bad) is None, bad
 
 
+def test_pretty_phone():
+    assert web.pretty_phone("+447700900123") == "07700 900123"
+    assert web.pretty_phone("+441514960000") == "0151 496 0000"
+    assert web.pretty_phone("+442079460018") == "020 7946 0018"
+    assert web.pretty_phone("+441134960000") == "0113 496 0000"
+    assert web.pretty_phone("+441632960000") == "01632 960000"
+    assert web.pretty_phone("+443001234567") == "0300 123 4567"
+    # Anything else is shown as it was saved.
+    assert web.pretty_phone("+12125550100") == "+12125550100" and web.pretty_phone(None) == ""
+
+
+def test_customer_cards_have_call_directions_history_and_new_job(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_job(1, "Mrs Jones", "Radiator", customer_phone="+447700900123", address="12 Test Road\nL18 2AB")
+    database.save_quote(1, "Mr Smith", "Boiler service", "BS", 8500)
+
+    text = client.get("/customers", headers=as_cookie(log_in())).text
+    cards = {card.split("<strong>")[1].split("<")[0]: card for card in text.split('<div class="cust"')[1:]}
+    jones, smith = cards["Mrs Jones"], cards["Mr Smith"]
+    number = customer_id()
+
+    assert "07700 900123" in jones and "12 Test Road, L18 2AB" in jones and "1 job</span>" in jones
+    assert 'href="tel:+447700900123"' in jones and "query=12%20Test%20Road%2C%20L18%202AB" in jones
+    assert f'href="/customers/{number}" aria-label="History for Mrs Jones"' in jones
+    assert f'href="/new/job?customer={number}"' in jones
+    # Search finds them however the number or postcode is typed, so both ways are in what it searches.
+    assert "+447700900123 07700 900123" in jones.split(">")[0]
+    # No phone or address, no Call or Directions, but History and New job are always there.
+    assert "tel:" not in smith and "maps" not in smith and "History for Mr Smith" in smith
+    assert 'href="/new/job?new=customer"' in text
+
+
+def test_no_customers_yet(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+
+    text = client.get("/customers", headers=as_cookie(log_in())).text
+
+    assert "No customers yet" in text and 'id="find"' not in text
+
+
+def test_new_customer_is_the_new_job_form_headed_new_customer(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+
+    adding = client.get("/new/job?new=customer", headers=cookie).text
+    assert "<h1>New customer</h1>" in adding and 'action="/new/job"' in adding
+    assert 'href="/customers" aria-current="page"' in adding
+    assert "<h1>New job</h1>" in client.get("/new/job", headers=cookie).text
+
+
+def test_customer_page_has_their_buttons_at_the_top_and_asks_before_mark_as_paid(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_job(1, "Mrs Jones", "Radiator", customer_phone="+447700900123", address="12 Test Road")
+    invoice = database.save_invoice(1, database.save_quote(1, "Mrs Jones", "New radiator", "NR", 42000), "12 Test Road")
+    age_invoice(invoice.id, 20)
+    database.save_job(1, "Mr Smith", "Boiler")
+    cookie = as_cookie(log_in())
+
+    text = client.get(f"/customers/{customer_id()}", headers=cookie).text
+    top = text.split('class="profile-lists"')[0]
+    assert "07700 900123" in top and 'href="tel:+447700900123"' in top and "query=12%20Test%20Road" in top
+    assert f'href="/new/job?customer={customer_id()}"' in top and f'href="/new/quote?customer={customer_id()}"' in top
+    assert "6 days overdue" in text and "Not sent yet" in text
+    assert '''action="/invoices/1/paid" data-confirm="Mark INV-0001 as paid? That's £420.00 from Mrs Jones."''' in text
+
+    # Nothing to call or find yet: a link to add them instead.
+    smith = client.get(f"/customers/{customer_id('Mr Smith')}", headers=cookie).text
+    assert "Add a phone number" in smith and "Add an address" in smith and "tel:" not in smith
+
+
 def test_nobody_can_open_or_change_another_clients_customer(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
     add_other_client()
@@ -1054,11 +1124,11 @@ def test_final_send_and_invoice_from_the_customer_page(monkeypatch, tmp_path):
 
     final = flash_after(client.post(f"{path}/quotes/1/final", headers=cookie, follow_redirects=False), cookie)
     assert database.get_quote(1).status == "final"
-    assert "Q1 is final" in final and "Send to customer" in final and "Make invoice" in final
+    assert "Q1 is final" in final and "Send quote" in final and "Make invoice" in final
 
     sent = flash_after(client.post(f"{path}/quotes/1/send", headers=cookie, follow_redirects=False), cookie)
     assert texted == ["+447700900123"]
-    assert "Q1 texted to the customer" in sent and "Send to customer" not in sent
+    assert "Q1 texted to the customer" in sent and "Send quote" not in sent
 
     invoiced = flash_after(client.post(f"{path}/quotes/1/invoice", headers=cookie, follow_redirects=False), cookie)
     assert "INV-0001 made" in invoiced and "Make invoice" not in invoiced
