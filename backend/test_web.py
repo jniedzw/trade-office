@@ -585,17 +585,64 @@ def test_money_page(monkeypatch, tmp_path):
         quote_id = database.save_quote(1, name, "Work", "WK", pence)
         database.save_invoice(1, quote_id, "12 Test Road")
     database.mark_paid(1, 2)
+    cookie = as_cookie(log_in())
 
-    text = client.get("/money", headers=as_cookie(log_in())).text
+    text = client.get("/money", headers=cookie).text
+    assert 'Outstanding</span><span class="value">£1,250.50</span>' in text
+    assert 'Paid this month</span><span class="value">£85.00</span>' in text
+    assert 'Invoiced this month</span><span class="value">£1,335.50</span>' in text
+    assert 'href="/money?show=outstanding" aria-current="page">Outstanding <span class="count">1</span>' in text
+    assert "INV-0001" in text and "Awaiting payment" in text and "INV-0002" not in text
 
-    assert '<span class="big">£1,250.50</span><span class="small">owed to you' in text
-    assert '<span class="big">£85.00</span><span class="small">paid this month' in text
-    assert 'INV-0002</a>: Mr Smith, £85.00' in text
-    # Invoiced quotes are done with, so only the new draft is an open quote.
-    assert "No open quotes." in text
+    paid = client.get("/money?show=paid", headers=cookie).text
+    assert "INV-0002" in paid and ">Mr Smith</a>" in paid and "Paid</span>" in paid and "INV-0001" not in paid
+    # Invoiced quotes are done with, so there are no open quotes until a new one.
+    assert "No open quotes" in client.get("/money?show=quotes", headers=cookie).text
     database.save_quote(1, "Mr Khan", "New boiler", "BLR", 220000)
-    text = client.get("/money", headers=as_cookie(log_in())).text
-    assert ">New boiler</a>" in text and '<span class="tag">Draft</span>' in text and "Mrs Jones</strong>: " not in text
+    quotes = client.get("/money?show=quotes", headers=cookie).text
+    assert "New boiler" in quotes and "Draft</span>" in quotes and 'href="/quote/3"' in quotes
+    # Anything else in the address just shows the outstanding list.
+    assert 'href="/money?show=outstanding" aria-current="page"' in client.get("/money?show=nonsense", headers=cookie).text
+
+
+def test_money_puts_the_most_overdue_first_with_its_due_date(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    for name, days_old in [("Mrs Jones", 20), ("Mr Smith", 40), ("Ms Brown", 3)]:
+        invoice = database.save_invoice(1, database.save_quote(1, name, "Work", "WK", 10000), "12 Test Road")
+        age_invoice(invoice.id, days_old)
+    cookie = as_cookie(log_in())
+
+    text = client.get("/money?show=overdue", headers=cookie).text
+
+    assert 'Overdue <span class="count">2</span>' in text and "Ms Brown" not in text
+    assert text.index("Mr Smith") < text.index("Mrs Jones")
+    assert "26 days overdue" in text and "6 days overdue" in text
+    # The same due date as the PDF: the invoice date plus 14 days to pay.
+    due = database.get_invoice_by_number(1, 2).time + timedelta(days=14)
+    assert f"Due {due.day} {due:%b %Y}" in text
+
+
+def test_money_has_one_main_button_per_invoice(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_invoice(1, database.save_quote(1, "Mrs Jones", "Work", "WK", 10000), "12 Test Road")
+    sent = database.save_invoice(1, database.save_quote(1, "Mr Smith", "Work", "WK", 8500), "4 Test Lane")
+    with Session(database.engine) as session:
+        invoice = session.get(database.Invoice, sent.id)
+        invoice.sent_at = database.now_utc()
+        session.add(invoice)
+        session.commit()
+    cookie = as_cookie(log_in())
+
+    text = client.get("/money?show=outstanding", headers=cookie).text
+
+    # Not sent yet: Send is the main button. Sent: Mark as paid, which asks first.
+    first, second = text.split('<li class="inv">')[1:3]
+    assert 'action="/invoices/1/send"' in first and "Not sent yet" in first
+    assert 'action="/invoices/2/paid" data-confirm="Mark INV-0002 as paid? That&#39;s £85.00 from Mr Smith."' in second
+    assert "/invoices/2/send" not in second and 'value="/money?show=outstanding"' in second
+    # The button brings them back to the same list.
+    response = client.post("/invoices/2/paid", data={"back": "/money?show=overdue"}, headers=cookie, follow_redirects=False)
+    assert response.headers["location"] == "/money?show=overdue&did=paid&n=2"
 
 
 def test_download_gives_a_spreadsheet_file(monkeypatch, tmp_path):

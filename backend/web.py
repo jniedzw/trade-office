@@ -295,6 +295,7 @@ def money_figures(client):
         "invoiced_this_month_pence": sum(
             quote.total_pence for invoice, quote in invoices if to_uk(invoice.time).strftime("%Y-%m") == this_month
         ),
+        "invoices": invoices,
     }
 
 
@@ -739,36 +740,63 @@ def quote_make_final(request: Request, number: int):
     return back_to(f"/quote/{number}", "final", number)
 
 
+# The Money tab's lists, in the order of their filter chips.
+MONEY_VIEWS = {"outstanding": "Outstanding", "overdue": "Overdue", "paid": "Paid", "quotes": "Open quotes"}
+
+
+def short_date(day):
+    """Return a date like 14 Dec 2026, for lists."""
+    return f"{day.day} {day:%b %Y}"
+
+
 @router.get("/money", response_class=HTMLResponse)
-def money_page(request: Request):
+def money_page(request: Request, show: str = "outstanding"):
+    """Money: the totals, then one list at a time (outstanding, overdue, paid or open quotes)."""
     client = logged_in_client(request)
     if client is None:
         return logged_out(request)
-    days_to_pay = payment_days(client)
-    owed = [
+    show = show if show in MONEY_VIEWS else "outstanding"
+    figures = money_figures(client)
+    days_to_pay, now = figures["days_to_pay"], now_utc()
+    # Overdue is decided once, in money_figures, so the totals and the list always agree.
+    overdue_ids = {invoice["id"] for invoice in figures["overdue"]}
+    # Each customer's page, matched by name the same way the Customers tab matches them.
+    customer_ids = {database.name_key(customer["name"]): customer["id"] for customer in customers_for(client.id)}
+
+    def customer_id(name):
+        return customer_ids.get(database.name_key(name))
+
+    # Oldest first, which is also the most overdue first. The due date is worked out
+    # the same way as on the PDF: the invoice date plus the days to pay.
+    unpaid = [
         {
-            "number": invoice["number"],
-            "label": invoice_label(invoice["number"]),
-            "customer_name": invoice["customer_name"],
-            "amount": money(invoice["total_pence"]),
-            "overdue": (now_utc() - invoice["time"]).days - days_to_pay,
-            "sent": invoice["sent_at"] is not None,
+            "id": invoice["id"], "number": invoice["number"], "customer_name": invoice["customer_name"],
+            "customer_id": customer_id(invoice["customer_name"]), "pence": invoice["total_pence"],
+            "sent": invoice["sent_at"] is not None, "reminded_at": invoice["reminded_at"],
+            "due": short_date(invoice["time"] + timedelta(days=days_to_pay)),
+            "overdue": invoice["id"] in overdue_ids,
+            "days_late": max(1, (now - invoice["time"]).days - days_to_pay),
         }
-        for invoice in unpaid_invoices(client.id)
+        for invoice in figures["unpaid"]
     ]
-    invoices = everything_for(client.id)["invoices"]
-    # This month in UK time, so payments on the 1st just after midnight count.
-    this_month = uk_now(now_utc()).strftime("%Y-%m")
-    paid = sum(
-        quote.total_pence for invoice, quote in invoices
-        if invoice.paid_at and to_uk(invoice.paid_at).strftime("%Y-%m") == this_month
-    )
+    # The most recently paid first.
+    paid = [
+        {
+            "id": invoice.id, "number": invoice.number, "customer_name": quote.customer_name,
+            "customer_id": customer_id(quote.customer_name), "pence": quote.total_pence,
+            "paid": short_date(to_uk(invoice.paid_at)),
+        }
+        for invoice, quote in sorted((pair for pair in figures["invoices"] if pair[0].paid_at),
+                                     key=lambda pair: pair[0].paid_at, reverse=True)
+    ]
+    quotes = [(quote, customer_id(quote.customer_name)) for quote in open_quotes(client.id)]
+    lists = {"outstanding": unpaid, "overdue": [row for row in unpaid if row["overdue"]], "paid": paid}
+    counts = {"outstanding": len(unpaid), "overdue": len(lists["overdue"]), "paid": len(paid), "quotes": len(quotes)}
     return page(
-        request, "money.html", client=client, owed=owed, tab="money", invoices=list(reversed(invoices)),
-        owed_total=money(sum(invoice["total_pence"] for invoice in unpaid_invoices(client.id))),
-        paid_this_month=money(paid), money=money, invoice_label=invoice_label,
+        request, "money.html", client=client, tab="money", show=show, views=MONEY_VIEWS, counts=counts,
+        rows=lists.get(show, []), quotes=quotes, figures=figures, back=f"/money?show={show}",
+        money=money, invoice_label=invoice_label, quote_label=quote_label,
         day_name=lambda moment: day_name(to_uk(moment)),
-        quotes=open_quotes(client.id), quote_label=quote_label,
     )
 
 

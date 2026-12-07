@@ -1,54 +1,133 @@
 {% extends "base.html" %}
 {% block title %}Money · {{ client.business_name }}{% endblock %}
 {% block content %}
-<div class="tiles" style="grid-template-columns: 1fr 1fr">
-  <div class="tile{% if owed | selectattr('overdue', 'gt', 0) | list %} alert{% endif %}"><span class="big">{{ owed_total }}</span><span class="small">owed to you</span></div>
-  <div class="tile"><span class="big">{{ paid_this_month }}</span><span class="small">paid this month</span></div>
+{# Money: the totals, then one list at a time. Each invoice has one main button
+   (Send if it hasn't gone yet, otherwise Mark as paid) and the rest under More. #}
+<div class="page-head">
+  <h1>Money</h1>
+  <a class="btn" href="/new/invoice">{{ icon("plus") }}Create invoice</a>
 </div>
 
-<h2>Who owes you</h2>
-<div class="card">
-  {% for invoice in owed %}
-  <div class="job money-line">
-    <span><strong>{{ invoice.customer_name }}</strong> <span class="tag">{{ invoice.label }}</span>
-      {% if invoice.overdue > 0 %}<br><span class="tag late">{{ invoice.overdue }} day{{ "" if invoice.overdue == 1 else "s" }} overdue</span>{% endif %}</span>
-    <span><strong>{{ invoice.amount }}</strong><br>
-      {% if not invoice.sent %}<form class="inline" method="post" action="/invoices/{{ invoice.number }}/send"><input type="hidden" name="back" value="/money">
-        <button class="small" type="submit">Send</button></form>{% endif %}
-      <form class="inline" method="post" action="/invoices/{{ invoice.number }}/paid"><input type="hidden" name="back" value="/money">
-        <button class="small" type="submit">Mark as paid</button></form></span>
+<div class="stat-grid">
+  <div class="stat"><span class="label">{{ icon("money", 16) }}Outstanding</span><span class="value">{{ money(figures.owed_pence) }}</span>
+    <span class="note">{{ counts.outstanding }} unpaid invoice{{ "s" if counts.outstanding != 1 }}</span></div>
+  <div class="stat{% if counts.overdue %} alert{% endif %}"><span class="label">{{ icon("alert", 16) }}Overdue</span><span class="value">{{ money(figures.overdue_pence) }}</span>
+    <span class="note">{{ counts.overdue }} invoice{{ "s" if counts.overdue != 1 }}</span></div>
+  <div class="stat"><span class="label">{{ icon("check", 16) }}Paid this month</span><span class="value">{{ money(figures.paid_this_month_pence) }}</span></div>
+  <div class="stat"><span class="label">{{ icon("invoice", 16) }}Invoiced this month</span><span class="value">{{ money(figures.invoiced_this_month_pence) }}</span></div>
+</div>
+
+<nav class="filters tabs" aria-label="Which list">
+  {% for key, label in views.items() %}
+  <a href="/money?show={{ key }}"{% if show == key %} aria-current="page"{% endif %}>{{ label }} <span class="count">{{ counts[key] }}</span></a>
+  {% endfor %}
+</nav>
+
+{% if show == "quotes" %}
+  {% if quotes %}
+  <div class="card flush has-menus">
+    <div class="inv-head" aria-hidden="true"><span>Customer</span><span>Quote</span><span class="r">Amount</span><span>Status</span><span></span></div>
+    <ul class="inv-list">
+    {% for quote, customer_id in quotes %}
+      <li class="inv">
+        <span class="who">{% if customer_id %}<a href="/customers/{{ customer_id }}">{{ quote.customer_name }}</a>{% else %}{{ quote.customer_name }}{% endif %}</span>
+        <span class="ref">{{ quote_label(quote.number) }} <span class="when">{{ quote.title }}</span></span>
+        <span class="amount num">{% if quote.total_pence %}{{ money(quote.total_pence) }}{% else %}<span class="muted">No price yet</span>{% endif %}</span>
+        <span class="status">
+          {% if quote.sent_at %}<span class="badge awaiting">{{ icon("clock", 14) }}Sent {{ day_name(quote.sent_at) }}</span><span>No answer yet</span>
+          {% elif quote.status == "final" %}<span class="badge draft">Ready to send</span>
+          {% else %}<span class="badge draft">Draft</span>{% endif %}
+        </span>
+        <span class="acts">
+          <a class="btn small light" href="/quote/{{ quote.number }}">Open quote</a>
+          <details class="menu">
+            <summary aria-label="More for {{ quote_label(quote.number) }}">{{ icon("more") }}</summary>
+            <div class="menu-items">
+              <a href="/my/quotes/{{ quote.id }}.pdf">{{ icon("file") }}View PDF</a>
+              {% if customer_id %}<a href="/customers/{{ customer_id }}">{{ icon("user") }}View customer</a>{% endif %}
+            </div>
+          </details>
+        </span>
+      </li>
+    {% endfor %}
+    </ul>
   </div>
   {% else %}
-  <p class="muted">Nobody owes you anything.</p>
-  {% endfor %}
-</div>
-
-<h2>Open quotes</h2>
-<div class="card">
-  {% for quote in quotes %}
-  <div class="job money-line">
-    <span><strong>{{ quote.customer_name }}</strong>: <a class="name" href="/my/quotes/{{ quote.id }}.pdf">{{ quote.title }}</a><br>
-      {% if quote.sent_at %}<span class="muted">Sent {{ day_name(quote.sent_at) }}</span>
-      {% elif quote.status == "final" %}<span class="tag">Ready to send</span>
-      {% else %}<span class="tag">Draft</span>{% endif %}</span>
-    <span><strong>{{ money(quote.total_pence) }}</strong> <span class="tag">{{ quote_label(quote.number) }}</span></span>
+  <div class="card empty">
+    <div class="empty-icon">{{ icon("quote", 24) }}</div>
+    <h3>No open quotes</h3>
+    <p>Drafts, quotes ready to send and quotes waiting for an answer show here.</p>
+    <a class="btn light auto" href="/new/quote">{{ icon("plus") }}Create a quote</a>
   </div>
-  {% else %}
-  <p class="muted">No open quotes.</p>
+  {% endif %}
+
+{% elif rows %}
+<div class="card flush has-menus">
+  <div class="inv-head" aria-hidden="true"><span>Customer</span><span>Invoice</span><span class="r">Amount</span><span>Status</span><span></span></div>
+  <ul class="inv-list">
+  {% for row in rows %}
+    {% set label = invoice_label(row.number) %}
+    {% set confirm = "Mark " ~ label ~ " as paid? That's " ~ money(row.pence) ~ " from " ~ row.customer_name ~ "." %}
+    <li class="inv">
+      <span class="who">{% if row.customer_id %}<a href="/customers/{{ row.customer_id }}">{{ row.customer_name }}</a>{% else %}{{ row.customer_name }}{% endif %}</span>
+      <span class="ref">{{ label }} <span class="when">{% if row.paid %}Paid {{ row.paid }}{% else %}Due {{ row.due }}{% endif %}</span></span>
+      <span class="amount num">{{ money(row.pence) }}</span>
+      <span class="status">
+        {% if row.paid %}<span class="badge paid">{{ icon("check", 14) }}Paid</span>
+        {% elif row.overdue %}<span class="badge overdue">{{ icon("alert", 14) }}Overdue</span>
+          <span class="late">{{ row.days_late }} day{{ "s" if row.days_late != 1 }} overdue</span>
+        {% else %}<span class="badge awaiting">{{ icon("clock", 14) }}Awaiting payment</span>{% endif %}
+        {% if not row.paid and not row.sent %}<span>Not sent yet</span>{% endif %}
+        {% if row.reminded_at %}<span>Reminder sent {{ day_name(row.reminded_at) }}</span>{% endif %}
+      </span>
+      <span class="acts">
+        {% if row.paid %}
+        <a class="btn small light" href="/my/invoices/{{ row.id }}.pdf">{{ icon("file", 16) }}View invoice</a>
+        {% elif not row.sent %}
+        <form method="post" action="/invoices/{{ row.number }}/send"><input type="hidden" name="back" value="{{ back }}">
+          <button class="small" type="submit">{{ icon("send", 16) }}Send</button></form>
+        {% else %}
+        <form method="post" action="/invoices/{{ row.number }}/paid" data-confirm="{{ confirm }}"><input type="hidden" name="back" value="{{ back }}">
+          <button class="small" type="submit">{{ icon("check", 16) }}Mark as paid</button></form>
+        {% endif %}
+        {% if not row.paid or row.customer_id %}
+        <details class="menu">
+          <summary aria-label="More for {{ label }}">{{ icon("more") }}</summary>
+          <div class="menu-items">
+            {% if not row.paid %}<a href="/my/invoices/{{ row.id }}.pdf">{{ icon("file") }}View invoice</a>{% endif %}
+            {% if not row.paid and not row.sent %}
+            <form method="post" action="/invoices/{{ row.number }}/paid" data-confirm="{{ confirm }}"><input type="hidden" name="back" value="{{ back }}">
+              <button type="submit">{{ icon("check") }}Mark as paid</button></form>
+            {% endif %}
+            {% if row.customer_id %}<a href="/customers/{{ row.customer_id }}">{{ icon("user") }}View customer</a>{% endif %}
+          </div>
+        </details>
+        {% endif %}
+      </span>
+    </li>
   {% endfor %}
+  </ul>
 </div>
 
-<h2>All invoices</h2>
-<div class="card">
-  {% for invoice, quote in invoices %}
-  <div class="job money-line">
-    <span><a class="name" href="/my/invoices/{{ invoice.id }}.pdf">{{ invoice_label(invoice.number) }}</a>: {{ quote.customer_name }}, {{ money(quote.total_pence) }}</span>
-    {% if invoice.paid_at %}<span class="tag done">Paid {{ day_name(invoice.paid_at) }}</span>{% else %}<span class="tag">Unpaid</span>{% endif %}
-  </div>
-  {% else %}
-  <p class="muted">No invoices yet.</p>
-  {% endfor %}
+{% elif show == "overdue" %}
+<div class="card empty">
+  <div class="empty-icon">{{ icon("check", 24) }}</div>
+  <h3>Nothing overdue</h3>
+  <p>Every unpaid invoice is still within its {{ figures.days_to_pay }} days to pay.</p>
 </div>
+{% elif show == "paid" %}
+<div class="card empty">
+  <div class="empty-icon">{{ icon("invoice", 24) }}</div>
+  <h3>No payments yet</h3>
+  <p>Invoices you mark as paid show here, the newest first.</p>
+</div>
+{% else %}
+<div class="card empty">
+  <div class="empty-icon">{{ icon("money", 24) }}</div>
+  <h3>Nobody owes you anything</h3>
+  <p>Invoices show here until they're paid. Make one from a final quote with Create invoice.</p>
+</div>
+{% endif %}
 
-<a href="/download"><button type="button">Download all my data</button></a>
+<p class="page-foot"><a class="btn light auto" href="/download">{{ icon("download") }}Download all my data</a></p>
 {% endblock %}

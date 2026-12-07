@@ -421,14 +421,21 @@ body.app form.card > button[type=submit], body.app details form > button[type=su
 .inv .acts > form, .inv .acts > a { flex: 1; margin: 0; }
 .inv .acts button, .inv .acts .btn { width: 100%; }
 .inv .acts .menu { flex: none; }
+.inv .when { color: var(--muted); }
+.inv .when::before { content: "· "; }
+.card.has-menus { overflow: visible; }
+.page-foot { margin: var(--s6) 0 0; text-align: center; }
 @media (min-width: 1024px) {
-  .inv-head, .inv { grid-template-columns: minmax(0, 2fr) minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.6fr) 230px; align-items: center; gap: var(--s3); }
+  .inv-head, .inv { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.1fr) minmax(0, .9fr) minmax(0, 2fr) 200px; align-items: center; gap: var(--s3); }
   .inv-head { display: grid; padding: var(--s2) var(--s4); border-bottom: 1px solid var(--line); font-size: .75rem; font-weight: 700;
     text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
   .inv-head .r { text-align: right; }
   .inv .who, .inv .ref, .inv .amount, .inv .status, .inv .acts { grid-row: 1; grid-column: auto; margin: 0; }
   .inv .ref { font-size: .9375rem; color: var(--text); }
+  .inv .when { display: block; font-size: .8125rem; }
+  .inv .when::before { content: none; }
   .inv .acts { justify-content: flex-end; }
+  .inv .acts > form, .inv .acts > a { flex: 0 1 auto; }
 }
 
 /* Customers */
