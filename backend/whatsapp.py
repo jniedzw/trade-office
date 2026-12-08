@@ -17,6 +17,7 @@ from ai import (
 from alerts import alert_james, try_send, warn_bank_change
 from database import (
     create_admin_link,
+    photos_for,
     quotes_for_job,
     open_quotes,
     quotes_to_book,
@@ -1180,7 +1181,10 @@ def export_reply(client):
         alert_james(client, "couldn't export: QUOTE_LINK_SECRET isn't set.")
         return Reply("Sorry, exports aren't working right now. We've been told.")
     link = signed_link("export", client.id, now_utc(), lasts=export.LINK_LASTS, extension="xlsx")
-    return Reply("Here's all your data: jobs, quotes, invoices and prices.", link)
+    text = "Here's all your data: jobs, quotes, invoices and prices."
+    if photos_for(client.id):
+        text += " Your job photos come with Download my data, in Settings on My page."
+    return Reply(text, link)
 
 
 def find_job(client, ref):

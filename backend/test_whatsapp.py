@@ -1004,6 +1004,11 @@ def test_export_sends_the_spreadsheet(monkeypatch, tmp_path):
     response = client.get(path_of(link))
     assert response.status_code == 200
     assert response.headers["content-type"] == export.XLSX
+    assert "job photos" not in text
+
+    database.add_job_photo(1, database.save_job(1, "Mrs Jones", "Tap", "+447700900111", "12 Test Road"), b"jpeg")
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "EXPORT")
+    assert "Your job photos come with Download my data, in Settings on My page." in text
 
 
 def test_an_export_link_stops_working_after_an_hour(monkeypatch, tmp_path):

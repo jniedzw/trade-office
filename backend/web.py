@@ -66,7 +66,7 @@ from database import (
 )
 from details_form import check_details
 from diary import NO_TIME, calendar_days, day_name, start_time, to_uk, uk_now, week_days, when
-from export import XLSX, make_export
+from export import XLSX, make_bundle, make_export
 from logos import MAX_UPLOAD_BYTES, clean_logo
 import photos as job_photos
 from icons import icon
@@ -1472,11 +1472,18 @@ def download(request: Request):
     client = logged_in_client(request)
     if client is None:
         return logged_out(request)
-    spreadsheet = make_export(everything_for(client.id), client.markup_percent)
+    data = everything_for(client.id)
+    spreadsheet = make_export(data, client.markup_percent)
+    name = f"ask-jack-{uk_now(now_utc()):%Y-%m-%d}"
+    photos = database.photos_for(client.id)
+    if photos:
+        # Job photos are theirs too, so they come in a zip alongside the spreadsheet.
+        content, media_type, filename = make_bundle(spreadsheet, f"{name}.xlsx", data["jobs"], photos), "application/zip", f"{name}.zip"
+    else:
+        content, media_type, filename = spreadsheet, XLSX, f"{name}.xlsx"
     # attachment tells the browser to save the file rather than try to show it.
-    filename = f"ask-jack-{uk_now(now_utc()):%Y-%m-%d}.xlsx"
     return Response(
-        content=spreadsheet, media_type=XLSX,
+        content=content, media_type=media_type,
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 

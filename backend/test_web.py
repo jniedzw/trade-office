@@ -774,6 +774,30 @@ def test_download_gives_a_spreadsheet_file(monkeypatch, tmp_path):
     assert response.headers["content-disposition"].startswith('attachment; filename="ask-jack-')
 
 
+def test_download_brings_job_photos_in_a_zip(monkeypatch, tmp_path):
+    from zipfile import ZipFile
+
+    use_fakes(monkeypatch, tmp_path)
+    job_id = database.save_job(1, "Mrs Jones", "Leaking radiator", "+447700900111", "12 Test Road")
+    other = database.save_job(1, "Mr O'Brien/Smith", "Tap", "+447700900222", "4 Test Lane")
+    for job in (job_id, job_id, other):
+        database.add_job_photo(1, job, made_up_photo((40, 30)))
+    add_other_client()
+    database.add_job_photo(2, database.save_job(2, "Their Customer", "Their job", "+447700900333", "Their Road"), made_up_photo((40, 30)))
+
+    response = client.get("/download", headers=as_cookie(log_in()))
+
+    assert response.headers["content-type"] == "application/zip"
+    assert response.headers["content-disposition"].endswith('.zip"')
+    names = ZipFile(BytesIO(response.content)).namelist()
+    assert sorted(name for name in names if name.endswith(".jpg")) == [
+        "Job photos/J1 Mrs Jones/1.jpg", "Job photos/J1 Mrs Jones/2.jpg", "Job photos/J2 Mr O'Brien Smith/1.jpg",
+    ]
+    sheet_name = next(name for name in names if name.endswith(".xlsx"))
+    jobs = load_workbook(BytesIO(ZipFile(BytesIO(response.content)).read(sheet_name)))["Jobs"]
+    assert [row[-1] for row in jobs.iter_rows(values_only=True)] == ["Photos", 2, 1]
+
+
 def test_no_page_shows_another_clients_data(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
     add_other_client()

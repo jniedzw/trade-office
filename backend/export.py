@@ -3,6 +3,8 @@
 from datetime import timedelta
 from decimal import Decimal
 from io import BytesIO
+import re
+from zipfile import ZIP_STORED, ZipFile
 
 from openpyxl import Workbook
 from openpyxl.styles import Font
@@ -60,17 +62,18 @@ def make_export(data, markup_percent):
 
     # Quotes point at jobs by their database ID; show the job's own number instead.
     job_numbers = {job.id: job.number for job in data["jobs"]}
+    photo_counts = data.get("photo_counts", {})
     jobs = []
     for job in data["jobs"]:
         booked = uk_day(job.starts_at)
         jobs.append([
             job_label(job.number), uk_day(job.time), job.customer_name, job.customer_phone or "",
             (job.address or "").replace("\n", ", "), job.work, job.status,
-            booked, job.ends_on,
+            booked, job.ends_on, photo_counts.get(job.id, 0),
         ])
     add_sheet(
         book, "Jobs",
-        ["Job", "Logged", "Customer", "Phone", "Address", "Work", "Status", "Booked for", "Last day"],
+        ["Job", "Logged", "Customer", "Phone", "Address", "Work", "Status", "Booked for", "Finishes on", "Photos"],
         jobs, {1: DAY, 7: DAY_AND_TIME, 8: DAY},
     )
 
@@ -106,3 +109,26 @@ def make_export(data, markup_percent):
     book.save(buffer)
     return buffer.getvalue()
 
+
+
+def photo_folder(job):
+    """Return a folder name for a job's photos, like "J4 Mrs Jones", safe on any computer."""
+    name = re.sub(r'[\\/:*?"<>|\s]+', " ", job.customer_name).strip()
+    return f"{job_label(job.number)} {name}".strip()
+
+
+def make_bundle(spreadsheet, spreadsheet_name, jobs, photos):
+    """Return a zip of the spreadsheet plus every job photo, in a folder per job.
+
+    photos is (job id, JPEG bytes) pairs from photos_for() in database.py. The photos are
+    already squashed JPEGs, so they're stored as they are rather than squashed again.
+    """
+    folders = {job.id: photo_folder(job) for job in jobs}
+    buffer = BytesIO()
+    with ZipFile(buffer, "w", ZIP_STORED) as bundle:
+        bundle.writestr(spreadsheet_name, spreadsheet)
+        counts = {}
+        for job_id, data in photos:
+            counts[job_id] = counts.get(job_id, 0) + 1
+            bundle.writestr(f"Job photos/{folders.get(job_id, 'Other')}/{counts[job_id]}.jpg", data)
+    return buffer.getvalue()

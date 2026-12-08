@@ -1,4 +1,5 @@
 import hashlib
+from collections import Counter
 import json
 import os
 import secrets
@@ -600,10 +601,19 @@ def everything_for(client_id):
             .order_by(Invoice.number)
         ).all()
         customers = session.exec(select(Customer).where(Customer.client_id == client_id).order_by(Customer.name)).all()
+        photo_job_ids = session.exec(select(JobPhoto.job_id).where(JobPhoto.client_id == client_id)).all()
     return {
         "jobs": jobs, "quotes": quotes, "invoices": invoices, "prices": get_prices(client_id),
-        "customers": customers,
+        "customers": customers, "photo_counts": Counter(photo_job_ids),
     }
+
+
+def photos_for(client_id):
+    """Return all of a client's job photos as (job id, JPEG bytes), by job then oldest first."""
+    with Session(engine) as session:
+        return session.exec(
+            select(JobPhoto.job_id, JobPhoto.data).where(JobPhoto.client_id == client_id).order_by(JobPhoto.job_id, JobPhoto.id)
+        ).all()
 
 
 def hash_token(token):
