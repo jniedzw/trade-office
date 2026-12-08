@@ -28,7 +28,7 @@
   </div>
   {% endfor %}
 </div>
-<p class="hint">Jack has texted back every number he could. Calls from the last 24 hours.</p>
+<p class="hint">Last 24 hours. Jack has texted them back.</p>
 {% endif %}
 
 <h2>Today</h2>
@@ -37,11 +37,9 @@
   {% for at, job in todays %}{% include "job.html" %}{% endfor %}
 </div>
 {% else %}
-<div class="card empty">
-  <div class="empty-icon">{{ icon("calendar", 24) }}</div>
-  <h3>Nothing booked today</h3>
-  <p>Add a job for today, or book in one you've already logged.</p>
-  <a class="btn auto" href="/new/job?day={{ today.isoformat() }}">{{ icon("plus") }}Schedule a job</a>
+<div class="card quiet-row">
+  <span class="muted">Nothing booked today</span>
+  <a class="btn small light auto" href="/new/job?day={{ today.isoformat() }}">{{ icon("plus", 16) }}Add a job</a>
 </div>
 {% endif %}
 
@@ -61,7 +59,7 @@
 <h2>Money</h2>
 <div class="stat-grid">
   <a class="stat" href="/money"><span class="label">{{ icon("money", 16) }}Owed to you</span><span class="value">{{ money(figures.owed_pence) }}</span>
-    <span class="note">{{ figures.unpaid | length }} unpaid invoice{{ "s" if figures.unpaid | length != 1 }}</span></a>
+    {% if figures.unpaid %}<span class="note">{{ figures.unpaid | length }} unpaid invoice{{ "s" if figures.unpaid | length != 1 }}</span>{% endif %}</a>
   <a class="stat" href="/money?show=paid"><span class="label">{{ icon("check", 16) }}Paid this month</span><span class="value">{{ money(figures.paid_this_month_pence) }}</span></a>
 </div>
 

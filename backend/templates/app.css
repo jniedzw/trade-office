@@ -226,7 +226,7 @@ a.tag { text-decoration: none; color: var(--muted); }
 /* Summary cards: a number with what it is, tap for the details. */
 .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); margin-bottom: var(--s4); }
 @media (min-width: 1024px) { .stat-grid { grid-template-columns: repeat(4, 1fr); } }
-.stat { display: flex; flex-direction: column; gap: 2px; min-height: 84px; padding: var(--s3) var(--s4); background: #fff;
+.stat { display: flex; flex-direction: column; gap: 2px; min-height: 0; padding: var(--s3) var(--s4); background: #fff;
   border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); color: inherit; text-decoration: none;
   transition: border-color var(--fast); }
 a.stat:hover { border-color: var(--line-strong); }
@@ -248,8 +248,8 @@ a.stat:hover { border-color: var(--line-strong); }
 .banner.info > .icon, .banner.info strong { color: var(--accent-strong); }
 
 /* When there's nothing to show: say so, and offer the next step. */
-.empty { text-align: center; padding: var(--s5) var(--s3); }
-.empty .empty-icon { width: 48px; height: 48px; margin: 0 auto var(--s3); border-radius: 50%; background: var(--soft); color: var(--muted);
+.empty { text-align: center; padding: var(--s4) var(--s3); }
+.empty .empty-icon { width: 40px; height: 40px; margin: 0 auto var(--s2); border-radius: 50%; background: var(--soft); color: var(--muted);
   display: flex; align-items: center; justify-content: center; }
 .empty h3 { margin: 0 0 var(--s1); }
 .empty p { margin: 0 auto var(--s4); color: var(--muted); max-width: 32ch; }
@@ -257,7 +257,7 @@ a.stat:hover { border-color: var(--line-strong); }
 .empty > :last-child { margin-bottom: 0; }
 
 /* Sections and their headings */
-body.app h2 { font-size: 1.0625rem; font-weight: 700; color: var(--text); margin: var(--s8) 0 var(--s3); }
+body.app h2 { font-size: 1.0625rem; font-weight: 700; color: var(--text); margin: var(--s6) 0 var(--s2); }
 body.app h2 .hint { text-transform: none; letter-spacing: 0; }
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); margin: var(--s6) 0 var(--s2); }
 .section-head h2 { margin: 0 !important; }
@@ -681,3 +681,6 @@ body.app h2 .count { margin-left: var(--s1); }
 .call-row .grow { flex: 1; min-width: 0; }
 .call-row .where { display: block; }
 .call-row .btn { flex: none; }
+
+/* A one-line card for "nothing here", with its button beside it, instead of a big empty box. */
+.card.quiet-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s2) var(--s2) var(--s2) var(--s4); }
