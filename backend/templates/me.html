@@ -10,7 +10,7 @@
 
 {% set overdue = figures.overdue %}
 {% if overdue %}
-<a class="banner" href="/money?show=overdue">
+<a class="banner" href="/money">
   {{ icon("alert") }}
   <span><strong>{{ overdue | length }} invoice{{ "s" if overdue | length != 1 }} overdue</strong> · <span class="num">{{ money(figures.overdue_pence) }}</span></span>
   <span class="go">{{ icon("chevron-right") }}</span>

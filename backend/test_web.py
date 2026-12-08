@@ -250,13 +250,13 @@ def test_today_shows_the_money_and_a_banner_only_when_something_is_overdue(monke
 
     text = client.get("/me", headers=cookie).text
     assert 'Owed to you</span><span class="value">£1,335.50</span>' in text and "2 unpaid invoices</span>" in text
-    assert 'href="/money?show=overdue"' not in text
+    assert 'class="banner" href="/money"' not in text
 
     # 14 days to pay, so 15 days old is overdue. Paying the other one moves it to "Paid this month".
     age_invoice(late.id, 15)
     database.mark_paid(1, 2)
     text = client.get("/me", headers=cookie).text
-    assert 'href="/money?show=overdue"' in text and "1 invoice overdue</strong>" in text
+    assert 'class="banner" href="/money"' in text and "1 invoice overdue</strong>" in text
     assert 'Owed to you</span><span class="value">£1,250.50</span>' in text and "1 unpaid invoice</span>" in text
     assert 'Paid this month</span><span class="value">£85.00</span>' in text
 
@@ -705,9 +705,9 @@ def test_money_page(monkeypatch, tmp_path):
     cookie = as_cookie(log_in())
 
     text = client.get("/money", headers=cookie).text
-    assert 'Owed to you</span><span class="value">£1,250.50</span>' in text
-    assert 'Paid this month</span><span class="value">£85.00</span>' in text
-    assert 'Invoiced this month</span><span class="value">£1,335.50</span>' in text
+    assert '<span class="big num">£1,250.50</span>' in text and "1 invoice not paid yet" in text
+    assert "of it is overdue" not in text
+    assert 'Paid this month <strong class="num">£85.00</strong>' in text
     assert 'href="/money?show=outstanding" aria-current="page">Unpaid <span class="count">1</span>' in text
     assert "INV-0001" in text and "Not paid yet" in text and "INV-0002" not in text
 
@@ -729,10 +729,13 @@ def test_money_puts_the_most_overdue_first_with_its_due_date(monkeypatch, tmp_pa
         age_invoice(invoice.id, days_old)
     cookie = as_cookie(log_in())
 
-    text = client.get("/money?show=overdue", headers=cookie).text
+    text = client.get("/money", headers=cookie).text
 
-    assert 'Overdue <span class="count">2</span>' in text and "Ms Brown" not in text
-    assert text.index("Mr Smith") < text.index("Mrs Jones")
+    # Overdue ones sit at the top of "Unpaid", most overdue first, and the summary says how much.
+    assert "£200.00 of it is overdue" in text and "3 invoices not paid yet" in text
+    assert text.index("Mr Smith") < text.index("Mrs Jones") < text.index("Ms Brown")
+    # Old links to ?show=overdue still work and show only the overdue ones.
+    assert "Ms Brown" not in client.get("/money?show=overdue", headers=cookie).text
     assert "26 days overdue" in text and "6 days overdue" in text
     # The same due date as the PDF: the invoice date plus 14 days to pay.
     due = database.get_invoice_by_number(1, 2).time + timedelta(days=14)

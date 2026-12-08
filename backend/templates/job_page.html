@@ -27,7 +27,7 @@
 </div>
 
 {% if problem == "phone" %}<div class="problem">That doesn't look like a UK phone number, like 07700 900123. Nothing was changed.</div>{% endif %}
-{% if problem == "date" %}<div class="problem">That date doesn't work: the last day can't be before the first. Nothing was changed.</div>{% endif %}
+{% if problem == "date" %}<div class="problem">That date doesn't work: the finish date can't be before the start. Nothing was changed.</div>{% endif %}
 {% if problem == "work" %}<div class="problem">Say what the job is. Nothing was changed.</div>{% endif %}
 
 <div class="card photos">
@@ -106,7 +106,7 @@
       <input id="at" name="at" type="time" value="{{ booked_time }}">
     </div>
     <div class="field">
-      <label for="last_day">Last day <span class="hint">(if it runs over days)</span></label>
+      <label for="last_day">Finishes on <span class="hint">(only if the job takes more than one day)</span></label>
       <input id="last_day" name="last_day" type="date" value="{{ job.ends_on.isoformat() if job.ends_on else '' }}">
     </div>
   </div>

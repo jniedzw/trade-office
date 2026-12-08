@@ -1,20 +1,19 @@
 {% extends "base.html" %}
 {% block title %}Money · {{ client.business_name }}{% endblock %}
 {% block content %}
-{# Money: the totals, then one list at a time. Each invoice has one main button
+{# Money: what's owed (and how much of it is overdue), then one list at a time: to be paid, paid, or quotes. Each invoice has one main button
    (Send if it hasn't gone yet, otherwise Mark as paid) and the rest under More. #}
 <div class="page-head">
   <h1>Money</h1>
   <a class="btn" href="/new/invoice">{{ icon("plus") }}Create invoice</a>
 </div>
 
-<div class="stat-grid">
-  <div class="stat"><span class="label">{{ icon("money", 16) }}Owed to you</span><span class="value">{{ money(figures.owed_pence) }}</span>
-    <span class="note">{{ counts.outstanding }} unpaid invoice{{ "s" if counts.outstanding != 1 }}</span></div>
-  <div class="stat{% if counts.overdue %} alert{% endif %}"><span class="label">{{ icon("alert", 16) }}Overdue</span><span class="value">{{ money(figures.overdue_pence) }}</span>
-    <span class="note">{{ counts.overdue }} invoice{{ "s" if counts.overdue != 1 }}</span></div>
-  <div class="stat"><span class="label">{{ icon("check", 16) }}Paid this month</span><span class="value">{{ money(figures.paid_this_month_pence) }}</span></div>
-  <div class="stat"><span class="label">{{ icon("invoice", 16) }}Invoiced this month</span><span class="value">{{ money(figures.invoiced_this_month_pence) }}</span></div>
+<div class="card money-summary">
+  <span class="label">Owed to you</span>
+  <span class="big num">{{ money(figures.owed_pence) }}</span>
+  {% if counts.outstanding %}<span class="line">{{ counts.outstanding }} invoice{{ "s" if counts.outstanding != 1 }} not paid yet</span>{% endif %}
+  {% if counts.overdue %}<span class="line late">{{ icon("alert", 16) }}{{ money(figures.overdue_pence) }} of it is overdue</span>{% endif %}
+  <span class="paid-line">Paid this month <strong class="num">{{ money(figures.paid_this_month_pence) }}</strong></span>
 </div>
 
 <nav class="filters tabs" aria-label="Which list">

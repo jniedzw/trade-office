@@ -896,7 +896,8 @@ def customer_delete(request: Request, customer_id: int, confirm: str = Form(""))
 
 
 # The Money tab's lists, in the order of their filter chips.
-MONEY_VIEWS = {"outstanding": "Unpaid", "overdue": "Overdue", "paid": "Paid", "quotes": "Quotes"}
+# Overdue invoices are part of "Unpaid", at the top in red. ?show=overdue still works for old links.
+MONEY_VIEWS = {"outstanding": "Unpaid", "paid": "Paid", "quotes": "Quotes"}
 
 
 def short_date(day):
@@ -906,11 +907,11 @@ def short_date(day):
 
 @router.get("/money", response_class=HTMLResponse)
 def money_page(request: Request, show: str = "outstanding"):
-    """Money: the totals, then one list at a time (outstanding, overdue, paid or open quotes)."""
+    """Money: what's owed, then one list at a time (unpaid, paid or open quotes)."""
     client = logged_in_client(request)
     if client is None:
         return logged_out(request)
-    show = show if show in MONEY_VIEWS else "outstanding"
+    show = show if show in MONEY_VIEWS or show == "overdue" else "outstanding"
     figures = money_figures(client)
     days_to_pay, now = figures["days_to_pay"], now_utc()
     # Overdue is decided once, in money_figures, so the totals and the list always agree.
