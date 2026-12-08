@@ -14,6 +14,7 @@ def fill_up(client_id):
     database.set_whatsapp_alerts(client_id, True)
     database.save_pending_alert(f"SM_{client_id}", client_id, "alert")
     job_id = database.save_job(client_id, "Mrs Jones", "Radiator")
+    database.add_job_photo(client_id, job_id, b"a photo")
     quote_id = database.save_quote(client_id, "Mrs Jones", "Radiator", "RAD", 45000, ["Fit radiator"], job_id)
     database.finish_quote(client_id, quote_id)
     database.save_business_details(

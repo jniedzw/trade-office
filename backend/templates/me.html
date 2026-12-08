@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Today · {{ client.business_name }}{% endblock %}
 {% block content %}
-{# Today: the essentials. The money that matters, anything that needs doing, and the jobs.
-   New job, New quote and the rest are in the + menu on every page. #}
+{# Today: what needs doing now, in order. Missed calls to ring back, today's jobs, quotes to book in,
+   then the money and what's coming up. New job, New quote and the rest are in the + menu. #}
 <div class="greeting">
   <h1>{{ hello }}{% if client.owner_name %}, {{ client.owner_name }}{% endif %}</h1>
   <p>{{ long_day(today) }}</p>
@@ -17,26 +17,18 @@
 </a>
 {% endif %}
 
-<div class="stat-grid">
-  <a class="stat" href="/calendar"><span class="label">{{ icon("job", 16) }}Jobs today</span><span class="value">{{ todays | length }}</span></a>
-  <a class="stat" href="/calendar"><span class="label">{{ icon("calendar", 16) }}Next 7 days</span><span class="value">{{ week_count }}</span>
-    <span class="note">job{{ "s" if week_count != 1 }} booked</span></a>
-  <a class="stat" href="/money"><span class="label">{{ icon("money", 16) }}Owed to you</span><span class="value">{{ money(figures.owed_pence) }}</span>
-    <span class="note">{{ figures.unpaid | length }} unpaid invoice{{ "s" if figures.unpaid | length != 1 }}</span></a>
-  <a class="stat" href="/money?show=paid"><span class="label">{{ icon("check", 16) }}Paid this month</span><span class="value">{{ money(figures.paid_this_month_pence) }}</span></a>
-</div>
-
-{% if to_book %}
-<h2>To book in</h2>
+{% if missed %}
+<h2>Missed calls <span class="count">{{ missed | length }}</span></h2>
 <div class="card flush">
-  {% for quote, link in to_book %}
-  <a class="row-link list-row" href="{{ link }}">
-    <span class="grow"><strong>{{ quote.customer_name }}</strong> accepted {{ quote_label(quote.number) }}
-      <span class="where">{{ quote.title }} · {{ money(quote.total_pence) }}</span></span>
-    <span class="badge paid">{{ icon("check", 14) }}Accepted</span>{{ icon("chevron-right") }}
-  </a>
+  {% for call in missed %}
+  <div class="list-row call-row">
+    <span class="grow"><strong>{% if withheld(call.caller) %}Number withheld{% else %}{{ call.name or (call.caller | phone) }}{% endif %}</strong>
+      <span class="where">{% if call.times > 1 %}Rang {{ call.times }} times, last at {{ call.when }}{% else %}{{ call.when }}{% endif %}{% if call.name %} · {{ call.caller | phone }}{% endif %}</span></span>
+    {% if not withheld(call.caller) %}<a class="btn small auto" href="tel:{{ call.caller }}">{{ icon("phone", 16) }}Call back</a>{% endif %}
+  </div>
   {% endfor %}
 </div>
+<p class="hint">Jack has texted back every number he could. Calls from the last 24 hours.</p>
 {% endif %}
 
 <h2>Today</h2>
@@ -52,6 +44,26 @@
   <a class="btn auto" href="/new/job?day={{ today.isoformat() }}">{{ icon("plus") }}Schedule a job</a>
 </div>
 {% endif %}
+
+{% if to_book %}
+<h2>To book in</h2>
+<div class="card flush">
+  {% for quote, link in to_book %}
+  <a class="row-link list-row" href="{{ link }}">
+    <span class="grow"><strong>{{ quote.customer_name }}</strong> accepted {{ quote_label(quote.number) }}
+      <span class="where">{{ quote.title }} · {{ money(quote.total_pence) }}</span></span>
+    <span class="badge paid">{{ icon("check", 14) }}Accepted</span>{{ icon("chevron-right") }}
+  </a>
+  {% endfor %}
+</div>
+{% endif %}
+
+<h2>Money</h2>
+<div class="stat-grid">
+  <a class="stat" href="/money"><span class="label">{{ icon("money", 16) }}Owed to you</span><span class="value">{{ money(figures.owed_pence) }}</span>
+    <span class="note">{{ figures.unpaid | length }} unpaid invoice{{ "s" if figures.unpaid | length != 1 }}</span></a>
+  <a class="stat" href="/money?show=paid"><span class="label">{{ icon("check", 16) }}Paid this month</span><span class="value">{{ money(figures.paid_this_month_pence) }}</span></a>
+</div>
 
 <div class="section-head"><h2>Coming up</h2><a href="/calendar">Calendar{{ icon("chevron-right", 16) }}</a></div>
 {% if upcoming %}

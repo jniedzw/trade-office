@@ -204,6 +204,18 @@ class Job(SQLModel, table=True):
     reminder_sent_at: datetime | None = None
 
 
+class JobPhoto(SQLModel, table=True):
+    """A photo the tradesperson added to a job, like before and after shots. Checked by photos.py."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    client_id: int = Field(foreign_key="client.id", index=True)
+    # Not a foreign key, like Quote.job_id, so deleting a client can take tables in any order.
+    job_id: int = Field(index=True)
+    # A JPEG, made smaller and with the phone's hidden details (like where it was taken) removed.
+    data: bytes = Field(sa_column=Column(LargeBinary, nullable=False))
+    time: datetime = Field(default_factory=now_utc)
+
+
 class PriceItem(SQLModel, table=True):
     """One of a client's standard prices, like a boiler service for £85."""
 

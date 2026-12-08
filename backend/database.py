@@ -47,6 +47,7 @@ from models import (  # noqa: F401  (kept here so `from database import Job` sti
     HeldPhoto,
     Invoice,
     Job,
+    JobPhoto,
     LoginLink,
     OptOut,
     PendingAlert,
@@ -1099,6 +1100,7 @@ def delete_job(client_id, job_id):
         job = session.get(Job, job_id)
         if job is None or job.client_id != client_id or not can_delete_job(job_id):
             return False
+        remove_job_photos(session, job_id)
         session.delete(job)
         session.commit()
         return True
@@ -1148,12 +1150,54 @@ def delete_customer(client_id, customer_id):
         for quote in customer["quote_list"]:
             remove_quote(session, session.get(Quote, quote.id))
         for job in customer["job_list"]:
+            remove_job_photos(session, job.id)
             session.delete(session.get(Job, job.id))
         row = session.get(Customer, customer_id)
         if row is not None:
             session.delete(row)
         session.commit()
         return True
+
+
+def add_job_photo(client_id, job_id, data):
+    """Save a cleaned photo on a job. Return False if the job already has the most it can."""
+    from photos import MAX_PER_JOB
+
+    with Session(engine) as session:
+        if len(session.exec(select(JobPhoto.id).where(JobPhoto.job_id == job_id)).all()) >= MAX_PER_JOB:
+            return False
+        session.add(JobPhoto(client_id=client_id, job_id=job_id, data=data))
+        session.commit()
+        return True
+
+
+def job_photo_ids(job_id):
+    """Return the ids of a job's photos, oldest first."""
+    with Session(engine) as session:
+        return session.exec(select(JobPhoto.id).where(JobPhoto.job_id == job_id).order_by(JobPhoto.id)).all()
+
+
+def get_job_photo(client_id, job_id, photo_id):
+    """Return this client's photo on this job, or None."""
+    with Session(engine) as session:
+        photo = session.get(JobPhoto, photo_id)
+        return photo if photo and photo.client_id == client_id and photo.job_id == job_id else None
+
+
+def delete_job_photo(client_id, job_id, photo_id):
+    """Delete one photo from a job. Return True if it went."""
+    with Session(engine) as session:
+        photo = session.get(JobPhoto, photo_id)
+        if photo is None or photo.client_id != client_id or photo.job_id != job_id:
+            return False
+        session.delete(photo)
+        session.commit()
+        return True
+
+
+def remove_job_photos(session, job_id):
+    """Delete every photo on a job, inside a session, when the job itself goes."""
+    session.exec(delete(JobPhoto).where(JobPhoto.job_id == job_id))
 
 
 def quotes_for_job(job_id):
@@ -1331,6 +1375,26 @@ def get_quote_lines(quote_id):
             .order_by(QuoteLine.position)
         )
         return [line.text for line in session.exec(statement).all()]
+
+
+def missed_calls_since(client_id, since):
+    """Return the client's missed calls since a time, one per caller, newest first.
+
+    Each is a dict: caller, how many times they rang, and when they last did. Family and
+    friends are left out: these are for calling customers back.
+    """
+    with Session(engine) as session:
+        calls = session.exec(
+            select(Call).where(Call.client_id == client_id, Call.time > since).order_by(Call.time.desc())
+        ).all()
+        family = {row.number for row in session.exec(select(SkipNumber).where(SkipNumber.client_id == client_id))}
+    callers = {}
+    for call in calls:
+        if call.caller in family:
+            continue
+        caller = callers.setdefault(call.caller, {"caller": call.caller, "times": 0, "last": as_utc(call.time)})
+        caller["times"] += 1
+    return list(callers.values())
 
 
 def get_recent_calls(client_id, caller):

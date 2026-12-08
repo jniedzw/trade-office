@@ -2,13 +2,12 @@
 {% from "contact.html" import contact_chips %}
 <div class="job">
   <div class="money-line">
-    {# The name and the work open the job: a bigger target than the J number alone. #}
+    {# The name and the work open the job. #}
     {% if job.number %}<a class="job-link" href="/jobs/{{ job.number }}">{% else %}<span>{% endif %}
       {%- if at %}<span class="time">{{ at }}</span>{% endif %}<strong>{{ job.customer_name }}</strong>: {{ job.work -}}
     {% if job.number %}</a>{% else %}</span>{% endif %}
     <span>
       {% if job.done_at %}<span class="badge paid">{{ icon("check", 14) }}Done</span>{% endif %}
-      {% if job.number %}<span class="tag">J{{ job.number }}</span>{% endif %}
     </span>
   </div>
   {% if later and job.ends_on %}<div class="where">Until {{ day_name(job.ends_on) }}</div>{% endif %}

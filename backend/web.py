@@ -28,6 +28,7 @@ from database import (
     quotes_to_invoice,
     COOKIE_DAYS,
     booked_jobs,
+    missed_calls_since,
     client_for_session,
     customers_for,
     get_customer,
@@ -36,6 +37,10 @@ from database import (
     get_job_by_number,
     save_job,
     can_delete_job,
+    add_job_photo,
+    delete_job_photo,
+    get_job_photo,
+    job_photo_ids,
     delete_customer,
     delete_quote,
     delete_job,
@@ -63,6 +68,7 @@ from details_form import check_details
 from diary import NO_TIME, calendar_days, day_name, start_time, to_uk, uk_now, week_days, when
 from export import XLSX, make_export
 from logos import MAX_UPLOAD_BYTES, clean_logo
+import photos as job_photos
 from icons import icon
 from models import Quote
 from pdfs import DEFAULT_ACCENT, DEFAULT_HEADER, make_invoice_pdf, make_quote_pdf
@@ -81,7 +87,7 @@ templates.env.globals["icon"] = icon
 # Messages after a button that say something went wrong. They stay on screen until closed.
 PROBLEM_FLASHES = frozenset({
     "need_name", "bad_phone", "job_limit", "cost_bad", "no_price", "quote_failed", "quote_limit", "no_mobile",
-    "not_sent", "invoice_no_mobile", "no_address", "no_details", "nothing", "bad_day", "has_invoices",
+    "not_sent", "invoice_no_mobile", "no_address", "no_details", "nothing", "bad_day", "has_invoices", "photo_bad", "photos_full",
 })
 templates.env.globals["PROBLEM_FLASHES"] = PROBLEM_FLASHES
 
@@ -109,6 +115,10 @@ def flash_for(request):
         "saved": f"{job_label(number)} saved.",
         "deleted": f"{job_label(number)} deleted.",
         "quote_deleted": f"{quote_label(number)} deleted.",
+        "photos_added": f"{number} photo{'' if number == 1 else 's'} added.",
+        "photo_deleted": "Photo deleted.",
+        "photo_bad": "That photo didn't work. Try a JPG or PNG from your camera.",
+        "photos_full": f"A job can have {job_photos.MAX_PER_JOB} photos. Delete one to add another.",
         "customer_deleted": "Customer deleted, with their jobs and quotes.",
         "has_invoices": "They have invoices, which you need to keep for your records, so they can't be deleted.",
         "details": "Your details are saved.",
@@ -297,12 +307,28 @@ def me(request: Request):
             upcoming.append((day, new))
     return page(
         request, "me.html", client=client, today=today, todays=week[0][1], upcoming=upcoming, tab="today",
+        missed=missed_calls(client, now), withheld=is_withheld,
         hello="Morning" if now.hour < 12 else "Afternoon" if now.hour < 17 else "Evening",
-        week_count=len({job.id for _, jobs in week for _, job in jobs}),
         figures=money_figures(client), money=money,
         to_book=[(quote, book_link(client, quote)) for quote in quotes_to_book(client.id)],
         quote_label=quote_label, day_name=day_name, long_day=lambda day: f"{day:%A} {day.day} {day:%B}",
     )
+
+
+def is_withheld(caller):
+    """True for a caller who hid their number: Twilio sends "anonymous", or +266696687 (ANONYMOUS on a keypad)."""
+    return not caller.startswith("+") or caller == "+266696687"
+
+
+def missed_calls(client, now):
+    """Return the last 24 hours' missed calls for Today, each with the customer's name if we know the number."""
+    names = {customer["phone"]: customer["name"] for customer in customers_for(client.id) if customer["phone"]}
+    calls = missed_calls_since(client.id, now_utc() - timedelta(hours=24))
+    for call in calls:
+        call["name"] = names.get(call["caller"])
+        at = to_uk(call["last"])
+        call["when"] = at.strftime("%-I:%M%p").lower() if at.date() == now.date() else f"Yesterday {at.strftime('%-I:%M%p').lower()}"
+    return calls
 
 
 def money_figures(client):
@@ -966,7 +992,8 @@ def job_page(request: Request, number: int, problem: str = ""):
     start = to_uk(job.starts_at) if job.starts_at else None
     return page(
         request, "job_page.html", client=client, tab="calendar", job=job, problem=problem,
-        quotes=quotes_for_job(job.id), can_delete=can_delete_job(job.id),
+        quotes=quotes_for_job(job.id), can_delete=can_delete_job(job.id), photo_ids=job_photo_ids(job.id),
+        max_photos=job_photos.MAX_PER_JOB,
         customer_id=customer_id_for(client, job.customer_name),
         booked_day=start.date().isoformat() if start else "",
         booked_time=start.strftime("%H:%M") if start and start.time() != NO_TIME else "",
@@ -1039,6 +1066,51 @@ def delete_job_button(request: Request, number: int, confirm: str = Form("")):
     if job is None or confirm != "yes" or not delete_job(client.id, job.id):
         return RedirectResponse(f"/jobs/{number}", status_code=303)
     return back_to("/jobs", "deleted", number)
+
+
+@router.post("/jobs/{number}/photos")
+async def add_photos(request: Request, number: int, photos: list[UploadFile] = File(...)):
+    """Add photos to a job, straight from the camera or the phone's photos."""
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    job = get_job_by_number(client.id, number)
+    if job is None:
+        return RedirectResponse("/jobs", status_code=303)
+    added = 0
+    for upload in photos:
+        cleaned = job_photos.clean_photo(await upload.read(job_photos.MAX_UPLOAD_BYTES + 1))
+        if cleaned is None:
+            return back_to(f"/jobs/{number}", "photo_bad")
+        if not add_job_photo(client.id, job.id, cleaned):
+            return back_to(f"/jobs/{number}", "photos_full")
+        added += 1
+    return back_to(f"/jobs/{number}", "photos_added", added)
+
+
+@router.get("/jobs/{number}/photos/{photo_id}.jpg")
+def job_photo(request: Request, number: int, photo_id: int):
+    """One photo, only for the tradesperson it belongs to."""
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    job = get_job_by_number(client.id, number)
+    photo = get_job_photo(client.id, job.id, photo_id) if job else None
+    if photo is None:
+        return Response(status_code=404)
+    # private: only this phone keeps a copy, never a shared cache along the way.
+    return Response(photo.data, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+
+@router.post("/jobs/{number}/photos/{photo_id}/delete")
+def delete_photo(request: Request, number: int, photo_id: int):
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    job = get_job_by_number(client.id, number)
+    if job is not None:
+        delete_job_photo(client.id, job.id, photo_id)
+    return back_to(f"/jobs/{number}", "photo_deleted")
 
 
 # The details fields, in the order the Settings page shows them.

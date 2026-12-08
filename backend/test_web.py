@@ -205,8 +205,8 @@ def test_today_shows_todays_jobs_with_map_and_phone_links(monkeypatch, tmp_path)
     assert "Mrs Jones</strong>: Leaking radiator" in text
     assert "maps/search/?api=1&query=12%20Test%20Road%2C%20Liverpool" in text
     assert 'href="tel:+447700900123"' in text
-    # Tapping the name and the work opens the job; the J number is just a label.
-    assert '<a class="job-link" href="/jobs/1">' in text and '<span class="tag">J1</span>' in text
+    # Tapping the name and the work opens the job.
+    assert '<a class="job-link" href="/jobs/1">' in text
 
 
 def test_today_shows_only_the_essentials(monkeypatch, tmp_path):
@@ -222,7 +222,9 @@ def test_today_shows_only_the_essentials(monkeypatch, tmp_path):
     text = client.get("/me", headers=as_cookie(log_in())).text
 
     assert "Morning, Dave</h1>" in text or "Afternoon, Dave</h1>" in text or "Evening, Dave</h1>" in text
-    assert 'Jobs today</span><span class="value">1</span>' in text and "Mrs Jones" in text
+    assert "Mrs Jones" in text and "Owed to you" in text
+    # The job counts went: the lists underneath already show them.
+    assert "Jobs today" not in text and "Next 7 days" not in text
     # An accepted quote needs booking in, so it shows. One still waiting for an answer doesn't.
     assert "<strong>Ms Brown</strong> accepted Q2" in text
     assert "Mr Smith" not in text
@@ -278,7 +280,6 @@ def test_coming_up_shows_a_long_job_once_with_its_last_day(monkeypatch, tmp_path
     text = client.get("/me", headers=as_cookie(log_in())).text
 
     assert text.count("Bathroom refit") == 1 and "Until " in text
-    assert 'Next 7 days</span><span class="value">1</span>' in text
 
 
 def test_customer_details_cant_run_code_in_the_page(monkeypatch, tmp_path):
@@ -1740,3 +1741,114 @@ def test_a_customer_with_invoices_cant_be_deleted(monkeypatch, tmp_path):
     assert f'action="/customers/{jones}/delete"' not in page and "HMRC" in page
     assert response.headers["location"] == f"/customers/{jones}?did=has_invoices&n=0"
     assert database.get_quote_by_number(1, 1) is not None
+
+
+# Missed calls on Today, to ring back.
+def test_today_lists_missed_calls_to_ring_back(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_job(1, "Mrs Jones", "Radiator", customer_phone="+447700900123")
+    database.log_call(1, "+447700900123", True)
+    database.log_call(1, "+447700900123", True)
+    database.log_call(1, "+447700900999", True)
+    database.log_call(1, "anonymous", False)
+
+    text = client.get("/me", headers=as_cookie(log_in())).text
+
+    # A known number shows their name; ringing twice is one row.
+    assert "<strong>Mrs Jones</strong>" in text and "Rang 2 times" in text
+    assert text.count('href="tel:+447700900123"') >= 1 and 'href="tel:+447700900999"' in text
+    # A withheld number can't be rung back.
+    assert "Number withheld" in text and 'href="tel:anonymous"' not in text
+
+
+def test_family_calls_and_old_calls_arent_on_today(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.add_skip_number(1, "+447700900555")
+    database.log_call(1, "+447700900555", False)
+    with Session(database.engine) as session:
+        session.add(database.Call(client_id=1, caller="+447700900666", texted=True,
+                                  time=database.now_utc() - timedelta(hours=25)))
+        session.commit()
+
+    text = client.get("/me", headers=as_cookie(log_in())).text
+
+    assert "<h2>Missed calls" not in text
+
+
+# Photos on jobs.
+def made_up_photo(size=(2400, 1800), exif=None):
+    """Return a made-up JPEG, like one straight off a phone camera."""
+    from PIL import Image
+
+    out = BytesIO()
+    Image.new("RGB", size, (200, 120, 40)).save(out, "JPEG", exif=exif or b"")
+    return out.getvalue()
+
+
+def test_photos_can_be_added_seen_and_deleted(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    job_id = database.save_job(1, "Mrs Jones", "Radiator")
+    cookie = as_cookie(log_in())
+
+    response = client.post("/jobs/1/photos", headers=cookie, follow_redirects=False,
+                           files=[("photos", ("a.jpg", made_up_photo(), "image/jpeg")), ("photos", ("b.jpg", made_up_photo(), "image/jpeg"))])
+    photo_ids = database.job_photo_ids(job_id)
+    page = client.get("/jobs/1", headers=cookie).text
+    photo = client.get(f"/jobs/1/photos/{photo_ids[0]}.jpg", headers=cookie)
+
+    assert response.headers["location"] == "/jobs/1?did=photos_added&n=2"
+    assert len(photo_ids) == 2 and f'src="/jobs/1/photos/{photo_ids[0]}.jpg"' in page
+    assert photo.headers["content-type"] == "image/jpeg" and "private" in photo.headers["cache-control"]
+    # Made smaller to keep.
+    from PIL import Image
+    assert max(Image.open(BytesIO(photo.content)).size) == 1600
+    client.post(f"/jobs/1/photos/{photo_ids[0]}/delete", headers=cookie, follow_redirects=False)
+    assert database.job_photo_ids(job_id) == [photo_ids[1]]
+
+
+def test_photos_lose_their_hidden_location(monkeypatch, tmp_path):
+    from PIL import Image
+
+    exif = Image.Exif()
+    exif[0x8825] = {2: (53.0, 24.0, 0.0)}  # GPS: a made-up latitude
+    exif[0x0112] = 6  # saved sideways, with a note saying which way is up
+    cleaned = __import__("photos").clean_photo(made_up_photo((400, 300), exif.tobytes()))
+
+    with Image.open(BytesIO(cleaned)) as image:
+        assert image.size == (300, 400), "turned the right way up"
+        assert 0x8825 not in image.getexif()
+
+
+def test_only_pictures_and_only_so_many(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    monkeypatch.setattr("photos.MAX_PER_JOB", 1)
+    database.save_job(1, "Mrs Jones", "Radiator")
+    cookie = as_cookie(log_in())
+
+    bad = client.post("/jobs/1/photos", headers=cookie, follow_redirects=False,
+                      files=[("photos", ("a.jpg", b"not a picture", "image/jpeg"))])
+    client.post("/jobs/1/photos", headers=cookie, files=[("photos", ("a.jpg", made_up_photo(), "image/jpeg"))])
+    full = client.post("/jobs/1/photos", headers=cookie, follow_redirects=False,
+                       files=[("photos", ("b.jpg", made_up_photo(), "image/jpeg"))])
+
+    assert bad.headers["location"] == "/jobs/1?did=photo_bad&n=0"
+    assert full.headers["location"] == "/jobs/1?did=photos_full&n=0"
+
+
+def test_nobody_else_can_see_a_jobs_photos(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    job_id = database.save_job(1, "Mrs Jones", "Radiator")
+    database.add_job_photo(1, job_id, made_up_photo())
+    photo_id = database.job_photo_ids(job_id)[0]
+
+    assert client.get(f"/jobs/1/photos/{photo_id}.jpg").status_code == 401
+
+
+def test_deleting_a_job_deletes_its_photos(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    job_id = database.save_job(1, "Mrs Jones", "Radiator")
+    database.add_job_photo(1, job_id, made_up_photo())
+
+    database.delete_job(1, job_id)
+
+    assert database.job_photo_ids(job_id) == []

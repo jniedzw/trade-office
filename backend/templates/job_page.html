@@ -31,6 +31,38 @@
 {% if problem == "date" %}<div class="problem">That date doesn't work: the last day can't be before the first. Nothing was changed.</div>{% endif %}
 {% if problem == "work" %}<div class="problem">Say what the job is. Nothing was changed.</div>{% endif %}
 
+<div class="card photos">
+  <div class="section-head" style="margin:0">
+    <h3 style="margin:0">Photos{% if photo_ids %} <span class="muted">{{ photo_ids | length }}</span>{% endif %}</h3>
+    {% if photo_ids | length < max_photos %}
+    <form method="post" action="/jobs/{{ job.number }}/photos" enctype="multipart/form-data" data-photo-form>
+      <label class="btn small light">{{ icon("camera", 16) }}Add photos
+        <input type="file" name="photos" accept="image/*" multiple class="visually-hidden" data-photo-input></label>
+    </form>
+    {% endif %}
+  </div>
+  {% if photo_ids %}
+  <div class="photo-grid">
+    {% for photo_id in photo_ids %}
+    <div class="photo">
+      <a href="/jobs/{{ job.number }}/photos/{{ photo_id }}.jpg" target="_blank"><img src="/jobs/{{ job.number }}/photos/{{ photo_id }}.jpg" alt="Photo {{ loop.index }} of this job" loading="lazy"></a>
+      <form method="post" action="/jobs/{{ job.number }}/photos/{{ photo_id }}/delete" data-confirm="Delete this photo? This can't be undone.">
+        <button type="submit" class="photo-delete" aria-label="Delete photo {{ loop.index }}">{{ icon("trash", 16) }}</button></form>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="muted" style="margin:var(--s2) 0 0">Before and after shots, or anything to remember about the job.</p>
+  {% endif %}
+</div>
+<script>
+  // Picking photos sends them straight away: no second button to find.
+  (() => {
+    const input = document.querySelector("[data-photo-input]");
+    if (input) input.addEventListener("change", () => { if (input.files.length) input.form.submit(); });
+  })();
+</script>
+
 {% if quotes %}
 <details class="fold" open>
 <summary>Quotes <span class="peek">{{ quotes | length }}</span></summary>
@@ -103,7 +135,7 @@
   </form>
 </div>
 {% else %}
-<p class="hint">This job has a quote, so it's kept as a business record. You can cancel it instead.</p>
+<p class="hint">This job has a quote, so it's kept. You can cancel it instead, or delete its quote first if it was a mistake.</p>
 {% endif %}
 </div>
 </details>

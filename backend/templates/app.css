@@ -664,3 +664,20 @@ body.app h2 .count { margin-left: var(--s1); }
   .stats-table th[scope=row] .badges { margin-left: var(--s2); }
   .stats-table td::before { content: none; }
 }
+
+/* Photos on a job: a grid of squares, each with a small Delete in the corner. */
+.photos .btn.small { cursor: pointer; }
+.photo-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s2); margin-top: var(--s3); }
+@media (min-width: 768px) { .photo-grid { grid-template-columns: repeat(4, 1fr); } }
+.photo { position: relative; aspect-ratio: 1; border-radius: var(--radius-sm); overflow: hidden; background: var(--soft); }
+.photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.photo form { position: absolute; top: 0; right: 0; margin: 0; }
+.photo .photo-delete { width: var(--tap); height: var(--tap); min-height: 0; padding: 0; display: flex; align-items: center;
+  justify-content: center; background: transparent; border: 0; color: #fff; }
+.photo .photo-delete .icon { width: 30px; height: 30px; padding: 7px; border-radius: 50%; background: rgba(15, 27, 45, .65); }
+
+/* Missed calls on Today: who rang and when on the left, Call back on the right. */
+.call-row { display: flex; align-items: center; gap: var(--s3); }
+.call-row .grow { flex: 1; min-width: 0; }
+.call-row .where { display: block; }
+.call-row .btn { flex: none; }

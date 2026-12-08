@@ -14,6 +14,7 @@ ICON_PATHS = {
     "money": '<path d="M16.5 6.8A3.6 3.6 0 0 0 9.6 8.3V12c0 3.3-1 5.6-3.1 7.5h11"/><path d="M6.5 12.8h7.5"/>',
     "settings": '<path d="M4 6.5h9M17.5 6.5H20M4 12h3M11.5 12H20M4 17.5h11M19.5 17.5h.5"/>'
                 '<circle cx="15.3" cy="6.5" r="2.2"/><circle cx="9.2" cy="12" r="2.2"/><circle cx="17.3" cy="17.5" r="2.2"/>',
+    "camera": '<path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.2l1.5-2.2h5.6L16.3 7h2.2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><circle cx="12" cy="12.8" r="3.4"/>',
     # Admin pages
     "chart": '<path d="M4 20h16"/><path d="M7.5 16v-4M12 16V7M16.5 16v-6"/>',
     "form": '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9z"/><path d="m8.8 13.2 2.2 2.2 4.2-4.4"/>',
