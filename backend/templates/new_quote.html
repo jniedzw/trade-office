@@ -6,7 +6,7 @@
 <form class="card" method="post" action="/new/quote" style="margin-top:12px">
   {% if job %}
   <input type="hidden" name="job" value="{{ job.number }}">
-  <p style="margin-top:0">For <strong>{{ job.customer_name }}</strong> <span class="tag">J{{ job.number }}</span></p>
+  <p style="margin-top:0">For <strong>{{ job.customer_name }}</strong></p>
   {% else %}
   <div class="field">
     <label for="customer_name">Who's it for?</label>

@@ -41,7 +41,6 @@
         {% for job in customer.job_list %}
         <div class="item">
           <a class="title" href="/jobs/{{ job.number }}">{{ job.work }}</a>
-          <span class="amount"><span class="tag">J{{ job.number }}</span></span>
           <div class="meta">
             {% if job.status in ("done", "invoiced", "paid") %}<span class="badge paid">{{ icon("check", 14) }}{{ job.status | capitalize }}</span>
             {% elif job.status == "booked" %}<span class="badge">{{ icon("calendar", 14) }}Booked</span>
@@ -70,18 +69,17 @@
           <a class="title" href="{% if quote.id in invoiced %}/my/quotes/{{ quote.id }}.pdf{% else %}/quote/{{ quote.number }}{% endif %}"{% if quote.id in invoiced %} target="_blank"{% endif %}>{{ quote.title }}</a>
           <span class="amount num">{% if quote.total_pence %}{{ money(quote.total_pence) }}{% else %}<span class="muted">No price yet</span>{% endif %}</span>
           <div class="meta">
-            <span class="tag">{{ quote_label(quote.number) }}</span>
             {% if quote.id in invoiced %}<span class="badge paid">{{ icon("check", 14) }}Invoiced</span>
             {% elif quote.accepted_at %}<span class="badge paid">{{ icon("check", 14) }}Accepted {{ day_name(quote.accepted_at) }}</span>
-            {% elif quote.sent_at %}<span class="badge awaiting">{{ icon("clock", 14) }}Sent {{ day_name(quote.sent_at) }}</span><span>No answer yet</span>
-            {% elif quote.status == "final" %}<span class="badge draft">Final, not sent</span>
-            {% else %}<span class="badge draft">Draft</span>{% endif %}
+            {% elif quote.sent_at %}<span class="badge awaiting">{{ icon("clock", 14) }}Sent {{ day_name(quote.sent_at) }}</span><span>Waiting for an answer</span>
+            {% elif quote.status == "final" %}<span class="badge draft">Ready to send</span>
+            {% else %}<span class="badge draft">Not finished</span>{% endif %}
           </div>
           {% if quote.status == "draft" and not quote.total_pence %}
           <div class="acts"><a class="btn small" href="/quote/{{ quote.number }}">{{ icon("plus", 16) }}Add costs</a></div>
           {% elif quote.status == "draft" %}
           <div class="acts">
-            <form method="post" action="{{ to }}/final"><button class="small" type="submit">{{ icon("check", 16) }}Make final</button></form>
+            <form method="post" action="{{ to }}/final"><button class="small" type="submit">{{ icon("check", 16) }}Finish quote</button></form>
             <a class="btn small light" href="/quote/{{ quote.number }}">{{ icon("edit", 16) }}Change</a>
           </div>
           {% elif quote.status == "final" and quote.id not in invoiced %}
@@ -109,7 +107,7 @@
             {% if invoice.paid_at %}<span class="badge paid">{{ icon("check", 14) }}Paid</span><span>{{ short_date(invoice.paid_at) }}</span>
             {% elif invoice.id in late %}<span class="badge overdue">{{ icon("alert", 14) }}Overdue</span>
               <span class="late">{{ late[invoice.id] }} day{{ "s" if late[invoice.id] != 1 }} overdue</span>
-            {% else %}<span class="badge awaiting">{{ icon("clock", 14) }}Awaiting payment</span><span>Due {{ due(invoice) }}</span>{% endif %}
+            {% else %}<span class="badge awaiting">{{ icon("clock", 14) }}Not paid yet</span><span>Due {{ due(invoice) }}</span>{% endif %}
             {% if not invoice.paid_at %}<span>{% if invoice.sent_at %}Sent {{ day_name(invoice.sent_at) }}{% else %}Not sent yet{% endif %}</span>{% endif %}
           </div>
           {% if not invoice.paid_at %}

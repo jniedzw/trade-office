@@ -52,7 +52,6 @@
     {% for job in not_booked %}
     <div class="item">
       <a class="title" href="/jobs/{{ job.number }}">{{ job.customer_name }}: {{ job.work }}</a>
-      <span class="amount"><span class="tag">J{{ job.number }}</span></span>
       <div class="acts"><a class="btn small light" href="/jobs/{{ job.number }}">{{ icon("calendar", 16) }}Book it in</a></div>
     </div>
     {% else %}

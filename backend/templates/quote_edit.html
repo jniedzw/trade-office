@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ label }} · {{ client.business_name }}{% endblock %}
+{% block title %}Quote for {{ quote.customer_name }} · {{ client.business_name }}{% endblock %}
 {% block content %}
 {# One quote: a summary with the next step at the top, then parts that open when tapped. #}
 <style>
@@ -19,8 +19,8 @@
 <div class="card">
   <div class="money-line">
     <span><strong style="font-size:1.15rem">{{ quote.title }}</strong><br>
-      <span class="muted">{{ label }} · {{ quote.customer_name }}</span></span>
-    <span class="tag{% if not draft %} done{% endif %}">{% if quote.sent_at and not draft %}Sent{% elif draft %}Draft{% else %}Final{% endif %}</span>
+      <span class="muted">For {{ quote.customer_name }}</span></span>
+    {% if quote.sent_at and not draft %}<span class="badge awaiting">Sent</span>{% elif draft %}<span class="badge draft">Not finished</span>{% else %}<span class="badge draft">Ready to send</span>{% endif %}
   </div>
   <p class="quote-total">{{ money(quote.total_pence) if quote.total_pence else "No price yet" }}</p>
   {% if draft and not quote.total_pence %}<p class="muted" style="margin:0">Add a cost below to price it.</p>{% endif %}
@@ -28,7 +28,7 @@
   <div class="head-buttons">
     {% if draft %}
       {% if quote.total_pence %}
-      <form method="post" action="/quote/{{ quote.number }}/final"><button type="submit">Make final</button></form>
+      <form method="post" action="/quote/{{ quote.number }}/final"><button type="submit">Finish quote</button></form>
       <a href="/my/quotes/{{ quote.id }}.pdf" target="_blank"><button type="button" class="light">View PDF</button></a>
       {% endif %}
     {% else %}
@@ -112,10 +112,10 @@
 
 <details class="fold danger-fold">
   <summary>{{ icon("trash") }}Delete quote <span class="peek">Can't be undone</span></summary>
-  <form method="post" action="/quote/{{ quote.number }}/delete" data-confirm="Delete {{ label }} for {{ quote.customer_name }}? This can't be undone.">
+  <form method="post" action="/quote/{{ quote.number }}/delete" data-confirm="Delete this quote for {{ quote.customer_name }}? This can't be undone.">
     <input type="hidden" name="confirm" value="yes">
     <p class="hint">{% if quote.sent_at %}They've had it already, so let them know it's off if you need to. {% endif %}{% if quote.job_id %}Its job stays, ready for a new quote.{% endif %}</p>
-    <button type="submit" class="danger auto">{{ icon("trash") }}Delete {{ label }}</button>
+    <button type="submit" class="danger auto">{{ icon("trash") }}Delete quote</button>
   </form>
 </details>
 {% endblock %}

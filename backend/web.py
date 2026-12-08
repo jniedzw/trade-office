@@ -114,7 +114,7 @@ def flash_for(request):
         "cancelled": f"{job_label(number)} cancelled.",
         "saved": f"{job_label(number)} saved.",
         "deleted": f"{job_label(number)} deleted.",
-        "quote_deleted": f"{quote_label(number)} deleted.",
+        "quote_deleted": "Quote deleted.",
         "photos_added": f"{number} photo{'' if number == 1 else 's'} added.",
         "photo_deleted": "Photo deleted.",
         "photo_bad": "That photo didn't work. Try a JPG or PNG from your camera.",
@@ -132,7 +132,7 @@ def flash_for(request):
         "added": f"{number} price{'' if number == 1 else 's'} saved.",
         "price_deleted": "Price deleted.",
         "markup": "Markup saved.",
-        "drafted": f"Draft {quote_label(number)} saved. Add or check the costs, then tap Make final.",
+        "drafted": "Quote started. Add or check the costs, then tap Finish quote.",
         "cost_added": "Cost added.",
         "need_name": "Say who it's for and what the job is.",
         "bad_phone": "That doesn't look like a UK phone number, like 07700 900123.",
@@ -146,7 +146,7 @@ def flash_for(request):
         "no_price": "Add a cost first. A quote needs a price before it's final.",
         "quote_failed": "Sorry, I couldn't work out a quote from that. Say the work and the price, like: Bathroom refit, 3 days, 650 materials.",
         "quote_limit": "That's the most quotes for one day. Try again tomorrow.",
-        "final": f"{quote_label(number)} is final. Send it to the customer, or make the invoice when the job's done.",
+        "final": "Quote finished. Send it to the customer, or make the invoice when the job's done.",
         "sent": f"{quote_label(number)} texted to the customer. Jack will tell you if they accept.",
         "no_mobile": "Add their mobile under Phone and address, then tap Send again.",
         "not_sent": "That text didn't go through, or they've replied STOP. Forward the PDF yourself.",
@@ -896,7 +896,7 @@ def customer_delete(request: Request, customer_id: int, confirm: str = Form(""))
 
 
 # The Money tab's lists, in the order of their filter chips.
-MONEY_VIEWS = {"outstanding": "Outstanding", "overdue": "Overdue", "paid": "Paid", "quotes": "Open quotes"}
+MONEY_VIEWS = {"outstanding": "Unpaid", "overdue": "Overdue", "paid": "Paid", "quotes": "Quotes"}
 
 
 def short_date(day):

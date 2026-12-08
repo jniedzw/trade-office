@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}J{{ job.number }} · {{ client.business_name }}{% endblock %}
+{% block title %}{{ job.customer_name }} · {{ client.business_name }}{% endblock %}
 {% block content %}
 <a class="back" href="/jobs">{{ icon("chevron-left") }}All jobs</a>
 {% from "contact.html" import contact_chips %}
@@ -7,7 +7,6 @@
 <div class="card">
   <div class="job-head">
     <h1>{% if customer_id %}<a href="/customers/{{ customer_id }}">{{ job.customer_name }}{{ icon("chevron-right") }}</a>{% else %}{{ job.customer_name }}{% endif %}</h1>
-    <span class="tag">J{{ job.number }}</span>
   </div>
   <p class="job-work">{{ job.work }}</p>
   <div class="meta-line">
@@ -71,11 +70,11 @@
   <div class="item">
     <a class="title" href="/quote/{{ quote.number }}">{{ quote.title }}</a>
     <span class="amount num">{% if quote.total_pence %}{{ money(quote.total_pence) }}{% else %}<span class="muted">No price yet</span>{% endif %}</span>
-    <div class="meta"><span class="tag">{{ quote_label(quote.number) }}</span>
+    <div class="meta">
       {% if quote.accepted_at %}<span class="badge paid">{{ icon("check", 14) }}Accepted</span>
       {% elif quote.sent_at %}<span class="badge awaiting">{{ icon("clock", 14) }}Sent</span>
-      {% elif quote.status == "final" %}<span class="badge draft">Final, not sent</span>
-      {% else %}<span class="badge draft">Draft</span>{% endif %}</div>
+      {% elif quote.status == "final" %}<span class="badge draft">Ready to send</span>
+      {% else %}<span class="badge draft">Not finished</span>{% endif %}</div>
   </div>
   {% endfor %}
 </div>
@@ -121,7 +120,7 @@
 <summary>Cancel or delete</summary>
 <div>
 {% if open %}
-<form method="post" action="/jobs/{{ job.number }}/cancel" data-confirm="Cancel J{{ job.number }}? It comes off your diary but stays on record, and Undo brings it back.">
+<form method="post" action="/jobs/{{ job.number }}/cancel" data-confirm="Cancel this job for {{ job.customer_name }}? It comes off your diary but stays on record, and Undo brings it back.">
   <button class="light auto" type="submit">{{ icon("close", 18) }}Cancel job</button></form>
 <p class="hint">Cancelling takes it off your diary but keeps it on record.</p>
 {% endif %}
@@ -129,7 +128,7 @@
 {% if can_delete %}
 <div class="card danger">
   <p style="margin-top:0"><strong>Delete this job</strong><br><span class="muted">For mistakes and test jobs. It's gone for good, and UNDO can't bring it back.</span></p>
-  <form method="post" action="/jobs/{{ job.number }}/delete" data-confirm="Delete J{{ job.number }} for good? This can't be undone.">
+  <form method="post" action="/jobs/{{ job.number }}/delete" data-confirm="Delete this job for {{ job.customer_name }}? This can't be undone.">
     <input type="hidden" name="confirm" value="yes">
     <button class="danger auto" type="submit">{{ icon("trash", 18) }}Delete job</button>
   </form>

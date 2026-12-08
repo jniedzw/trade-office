@@ -226,7 +226,7 @@ def test_today_shows_only_the_essentials(monkeypatch, tmp_path):
     # The job counts went: the lists underneath already show them.
     assert "Jobs today" not in text and "Next 7 days" not in text
     # An accepted quote needs booking in, so it shows. One still waiting for an answer doesn't.
-    assert "<strong>Ms Brown</strong> accepted Q2" in text
+    assert "<strong>Ms Brown</strong> said yes to your quote" in text
     assert "Mr Smith" not in text
     # New job and New quote are in the + menu on every page, not big buttons on Today.
     assert text.count('href="/new/quote"') == 1
@@ -705,11 +705,11 @@ def test_money_page(monkeypatch, tmp_path):
     cookie = as_cookie(log_in())
 
     text = client.get("/money", headers=cookie).text
-    assert 'Outstanding</span><span class="value">£1,250.50</span>' in text
+    assert 'Owed to you</span><span class="value">£1,250.50</span>' in text
     assert 'Paid this month</span><span class="value">£85.00</span>' in text
     assert 'Invoiced this month</span><span class="value">£1,335.50</span>' in text
-    assert 'href="/money?show=outstanding" aria-current="page">Outstanding <span class="count">1</span>' in text
-    assert "INV-0001" in text and "Awaiting payment" in text and "INV-0002" not in text
+    assert 'href="/money?show=outstanding" aria-current="page">Unpaid <span class="count">1</span>' in text
+    assert "INV-0001" in text and "Not paid yet" in text and "INV-0002" not in text
 
     paid = client.get("/money?show=paid", headers=cookie).text
     assert "INV-0002" in paid and ">Mr Smith</a>" in paid and "Paid</span>" in paid and "INV-0001" not in paid
@@ -717,7 +717,7 @@ def test_money_page(monkeypatch, tmp_path):
     assert "No open quotes" in client.get("/money?show=quotes", headers=cookie).text
     database.save_quote(1, "Mr Khan", "New boiler", "BLR", 220000)
     quotes = client.get("/money?show=quotes", headers=cookie).text
-    assert "New boiler" in quotes and "Draft</span>" in quotes and 'href="/quote/3"' in quotes
+    assert "New boiler" in quotes and "Not finished</span>" in quotes and 'href="/quote/3"' in quotes
     # Anything else in the address just shows the outstanding list.
     assert 'href="/money?show=outstanding" aria-current="page"' in client.get("/money?show=nonsense", headers=cookie).text
 
@@ -1200,7 +1200,7 @@ def test_a_new_quote_from_the_customer_page(monkeypatch, tmp_path):
 
     assert asked == ["Mrs Jones: Bathroom refit, 1250"]
     assert database.get_quote(1).customer_name == "Mrs Jones"
-    assert "Draft Q1 saved" in text and "Bathroom refit" in text and "Make final" in text
+    assert "Quote started" in text and "Bathroom refit" in text and "Finish quote" in text
 
 
 def test_a_quote_the_ai_cant_read_says_how(monkeypatch, tmp_path):
@@ -1227,7 +1227,7 @@ def test_final_send_and_invoice_from_the_customer_page(monkeypatch, tmp_path):
 
     final = flash_after(client.post(f"{path}/quotes/1/final", headers=cookie, follow_redirects=False), cookie)
     assert database.get_quote(1).status == "final"
-    assert "Q1 is final" in final and "Send quote" in final and "Make invoice" in final
+    assert "Quote finished" in final and "Send quote" in final and "Make invoice" in final
 
     sent = flash_after(client.post(f"{path}/quotes/1/send", headers=cookie, follow_redirects=False), cookie)
     assert texted == ["+447700900123"]
@@ -1472,7 +1472,7 @@ def test_a_new_quote_from_the_today_shortcut(monkeypatch, tmp_path):
                                    headers=cookie, follow_redirects=False), cookie)
 
     assert database.get_quote(1).customer_name == "Mr Green"
-    assert "Draft Q1 saved" in text and "Add a cost" in text
+    assert "Quote started" in text and "Add a cost" in text
 
 
 def test_a_new_quote_for_a_job_links_to_it(monkeypatch, tmp_path):

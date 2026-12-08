@@ -23,7 +23,6 @@
   {% for job in jobs %}
   <div class="item job-row">
     <a class="title" href="/jobs/{{ job.number }}">{{ job.customer_name }}: <span class="what">{{ job.work }}</span></a>
-    <span class="amount"><span class="tag">J{{ job.number }}</span></span>
     <div class="meta">
       {% if job.status in ("done", "invoiced", "paid") %}<span class="badge paid">{{ icon("check", 14) }}{{ job.status | capitalize }}</span>
       {% elif job.status == "booked" %}<span class="badge">{{ icon("calendar", 14) }}Booked</span>

@@ -9,7 +9,7 @@
 </div>
 
 <div class="stat-grid">
-  <div class="stat"><span class="label">{{ icon("money", 16) }}Outstanding</span><span class="value">{{ money(figures.owed_pence) }}</span>
+  <div class="stat"><span class="label">{{ icon("money", 16) }}Owed to you</span><span class="value">{{ money(figures.owed_pence) }}</span>
     <span class="note">{{ counts.outstanding }} unpaid invoice{{ "s" if counts.outstanding != 1 }}</span></div>
   <div class="stat{% if counts.overdue %} alert{% endif %}"><span class="label">{{ icon("alert", 16) }}Overdue</span><span class="value">{{ money(figures.overdue_pence) }}</span>
     <span class="note">{{ counts.overdue }} invoice{{ "s" if counts.overdue != 1 }}</span></div>
@@ -31,21 +31,21 @@
     {% for quote, customer_id in quotes %}
       <li class="inv">
         <span class="who">{% if customer_id %}<a href="/customers/{{ customer_id }}">{{ quote.customer_name }}</a>{% else %}{{ quote.customer_name }}{% endif %}</span>
-        <span class="ref">{{ quote_label(quote.number) }} <span class="when">{{ quote.title }}</span></span>
+        <span class="ref">{{ quote.title }}</span>
         <span class="amount num">{% if quote.total_pence %}{{ money(quote.total_pence) }}{% else %}<span class="muted">No price yet</span>{% endif %}</span>
         <span class="status">
-          {% if quote.sent_at %}<span class="badge awaiting">{{ icon("clock", 14) }}Sent {{ day_name(quote.sent_at) }}</span><span>No answer yet</span>
+          {% if quote.sent_at %}<span class="badge awaiting">{{ icon("clock", 14) }}Sent {{ day_name(quote.sent_at) }}</span><span>Waiting for an answer</span>
           {% elif quote.status == "final" %}<span class="badge draft">Ready to send</span>
-          {% else %}<span class="badge draft">Draft</span>{% endif %}
+          {% else %}<span class="badge draft">Not finished</span>{% endif %}
         </span>
         <span class="acts">
-          <a class="btn small light" href="/quote/{{ quote.number }}">Open quote</a>
+          <a class="btn small light" href="/quote/{{ quote.number }}">View quote</a>
           <details class="menu">
-            <summary aria-label="More for {{ quote_label(quote.number) }}">{{ icon("more") }}</summary>
+            <summary aria-label="More for {{ quote.customer_name }}'s quote">{{ icon("more") }}</summary>
             <div class="menu-items">
               <a href="/my/quotes/{{ quote.id }}.pdf" target="_blank">{{ icon("file") }}View PDF</a>
               {% if customer_id %}<a href="/customers/{{ customer_id }}">{{ icon("user") }}View customer</a>{% endif %}
-              <form method="post" action="/quote/{{ quote.number }}/delete" data-confirm="Delete {{ quote_label(quote.number) }} for {{ quote.customer_name }}? This can't be undone.">
+              <form method="post" action="/quote/{{ quote.number }}/delete" data-confirm="Delete the quote for {{ quote.customer_name }} ({{ quote.title }})? This can't be undone.">
                 <input type="hidden" name="confirm" value="yes">
                 <button type="submit" class="delete-item">{{ icon("trash") }}Delete quote</button></form>
             </div>
@@ -59,7 +59,7 @@
   <div class="card empty">
     <div class="empty-icon">{{ icon("quote", 24) }}</div>
     <h3>No open quotes</h3>
-    <p>Drafts, quotes ready to send and quotes waiting for an answer show here.</p>
+    <p>Quotes you're still working on, ready to send, or waiting for an answer show here.</p>
     <a class="btn light auto" href="/new/quote">{{ icon("plus") }}Create a quote</a>
   </div>
   {% endif %}
@@ -79,7 +79,7 @@
         {% if row.paid %}<span class="badge paid">{{ icon("check", 14) }}Paid</span>
         {% elif row.overdue %}<span class="badge overdue">{{ icon("alert", 14) }}Overdue</span>
           <span class="late">{{ row.days_late }} day{{ "s" if row.days_late != 1 }} overdue</span>
-        {% else %}<span class="badge awaiting">{{ icon("clock", 14) }}Awaiting payment</span>{% endif %}
+        {% else %}<span class="badge awaiting">{{ icon("clock", 14) }}Not paid yet</span>{% endif %}
         {% if not row.paid and not row.sent %}<span>Not sent yet</span>{% endif %}
         {% if row.reminded_at %}<span>Reminder sent {{ day_name(row.reminded_at) }}</span>{% endif %}
       </span>

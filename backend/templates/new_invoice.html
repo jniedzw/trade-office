@@ -14,12 +14,12 @@
   {% for quote, customer_id in ready %}
     <li class="inv">
       <span class="who">{{ quote.customer_name }}</span>
-      <span class="ref">{{ quote.title }} · {{ quote_label(quote.number) }}</span>
+      <span class="ref">{{ quote.title }}</span>
       <span class="amount">{{ money(quote.total_pence) }}</span>
       <span class="status">
         {% if quote.accepted_at %}<span class="badge paid">{{ icon("check", 14) }}Accepted</span>
         {% elif quote.sent_at %}<span class="badge awaiting">{{ icon("clock", 14) }}Sent {{ day_name(quote.sent_at) }}</span>
-        {% else %}<span class="badge draft">Final, not sent</span>{% endif %}
+        {% else %}<span class="badge draft">Ready to send</span>{% endif %}
       </span>
       <span class="acts">
         {% if customer_id %}
