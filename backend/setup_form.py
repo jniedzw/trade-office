@@ -4,18 +4,22 @@ James makes a private link on the admin page and sends it to the customer, or so
 pays online is sent straight to theirs (see start_after_payment). The form itself
 is a page on askjack.uk, which sends the answers here. They're checked, saved in the
 database, and James gets a text to say they've arrived.
+
+UK phone rules (Ofcom) say each customer's Twilio number must be registered to them, so
+the form also asks for their address and either a public page for their business or a
+photo of their ID. The photo is sent on its own, before the answers, to /setup-form/<code>/id.
 """
 
 import re
 
 import requests
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, File, Request, UploadFile
 from fastapi.responses import JSONResponse, RedirectResponse
 
 import settings
 from ai import uk_mobile
 from alerts import try_send
-from database import get_setup_form, save_setup_answers, setup_form_for_payment
+from database import get_setup_form, get_setup_id, save_setup_answers, save_setup_id, setup_form_for_payment
 from web import page
 
 router = APIRouter(prefix="/setup-form")
@@ -36,6 +40,8 @@ FIELDS = [
     ("network", "Mobile network", 40, True),
     ("phone", "iPhone or Android", 20, True),
     ("plan", "Plan", 10, True),
+    ("id_address", "Home address (for their number)", 300, True),
+    ("public_page", "Public page for the business", 300, False),
     ("text_back", "Text to missed callers", 320, False),
     ("family_numbers", "Family and friends numbers", 1000, False),
     ("legal_name", "Legal name", 120, False),
@@ -82,6 +88,14 @@ def check_answers(data):
     for key in ("last_invoice", "payment_days"):
         if answers[key] and not answers[key].isdigit():
             return f"{LABELS[key]} must be a number.", None
+    # For registering their number: a Facebook page, Checkatrade profile or the like, typed any way.
+    page_link = answers["public_page"]
+    if page_link:
+        if not page_link.startswith(("https://", "http://")):
+            page_link = "https://" + page_link
+        if " " in page_link or "." not in page_link.split("//", 1)[1]:
+            return "Please check the link to your business page, like facebook.com/yourbusiness.", None
+        answers["public_page"] = page_link
     # It gets texted to customers, so only a proper web address will do.
     if answers["review_link"] and not answers["review_link"].startswith("https://"):
         return "The review link must start with https://, like the one Google gives you.", None
@@ -146,6 +160,36 @@ def form_status(code: str):
     return {"sent": form.sent_at is not None}
 
 
+# Big enough for a photo straight off a phone, or a scan as a PDF.
+MAX_ID_BYTES = 10 * 1024 * 1024
+NEITHER = "Please add a link to a public page for your business, or a photo of your ID, so we can register your number."
+
+
+def id_type(data):
+    """Return the file's type if it's a JPEG, PNG or PDF (read from the file itself, not its name), else None."""
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"%PDF-"):
+        return "application/pdf"
+    return None
+
+
+@router.post("/{code}/id")
+async def send_id(code: str, photo: UploadFile = File(...)):
+    """Save a photo of the customer's ID with their form, for registering their number with Twilio."""
+    data = await photo.read(MAX_ID_BYTES + 1)
+    if len(data) > MAX_ID_BYTES:
+        return JSONResponse({"error": "That photo is too big. Please send one under 10 MB."}, status_code=413)
+    content_type = id_type(data)
+    if content_type is None:
+        return JSONResponse({"error": "Please send a photo (JPEG or PNG) or a PDF of your ID."}, status_code=400)
+    if not save_setup_id(code, data, content_type):
+        return JSONResponse({"error": "This link doesn't work. Please ask us for a new one."}, status_code=404)
+    return {"ok": True}
+
+
 @router.post("/{code}")
 async def send_form(request: Request, code: str):
     """Check and save a customer's answers, then let James know."""
@@ -159,6 +203,9 @@ async def send_form(request: Request, code: str):
     problem, answers = check_answers(data)
     if problem:
         return JSONResponse({"error": problem}, status_code=400)
+    form = get_setup_form(code)
+    if form is not None and not answers["public_page"] and get_setup_id(form.id) is None:
+        return JSONResponse({"error": NEITHER}, status_code=400)
     if not save_setup_answers(code, answers):
         return JSONResponse({"error": "This link doesn't work. Please ask us for a new one."}, status_code=404)
     # No names in the logs: they're customer details.

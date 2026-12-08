@@ -216,6 +216,23 @@ class JobPhoto(SQLModel, table=True):
     time: datetime = Field(default_factory=now_utc)
 
 
+class SetupFormId(SQLModel, table=True):
+    """A photo of a new customer's ID, sent with their setup form, for registering their Twilio number.
+
+    UK phone rules (Ofcom) say every number must be linked to whoever uses it. It's only kept
+    until James adds them as a client (by then Twilio has approved the number), and never
+    longer than ID_DAYS in database.py, whatever happens.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    # Not a foreign key, so a form and its ID can be deleted in either order.
+    form_id: int = Field(index=True, unique=True)
+    data: bytes = Field(sa_column=Column(LargeBinary, nullable=False))
+    # "image/jpeg", "image/png" or "application/pdf", worked out from the file itself.
+    content_type: str
+    time: datetime = Field(default_factory=now_utc)
+
+
 class PriceItem(SQLModel, table=True):
     """One of a client's standard prices, like a boiler service for £85."""
 

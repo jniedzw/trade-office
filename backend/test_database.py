@@ -238,13 +238,17 @@ def test_cleanup_deletes_only_what_has_expired(monkeypatch, tmp_path):
         session.add(database.WebSession(token_hash="gone", client_id=1, expires_at=now - timedelta(days=1)))
         session.add(database.UndoStep(client_id=1, description="old change", before="[]", time=old))
         session.add(database.PendingQuestion(client_id=1, question="setup_details:{bank}", quote_id=0, time=old))
+        # An ID photo from a form never turned into a client: gone after 30 days, newer ones kept.
+        session.add(database.SetupFormId(form_id=1, data=b"id", content_type="image/jpeg", time=now - timedelta(days=31)))
+        session.add(database.SetupFormId(form_id=2, data=b"id", content_type="image/jpeg", time=now - timedelta(days=29)))
         session.commit()
 
     counts = database.delete_expired(now)
 
     assert counts == {"loginlink": 1, "websession": 1, "adminlogin": 0, "pendingquestion": 1,
-                      "undostep": 1, "heldphoto": 0, "pendingalert": 1}
+                      "undostep": 1, "heldphoto": 0, "pendingalert": 1, "setupformid": 1}
     with Session(database.engine) as session:
         assert [row.token_hash for row in session.exec(select(database.LoginLink))] == ["new"]
         assert [row.message_sid for row in session.exec(select(database.PendingAlert))] == ["SM_NEW"]
         assert session.exec(select(database.PendingQuestion)).all() == []
+        assert [row.form_id for row in session.exec(select(database.SetupFormId))] == [2]

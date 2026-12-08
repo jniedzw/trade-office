@@ -49,6 +49,17 @@
       </div>
     </form>
     {% endif %}
+    {% if item.has_id %}
+    <div class="card id-photo">
+      <p><strong>Photo of their ID</strong> <span class="hint">For their number's registration in Twilio. It's deleted when you add them as a client, and after 30 days at most.</span></p>
+      <div class="add-row">
+        <a class="btn light auto" href="/admin/setup-forms/{{ item.form.id }}/id" target="_blank" rel="noopener">{{ icon("file", 18) }}View ID</a>
+        <form method="post" action="/admin/setup-forms/{{ item.form.id }}/id/delete" data-confirm="Delete their ID photo now? Only once Twilio has approved their number.">
+          <button type="submit" class="light auto">{{ icon("trash", 18) }}Delete ID now</button>
+        </form>
+      </div>
+    </div>
+    {% endif %}
     {% if item.answers %}
     <dl class="answers">
       {% for question, answer in item.answers %}<dt>{{ question }}</dt><dd>{{ answer }}</dd>{% endfor %}

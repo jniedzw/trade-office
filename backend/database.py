@@ -49,6 +49,7 @@ from models import (  # noqa: F401  (kept here so `from database import Job` sti
     Invoice,
     Job,
     JobPhoto,
+    SetupFormId,
     LoginLink,
     OptOut,
     PendingAlert,
@@ -1483,6 +1484,8 @@ def delete_expired(now):
         ("heldphoto", HeldPhoto, HeldPhoto.time < now - timedelta(hours=1)),
         # An alert is settled within minutes, by WhatsApp or by text; a day old means it's finished with.
         ("pendingalert", PendingAlert, PendingAlert.time < now - timedelta(days=1)),
+        # Normally gone when James adds them as a client; this catches any left behind.
+        ("setupformid", SetupFormId, SetupFormId.time < now - timedelta(days=ID_DAYS)),
     ]
     counts = {}
     with Session(engine) as session:
@@ -1747,12 +1750,46 @@ def all_setup_forms():
 
 
 def delete_setup_form(form_id):
-    """Delete a setup form and its answers, once they're copied into the client's details."""
+    """Delete a setup form and its answers (and their ID, if still here), once they're copied into the client."""
     with Session(engine) as session:
+        session.exec(delete(SetupFormId).where(SetupFormId.form_id == form_id))
         form = session.get(SetupForm, form_id)
         if form is not None:
             session.delete(form)
-            session.commit()
+        session.commit()
+
+
+# The longest a photo of someone's ID is ever kept, even if they're never added as a client.
+ID_DAYS = 30
+
+
+def save_setup_id(code, data, content_type):
+    """Save a photo of a customer's ID with their setup form, replacing any sent before.
+
+    Return False if the code's no good.
+    """
+    with Session(engine) as session:
+        form = session.exec(select(SetupForm).where(SetupForm.code_hash == hash_token(code))).first()
+        if form is None:
+            return False
+        session.exec(delete(SetupFormId).where(SetupFormId.form_id == form.id))
+        session.add(SetupFormId(form_id=form.id, data=data, content_type=content_type))
+        session.commit()
+        return True
+
+
+def get_setup_id(form_id):
+    """Return the ID photo sent with this setup form, or None."""
+    with Session(engine) as session:
+        return session.exec(select(SetupFormId).where(SetupFormId.form_id == form_id)).first()
+
+
+def delete_setup_id(form_id):
+    """Delete the ID photo sent with this setup form. Return True if there was one."""
+    with Session(engine) as session:
+        gone = session.exec(delete(SetupFormId).where(SetupFormId.form_id == form_id)).rowcount
+        session.commit()
+    return gone > 0
 
 
 def get_setup_form_by_id(form_id):

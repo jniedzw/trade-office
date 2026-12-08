@@ -31,6 +31,8 @@ from database import (
     setup_form_for_client,
     create_setup_form,
     delete_setup_form,
+    delete_setup_id,
+    get_setup_id,
     ai_calls_since,
     all_clients,
     delete_client,
@@ -208,7 +210,7 @@ def setup_view(form):
     """A setup form ready for the admin page: its answers as (question, answer) pairs."""
     answers = json.loads(form.answers) if form.answers else {}
     pairs = [(label, answers[key]) for key, label, _, _ in FIELDS if answers.get(key)]
-    return {"form": form, "answers": pairs, "created": to_uk(form.created_at)}
+    return {"form": form, "answers": pairs, "created": to_uk(form.created_at), "has_id": get_setup_id(form.id) is not None}
 
 
 def form_answers(form):
@@ -267,7 +269,34 @@ def client_from_setup_form(request: Request, form_id: int, twilio_number: str = 
         if problem is None:
             save_business_details(client_id, **checked)
     link_setup_form(form_id, client_id)
+    # Their number is bought by now, so Twilio has approved it: the ID photo isn't needed any more.
+    delete_setup_id(form_id)
     return back_to(f"/admin/clients/{client_id}?saved=added")
+
+
+@router.get("/setup-forms/{form_id}/id")
+def setup_id_photo(request: Request, form_id: int):
+    """The photo of ID a customer sent, to upload to Twilio when registering their number."""
+    if (blocked := admin_only(request)) is not None:
+        return blocked
+    photo = get_setup_id(form_id)
+    if photo is None:
+        return back_to("/admin/setup-forms")
+    extension = {"image/jpeg": "jpg", "image/png": "png", "application/pdf": "pdf"}[photo.content_type]
+    # no-store: the browser mustn't keep a copy, so it's gone when it's deleted here.
+    return Response(content=photo.data, media_type=photo.content_type, headers={
+        "Cache-Control": "no-store",
+        "Content-Disposition": f'inline; filename="id-{form_id}.{extension}"',
+    })
+
+
+@router.post("/setup-forms/{form_id}/id/delete")
+def remove_setup_id(request: Request, form_id: int):
+    """Delete a customer's ID photo now, like once Twilio has approved their number."""
+    if (blocked := admin_only(request)) is not None:
+        return blocked
+    delete_setup_id(form_id)
+    return back_to("/admin/setup-forms")
 
 
 @router.post("/setup-forms/{form_id}/delete")
