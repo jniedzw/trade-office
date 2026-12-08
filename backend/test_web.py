@@ -1650,3 +1650,60 @@ def test_only_my_page_offers_the_home_screen(monkeypatch, tmp_path):
     # Logged out: no app to add, and nothing outside static/ is served from it.
     assert 'rel="manifest"' not in client.get("/me").text
     assert client.get("/static/../.env").status_code == 404
+
+
+# Deleting: open quotes, and customers with no invoices.
+def test_an_open_quote_can_be_deleted(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    job_id = database.save_job(1, "Mrs Jones", "Radiator")
+    quote_id = database.save_quote(1, "Mrs Jones", "Radiator", "RAD", 45000, lines=["Fit radiator"], job_id=job_id)
+    cookie = as_cookie(log_in())
+
+    assert 'action="/quote/1/delete"' in client.get("/money?show=quotes", headers=cookie).text
+    client.post("/quote/1/delete", headers=cookie, follow_redirects=False)
+    assert database.get_quote_by_number(1, 1) is not None, "needs the confirm"
+    response = client.post("/quote/1/delete", data={"confirm": "yes"}, headers=cookie, follow_redirects=False)
+
+    assert database.get_quote_by_number(1, 1) is None and database.get_quote_lines(quote_id) == []
+    assert response.headers["location"] == "/money?show=quotes&did=quote_deleted&n=1"
+    # Its job stays, ready for a new quote.
+    assert database.get_job(job_id).status == "logged"
+
+
+def test_an_invoiced_quote_cant_be_deleted(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_invoice(1, database.save_quote(1, "Mrs Jones", "Boiler", "BS", 125050), "12 Test Road")
+
+    client.post("/quote/1/delete", data={"confirm": "yes"}, headers=as_cookie(log_in()), follow_redirects=False)
+
+    assert database.get_quote_by_number(1, 1) is not None
+
+
+def test_a_customer_with_no_invoices_can_be_deleted(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_quote(1, "Mrs Jones", "Radiator", "RAD", 45000, job_id=database.save_job(1, "Mrs Jones", "Radiator"))
+    database.save_job(1, "Mr Jones", "Tap")
+    cookie = as_cookie(log_in())
+    jones = customer_id("Mrs Jones")
+
+    client.post(f"/customers/{jones}/delete", headers=cookie, follow_redirects=False)
+    assert client.get(f"/customers/{jones}", headers=cookie).status_code == 200, "needs the confirm"
+    response = client.post(f"/customers/{jones}/delete", data={"confirm": "yes"}, headers=cookie, follow_redirects=False)
+
+    assert response.headers["location"] == "/customers?did=customer_deleted&n=0"
+    assert [customer["name"] for customer in database.customers_for(1)] == ["Mr Jones"]
+    assert database.get_quote_by_number(1, 1) is None
+
+
+def test_a_customer_with_invoices_cant_be_deleted(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_invoice(1, database.save_quote(1, "Mrs Jones", "Boiler", "BS", 125050), "12 Test Road")
+    cookie = as_cookie(log_in())
+    jones = customer_id("Mrs Jones")
+
+    page = client.get(f"/customers/{jones}", headers=cookie).text
+    response = client.post(f"/customers/{jones}/delete", data={"confirm": "yes"}, headers=cookie, follow_redirects=False)
+
+    assert f'action="/customers/{jones}/delete"' not in page and "HMRC" in page
+    assert response.headers["location"] == f"/customers/{jones}?did=has_invoices&n=0"
+    assert database.get_quote_by_number(1, 1) is not None

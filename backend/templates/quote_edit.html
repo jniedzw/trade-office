@@ -109,4 +109,13 @@
 </details>
 
 <p class="tip">Customers see each cost on the PDF if "Show a price for each part" is on in Settings. Otherwise just the total.</p>
+
+<details class="fold danger-fold">
+  <summary>{{ icon("trash") }}Delete quote <span class="peek">Can't be undone</span></summary>
+  <form method="post" action="/quote/{{ quote.number }}/delete" data-confirm="Delete {{ label }} for {{ quote.customer_name }}? This can't be undone.">
+    <input type="hidden" name="confirm" value="yes">
+    <p class="hint">{% if quote.sent_at %}They've had it already, so let them know it's off if you need to. {% endif %}{% if quote.job_id %}Its job stays, ready for a new quote.{% endif %}</p>
+    <button type="submit" class="danger auto">{{ icon("trash") }}Delete {{ label }}</button>
+  </form>
+</details>
 {% endblock %}

@@ -162,6 +162,21 @@
     </details>
   </div>
 </div>
+<details class="fold danger-fold">
+  <summary>{{ icon("trash") }}Delete customer <span class="peek">Can't be undone</span></summary>
+  <div>
+  {% if customer.invoice_list %}
+    <p class="hint">{{ customer.name }} has invoices, and you need to keep those for your records (HMRC asks for 6 years), so they can't be deleted.</p>
+  {% else %}
+  <form method="post" action="/customers/{{ customer.id }}/delete" data-confirm="Delete {{ customer.name }}, with their jobs, quotes and notes? This can't be undone.">
+    <input type="hidden" name="confirm" value="yes">
+    <p class="hint">Deletes {{ customer.name }} with their {{ customer.job_list | length }} job{{ "s" if customer.job_list | length != 1 }}, {{ customer.quote_list | length }} quote{{ "s" if customer.quote_list | length != 1 }} and notes. Use it if they ask you to delete their details.</p>
+    <button type="submit" class="danger auto">{{ icon("trash") }}Delete {{ customer.name }}</button>
+  </form>
+  {% endif %}
+  </div>
+</details>
+
 <script>
   // "Add a phone number" opens the Phone and address section it points to.
   for (const link of document.querySelectorAll("[data-open]")) {

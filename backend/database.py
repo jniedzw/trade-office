@@ -1091,6 +1091,58 @@ def delete_job(client_id, job_id):
         return True
 
 
+def remove_quote(session, quote):
+    """Delete a quote, its work lines and any question Jack asked about it, inside a session.
+
+    Its job goes back to logged if this was its only quote and it isn't booked yet.
+    """
+    for row in session.exec(select(QuoteLine).where(QuoteLine.quote_id == quote.id)):
+        session.delete(row)
+    for row in session.exec(select(PendingQuestion).where(PendingQuestion.quote_id == quote.id)):
+        session.delete(row)
+    job = session.get(Job, quote.job_id) if quote.job_id else None
+    session.delete(quote)
+    session.flush()
+    if job and job.status == "quoted" and not session.exec(select(Quote).where(Quote.job_id == job.id)).first():
+        job.status = "logged"
+        session.add(job)
+
+
+def delete_quote(client_id, quote_id):
+    """Delete this client's quote for good, if it hasn't been invoiced. Return True if it went.
+
+    Invoiced quotes stay: invoices are records a business has to keep.
+    """
+    with Session(engine) as session:
+        quote = session.get(Quote, quote_id)
+        if quote is None or quote.client_id != client_id or get_invoice_for_quote(quote_id):
+            return False
+        remove_quote(session, quote)
+        session.commit()
+        return True
+
+
+def delete_customer(client_id, customer_id):
+    """Delete a customer with every job and quote for them, if none has been invoiced. Return True if they went.
+
+    Only their exact name counts, so deleting "Mrs Jones" never touches "Mr Jones".
+    A STOP they sent is kept, so they're still never texted.
+    """
+    customer = get_customer(client_id, customer_id)
+    if customer is None or customer["invoice_list"]:
+        return False
+    with Session(engine) as session:
+        for quote in customer["quote_list"]:
+            remove_quote(session, session.get(Quote, quote.id))
+        for job in customer["job_list"]:
+            session.delete(session.get(Job, job.id))
+        row = session.get(Customer, customer_id)
+        if row is not None:
+            session.delete(row)
+        session.commit()
+        return True
+
+
 def quotes_for_job(job_id):
     """Return every quote made for a job."""
     with Session(engine) as session:

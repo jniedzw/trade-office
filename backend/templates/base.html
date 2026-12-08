@@ -12,7 +12,8 @@
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-title" content="Ask Jack">
   {% endif %}
-  <link rel="icon" href="/static/icon-192.png">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="/static/icon-192.png" type="image/png">
   <title>{% block title %}Ask Jack{% endblock %}</title>
   <style>
 {% include "app.css" %}
@@ -85,6 +86,17 @@
         if (event.key !== "Escape") return;
         for (const menu of document.querySelectorAll("details.menu[open], details.quick[open]")) menu.open = false;
       });
+      // On phones the top bar and tabs slide away when scrolling down, and come back when scrolling up.
+      if (document.body.classList.contains("app")) {
+        let lastY = window.scrollY;
+        window.addEventListener("scroll", () => {
+          const y = window.scrollY;
+          if (Math.abs(y - lastY) < 8) return;
+          const down = y > lastY && y > 120 && !(quick && quick.open);
+          document.body.classList.toggle("nav-hidden", down);
+          lastY = y;
+        }, { passive: true });
+      }
       // A link to a folded part, like /admin#add-client, opens it.
       const openPart = (id) => {
         const part = id && document.getElementById(id);

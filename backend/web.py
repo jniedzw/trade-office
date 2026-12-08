@@ -36,6 +36,8 @@ from database import (
     get_job_by_number,
     save_job,
     can_delete_job,
+    delete_customer,
+    delete_quote,
     delete_job,
     quotes_for_job,
     update_job,
@@ -79,7 +81,7 @@ templates.env.globals["icon"] = icon
 # Messages after a button that say something went wrong. They stay on screen until closed.
 PROBLEM_FLASHES = frozenset({
     "need_name", "bad_phone", "job_limit", "cost_bad", "no_price", "quote_failed", "quote_limit", "no_mobile",
-    "not_sent", "invoice_no_mobile", "no_address", "no_details", "nothing", "bad_day",
+    "not_sent", "invoice_no_mobile", "no_address", "no_details", "nothing", "bad_day", "has_invoices",
 })
 templates.env.globals["PROBLEM_FLASHES"] = PROBLEM_FLASHES
 
@@ -106,6 +108,9 @@ def flash_for(request):
         "cancelled": f"{job_label(number)} cancelled.",
         "saved": f"{job_label(number)} saved.",
         "deleted": f"{job_label(number)} deleted.",
+        "quote_deleted": f"{quote_label(number)} deleted.",
+        "customer_deleted": "Customer deleted, with their jobs and quotes.",
+        "has_invoices": "They have invoices, which you need to keep for your records, so they can't be deleted.",
         "details": "Your details are saved.",
         "logo": "Your logo is saved.",
         "logo_removed": "Your logo is removed.",
@@ -263,8 +268,8 @@ APP_MANIFEST = {
     "background_color": "#F8FAFC",
     "theme_color": "#0F1B2D",
     "icons": [
-        {"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
-        {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
+        {"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png"},
+        {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png"},
     ],
 }
 
@@ -837,6 +842,33 @@ def quote_make_final(request: Request, number: int):
     return back_to(f"/quote/{number}", "final", number)
 
 
+@router.post("/quote/{number}/delete")
+def quote_delete(request: Request, number: int, confirm: str = Form("")):
+    """Delete an open quote for good, after a yes. Invoiced quotes can't be deleted."""
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    quote = editable_quote(client, number)
+    if quote is None or confirm != "yes" or not delete_quote(client.id, quote.id):
+        return RedirectResponse(f"/quote/{number}", status_code=303)
+    return back_to("/money?show=quotes", "quote_deleted", number)
+
+
+@router.post("/customers/{customer_id}/delete")
+def customer_delete(request: Request, customer_id: int, confirm: str = Form("")):
+    """Delete a customer with their jobs and quotes, after a yes. Not once they have invoices."""
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    if get_customer(client.id, customer_id) is None:
+        return RedirectResponse("/customers", status_code=303)
+    if confirm != "yes":
+        return RedirectResponse(f"/customers/{customer_id}", status_code=303)
+    if not delete_customer(client.id, customer_id):
+        return back_to(f"/customers/{customer_id}", "has_invoices")
+    return back_to("/customers", "customer_deleted")
+
+
 # The Money tab's lists, in the order of their filter chips.
 MONEY_VIEWS = {"outstanding": "Outstanding", "overdue": "Overdue", "paid": "Paid", "quotes": "Open quotes"}
 
@@ -1299,7 +1331,7 @@ def back_to(where, did, number=0):
     to Today, so a link elsewhere can't use this to send someone to another site.
     """
     if not (
-        where in ("/me", "/money", "/jobs", "/settings", "/prices", "/new/quote", "/new/job", "/new/invoice")
+        where in ("/me", "/money", "/jobs", "/customers", "/settings", "/prices", "/new/quote", "/new/job", "/new/invoice")
         or re.fullmatch(r"/(customers|jobs|quote)/\d+", where)
         or re.fullmatch(r"/money\?show=(outstanding|overdue|paid|quotes)", where)
     ):

@@ -45,6 +45,9 @@
             <div class="menu-items">
               <a href="/my/quotes/{{ quote.id }}.pdf" target="_blank">{{ icon("file") }}View PDF</a>
               {% if customer_id %}<a href="/customers/{{ customer_id }}">{{ icon("user") }}View customer</a>{% endif %}
+              <form method="post" action="/quote/{{ quote.number }}/delete" data-confirm="Delete {{ quote_label(quote.number) }} for {{ quote.customer_name }}? This can't be undone.">
+                <input type="hidden" name="confirm" value="yes">
+                <button type="submit" class="delete-item">{{ icon("trash") }}Delete quote</button></form>
             </div>
           </details>
         </span>
