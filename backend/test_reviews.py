@@ -10,7 +10,11 @@ CUSTOMER = "+447700900123"
 
 
 def done_job(review_ok=True, hours_ago=24, link="https://g.page/r/test-review"):
-    """Save a job done hours_ago hours back, whose accepted quote did or didn't say yes to reviews."""
+    """Save a job done hours_ago hours back, whose accepted quote did or didn't say yes to reviews.
+
+    Review requests are Pro Plus, so the client's put on it.
+    """
+    database.set_plan(1, "plus")
     database.save_business_details(
         1, legal_name="Test", address="1 Test Street", ref_letters="TP", bank_details="Bank", review_link=link
     )
@@ -94,5 +98,13 @@ def test_no_request_when_review_requests_are_off(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
     done_job()
     database.set_switch(1, "reviews", False)
+
+    assert run_at(monkeypatch, 11) == []
+
+
+def test_no_request_on_pro_without_plus(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    done_job()
+    database.set_plan(1, "pro")
 
     assert run_at(monkeypatch, 11) == []

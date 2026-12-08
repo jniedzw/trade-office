@@ -217,6 +217,15 @@ def test_a_starter_form_gets_the_usual_text_back(monkeypatch, tmp_path):
     assert database.get_business_details(new.id) is None
 
 
+def test_a_pro_plus_form_makes_a_pro_plus_client(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    form_id = sent_form({**ANSWERS, "plan": "Pro Plus"})
+
+    client.post(f"/admin/setup-forms/{form_id}/client", data={"twilio_number": "+447700900999"}, headers=admin_cookie())
+
+    assert database.get_client_by_number("+447700900999").plan == "plus"
+
+
 def test_a_form_needs_a_proper_twilio_number(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
     form_id = sent_form(ANSWERS)

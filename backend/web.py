@@ -73,6 +73,7 @@ import photos as job_photos
 from icons import icon
 from models import Quote
 from pdfs import DEFAULT_ACCENT, DEFAULT_HEADER, make_invoice_pdf, make_quote_pdf
+from plans import plan_includes
 from sms import send_template
 import whatsapp
 from quotes import (
@@ -1145,17 +1146,17 @@ def settings_page(request, client, form=None, problem=""):
     )
 
 
-# The "What Jack does for you" list on Settings: (switch name, title, what it does, plan).
-# Starter is missed calls only, so it only sees the first one.
+# The "What Jack does for you" list on Settings: (switch name, title, what it does, the plan it needs).
+# Starter is missed calls only, so it only sees the first one; the texts Jack sends by himself are Pro Plus.
 FEATURES = [
     ("text_back", "Missed-call text-back",
      "When you miss a call, Jack texts the caller from your business so they don't ring someone else.", "starter"),
     ("reminders", "Day-before reminders",
-     "Jack texts customers the day before a booked job, saying when you're coming.", "pro"),
+     "Jack texts customers the day before a booked job, saying when you're coming.", "plus"),
     ("nudges", "Quote follow-ups",
-     "If a customer hasn't answered a quote after 3 days, Jack asks if you'd like him to chase it.", "pro"),
+     "If a customer hasn't answered a quote after 3 days, Jack asks if you'd like him to chase it.", "plus"),
     ("reviews", "Review requests",
-     "The day after a job's done, Jack asks for a Google review, only if the customer said yes on their quote.", "pro"),
+     "The day after a job's done, Jack asks for a Google review, only if the customer said yes on their quote.", "plus"),
 ]
 
 
@@ -1164,7 +1165,7 @@ def features_for(client):
     return [
         {"name": name, "title": title, "what": what, "on": getattr(client, SWITCHES[name])}
         for name, title, what, plan in FEATURES
-        if plan == "starter" or client.plan == "pro"
+        if plan_includes(client.plan, plan)
     ]
 
 
@@ -1183,7 +1184,7 @@ def save_preferences(request: Request, setting: str = Form(""), on: str = Form("
     turn_on = on == "yes"
     if setting == "alerts":
         set_whatsapp_alerts(client.id, turn_on)
-    # Only a switch their plan shows, so a Starter client can't turn on a Pro feature.
+    # Only a switch their plan shows, so nobody can turn on a feature their plan doesn't have.
     elif setting in {feature["name"] for feature in features_for(client)}:
         set_switch(client.id, setting, turn_on)
     else:

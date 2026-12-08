@@ -22,7 +22,7 @@ class Client(SQLModel, table=True):
     markup_percent: int = 0
     # The owner's first name, so Jack can say "Morning Dave". Empty if not given.
     owner_name: str = ""
-    # "starter" (missed calls only) or "pro" (everything, including Jack on WhatsApp).
+    # "starter", "pro" or "plus": see plans.py for what each includes.
     plan: str = "pro"
     # Text customers the day before a booked job. On unless the owner sends REMINDERS OFF.
     reminders_on: bool = True

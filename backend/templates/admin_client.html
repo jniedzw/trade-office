@@ -38,7 +38,7 @@
     <div class="stat-grid">
       <div class="stat"><span class="label">{{ icon("phone", 16) }}Missed calls</span><span class="value">{{ month.calls }}</span></div>
       <div class="stat"><span class="label">{{ icon("send", 16) }}Texted back</span><span class="value">{{ month.texted }}</span></div>
-      {% if client_row.plan == "pro" %}
+      {% if client_row.plan != "starter" %}
       <div class="stat"><span class="label">{{ icon("quote", 16) }}Quotes sent</span><span class="value">{{ month.quotes_sent }}</span></div>
       <div class="stat"><span class="label">{{ icon("check", 16) }}Accepted</span><span class="value">{{ month.accepted }}</span></div>
       {% endif %}
@@ -78,7 +78,7 @@
             <input id="owner_name" name="owner_name" value="{{ client_row.owner_name }}" autocapitalize="words">
           </div>
           <div class="field">
-            <label for="plan">Plan <span class="hint">(Starter has no Jack on WhatsApp)</span></label>
+            <label for="plan">Plan <span class="hint">(Starter has no Jack on WhatsApp; only Pro Plus texts customers by itself)</span></label>
             <select id="plan" name="plan">
               {% for value, title in plans.items() %}<option value="{{ value }}"{% if client_row.plan == value %} selected{% endif %}>{{ title }}</option>{% endfor %}
             </select>

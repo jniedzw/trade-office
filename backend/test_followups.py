@@ -51,6 +51,8 @@ def sent_quote(days_ago=4, accepted=False):
 
 def use_nudge_template(monkeypatch):
     """Turn the nudge template on, and return a list of questions "sent" to owners."""
+    # Jack only asks about chasing quotes on Pro Plus.
+    database.set_plan(1, "plus")
     asked = []
     monkeypatch.setattr(settings, "WHATSAPP_NUDGE_TEMPLATE", "HX_NUDGE")
     monkeypatch.setattr(
@@ -152,7 +154,8 @@ def test_no_nudge_after_stop(monkeypatch, tmp_path):
 
 
 def booked_job(starts_at, phone=CUSTOMER):
-    """Save a job booked for starts_at, and return its ID."""
+    """Save a job booked for starts_at, and return its ID. Reminders are Pro Plus, so the client's on it."""
+    database.set_plan(1, "plus")
     job_id = database.save_job(1, "Mrs Jones", "Boiler service", customer_phone=phone)
     database.book_job(job_id, starts_at)
     return job_id
@@ -221,6 +224,21 @@ def test_no_reminder_when_off_at_night_or_after_stop(monkeypatch, tmp_path):
     followups.send_appointment_reminders()
 
     assert texts == []
+
+
+def test_pro_without_plus_gets_no_reminders_or_nudge_questions(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    texts = catch_texts(monkeypatch)
+    asked = use_nudge_template(monkeypatch)
+    sent_quote()
+    booked_job(MONDAY_11AM + timedelta(days=1))
+    database.set_plan(1, "pro")
+    at(monkeypatch, MONDAY_11AM)
+
+    followups.ask_about_chasing()
+    followups.send_appointment_reminders()
+
+    assert asked == [] and texts == []
 
 
 def test_reminders_on_and_off_by_whatsapp(monkeypatch, tmp_path):

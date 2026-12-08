@@ -11,6 +11,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from ai import uk_mobile
 from ai_costs import POUNDS_PER_DOLLAR, cost_in_dollars
+from plans import plan_includes
+from setup_form import PLANS as FORM_PLANS
 import sms
 from database import (
     last_backup_at,
@@ -158,7 +160,7 @@ def checks(rows):
         "balance": twilio_balance(),
         "problems": [{"text": problem.text, "who": names.get(problem.client_id, ""), "when": ago(problem.at)}
                      for problem in recent_problems()],
-        "quiet": [row["client"] for row in rows if row["client"].active and row["client"].plan == "pro"
+        "quiet": [row["client"] for row in rows if row["client"].active and plan_includes(row["client"].plan, "pro")
                   and row["client"].last_seen_at and days_since(row["client"].last_seen_at) >= QUIET_DAYS],
     }
 
@@ -188,7 +190,7 @@ def stats_page(request: Request):
     totals = {
         "active": sum(1 for row in rows if row["client"].active),
         "paused": sum(1 for row in rows if not row["client"].active),
-        "pro": sum(1 for row in rows if row["client"].plan == "pro" and row["client"].active),
+        "pro": sum(1 for row in rows if plan_includes(row["client"].plan, "pro") and row["client"].active),
         "calls": sum(row["month"]["calls"] for row in rows),
         "texted": sum(row["month"]["texted"] for row in rows),
         "quotes_sent": sum(row["month"]["quotes_sent"] for row in rows),
@@ -256,7 +258,7 @@ def client_from_setup_form(request: Request, form_id: int, twilio_number: str = 
         return show_setup_forms(request, error="Type their Twilio number, starting +44.")
     name = answers["business_name"]
     message = answers["text_back"] or default_text_back(name)
-    client_id = add_client(name, answers["mobile"], number, message, answers["plan"].lower())
+    client_id = add_client(name, answers["mobile"], number, message, FORM_PLANS[answers["plan"]])
     if client_id is None:
         return show_setup_forms(request, error="That Twilio number already belongs to a client.")
     set_owner_name(client_id, answers["your_name"])

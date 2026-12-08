@@ -13,6 +13,7 @@ from database import (
     whatsapp_alerts_on,
 )
 from diary import days_of, uk_now
+from plans import plan_includes
 from quotes import money
 from sms import send_weekly_update
 
@@ -36,7 +37,7 @@ def send_weekly_updates():
         return
     for client in active_clients():
         # Jobs and money are part of Pro, so Starter clients have nothing to sum up.
-        if client.plan != "pro" or not whatsapp_alerts_on(client.id):
+        if not plan_includes(client.plan, "pro") or not whatsapp_alerts_on(client.id):
             continue
         jobs, owed = week_summary(client.id, now_utc())
         backup = f"Your week ahead: {jobs} booked, and {owed} owed to you. Reply WEEK on WhatsApp for details."

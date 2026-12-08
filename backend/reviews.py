@@ -10,6 +10,7 @@ from database import (
     review_requests_due,
 )
 from diary import uk_now
+from plans import plan_includes
 
 # Only send during the day, UK time: from 10am, and not after 7pm.
 FIRST_HOUR, LAST_HOUR = 10, 19
@@ -34,8 +35,8 @@ def send_review_requests():
         phone = quote.customer_phone or job.customer_phone
         # Mark it asked whatever happens, so a missing link or a STOP never means trying every hour.
         mark_review_asked(job.id)
-        # reviews_on: the owner can turn review requests off on My page Settings.
-        if not (client and client.active and client.reviews_on and details and details.review_link and phone):
+        # Pro Plus only, and reviews_on: the owner can turn review requests off on My page Settings.
+        if not (client and client.active and plan_includes(client.plan, "plus") and client.reviews_on and details and details.review_link and phone):
             continue
         if is_opted_out(client.id, phone):
             continue

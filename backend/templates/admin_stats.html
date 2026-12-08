@@ -12,7 +12,7 @@
 
 <div class="stat-grid three">
   <div class="stat"><span class="label">{{ icon("customers", 16) }}Active clients</span><span class="value">{{ totals.active }}</span>
-    <span class="note">{{ totals.pro }} Pro{% if totals.paused %}, {{ totals.paused }} paused{% endif %}</span></div>
+    <span class="note">{{ totals.pro }} Pro or Pro Plus{% if totals.paused %}, {{ totals.paused }} paused{% endif %}</span></div>
   <div class="stat"><span class="label">{{ icon("phone", 16) }}Missed calls</span><span class="value">{{ totals.calls }}</span>
     <span class="note">{{ totals.texted }} texted back</span></div>
   <div class="stat"><span class="label">{{ icon("quote", 16) }}Quotes sent</span><span class="value">{{ totals.quotes_sent }}</span>
@@ -36,7 +36,7 @@
     </thead>
     <tbody>
     {% for row in rows %}
-      {% set pro = row.client.plan == "pro" %}
+      {% set pro = row.client.plan != "starter" %}
       <tr>
         <th scope="row"><a href="/admin/clients/{{ row.client.id }}">{{ row.client.business_name }}</a>
           <span class="badges"><span class="badge">{{ plans[row.client.plan] }}</span>

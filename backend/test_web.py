@@ -1020,6 +1020,7 @@ def test_settings_show_a_mistake_with_everything_open_and_unhidden(monkeypatch, 
 def test_notification_switches(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
     cookie = as_cookie(log_in())
+    database.set_plan(1, "plus")
 
     text = client.get("/settings", headers=cookie).text
     assert "By text message" in text and "Use WhatsApp" in text and "Turn off" in text
@@ -1054,6 +1055,17 @@ def test_starter_only_sees_and_switches_missed_calls(monkeypatch, tmp_path):
     client.post("/settings/preferences", data={"setting": "reviews", "on": "no"}, headers=cookie)
     client.post("/settings/preferences", data={"setting": "text_back", "on": "no"}, headers=cookie)
     assert database.get_client(1).reviews_on is True and database.get_client(1).text_back_on is False
+
+
+def test_pro_sees_text_back_but_not_the_pro_plus_switches(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+
+    text = client.get("/settings", headers=cookie).text
+    assert "Missed-call text-back" in text and "Day-before reminders" not in text and "Quote follow-ups" not in text
+
+    client.post("/settings/preferences", data={"setting": "reminders", "on": "no"}, headers=cookie)
+    assert database.get_client(1).reminders_on is True
 
 
 def test_settings_has_the_account_buttons(monkeypatch, tmp_path):

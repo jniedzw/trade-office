@@ -57,7 +57,8 @@ FIELDS = [
 ]
 
 LABELS = {key: label for key, label, _, _ in FIELDS}
-PLANS = ("Starter", "Pro")
+# The plans as the form shows them, and the value each is saved as on the client.
+PLANS = {"Starter": "starter", "Pro": "pro", "Pro Plus": "plus"}
 PHONES = ("iPhone", "Android", "Other")
 
 
@@ -105,7 +106,7 @@ def check_answers(data):
 # Paying online: each Stripe payment link sends the customer back here once they've paid, to
 # /setup-form/start?plan=pro&session_id={CHECKOUT_SESSION_ID} (Stripe fills in the id).
 STRIPE_CHECKOUTS = "https://api.stripe.com/v1/checkout/sessions/"
-PAID_PLANS = {"pro": "Pro", "starter": "Starter"}
+PAID_PLANS = {"pro": "Pro", "plus": "Pro Plus", "starter": "Starter"}
 
 
 def paid_checkout_name(session_id):

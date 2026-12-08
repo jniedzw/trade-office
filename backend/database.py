@@ -1598,7 +1598,7 @@ def all_clients():
 
 
 # The plans a client can be on, as stored, and how each is shown.
-PLANS = {"starter": "Starter", "pro": "Pro"}
+from plans import PLANS  # noqa: E402  (kept here so `from database import PLANS` still works)
 
 
 def add_client(business_name, owner_mobile, twilio_number, text_back_message, plan="pro"):
@@ -1664,7 +1664,7 @@ def is_admin(cookie):
 
 
 def set_plan(client_id, plan):
-    """Put a client on a plan: "starter" or "pro"."""
+    """Put a client on a plan: "starter", "pro" or "plus"."""
     if plan not in PLANS:
         raise ValueError(f"Unknown plan: {plan}")
     with Session(engine) as session:

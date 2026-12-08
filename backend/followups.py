@@ -20,6 +20,7 @@ from database import (
     whatsapp_alerts_on,
 )
 from diary import to_uk, uk_now, when
+from plans import plan_includes
 from quotes import customer_quote_link, quote_label
 from sms import send_template
 
@@ -71,7 +72,7 @@ def ask_about_chasing():
         # Mark it asked whatever happens, so Jack never asks about the same quote twice.
         mark_quote(quote.id, "nudge_asked_at")
         # nudges_on: the owner can turn these questions off on My page Settings.
-        if not (client and client.active and client.plan == "pro" and client.nudges_on and whatsapp_alerts_on(client.id)):
+        if not (client and client.active and plan_includes(client.plan, "plus") and client.nudges_on and whatsapp_alerts_on(client.id)):
             continue
         if quote.customer_phone and is_opted_out(client.id, quote.customer_phone):
             continue
@@ -107,7 +108,7 @@ def send_appointment_reminders():
         phone = phone_for(job)
         # Mark it sent whatever happens, so a missing number or a STOP never means trying every hour.
         mark_reminder_sent(job.id)
-        if not (client and client.active and client.plan == "pro" and client.reminders_on and phone):
+        if not (client and client.active and plan_includes(client.plan, "plus") and client.reminders_on and phone):
             continue
         if is_opted_out(client.id, phone):
             continue

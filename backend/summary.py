@@ -10,6 +10,7 @@ import settings
 from alerts import alert_by_sms
 from database import active_clients, month_stats, now_utc, save_pending_alert, whatsapp_alerts_on
 from diary import UK, uk_now
+from plans import plan_includes
 from quotes import money
 from sms import send_template
 
@@ -42,7 +43,7 @@ def summary_line(stats, plan):
         parts = [f"{plural(stats['calls'], 'missed call')}, {stats['texted']} texted back"]
     else:
         parts = ["no missed calls"]
-    if plan == "pro":
+    if plan_includes(plan, "pro"):
         if stats["jobs"]:
             parts.append(f"{plural(stats['jobs'], 'job')} logged")
         if stats["quotes_sent"]:
@@ -58,7 +59,7 @@ def summary_text(title, stats, plan):
     """Return the month in full, a line each, for the MONTH command."""
     lines = [f"{title} with Ask Jack:",
              f"Missed calls: {stats['calls']}, and {stats['texted']} texted back"]
-    if plan == "pro":
+    if plan_includes(plan, "pro"):
         lines += [
             f"Jobs logged: {stats['jobs']}",
             f"Quotes sent: {stats['quotes_sent']}",
