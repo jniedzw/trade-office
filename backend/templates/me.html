@@ -65,7 +65,7 @@
   <a class="stat" href="/money?show=paid"><span class="label">{{ icon("check", 16) }}Paid this month</span><span class="value">{{ money(figures.paid_this_month_pence) }}</span></a>
 </div>
 
-<div class="section-head"><h2>Coming up</h2><a href="/calendar">Calendar{{ icon("chevron-right", 16) }}</a></div>
+<div class="section-head"><h2>Coming up</h2><a href="/calendar">See the week{{ icon("chevron-right", 16) }}</a></div>
 {% if upcoming %}
 <div class="card">
   {% for day, jobs in upcoming %}

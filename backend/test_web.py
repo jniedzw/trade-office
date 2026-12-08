@@ -1331,7 +1331,7 @@ def test_a_quote_with_no_price_cant_be_made_final(monkeypatch, tmp_path):
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "FINAL Q1")
 
     assert database.get_quote(1).status == "draft"
-    assert text.startswith("Quote Q1 has no price yet.")
+    assert text.startswith("Mr Patel's quote has no price yet (Q1).")
 
 
 def test_changing_the_work_and_undoing_it(monkeypatch, tmp_path):
@@ -1373,7 +1373,7 @@ def test_whatsapp_can_start_a_quote_with_no_price(monkeypatch, tmp_path):
 
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "Quote Mr Patel new tap")
 
-    assert text.startswith("Draft quote Q1 saved: New tap for Mr Patel, no price yet. Add the costs on My page")
+    assert text.startswith("Quote for Mr Patel started (Q1): New tap, no price yet. Add the costs on My page")
     assert link is None and buttons is None
 
 

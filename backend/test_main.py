@@ -850,7 +850,7 @@ def test_a_tapped_button_runs_its_command(monkeypatch, tmp_path):
     # The button's title is "Make final", but its hidden ID is the command.
     signed_whatsapp(OWNER, body="Make final", button="FINAL 1")
 
-    assert "Quote Q1 is final" in last_reply()
+    assert "quote is finished (Q1)" in last_reply()
     assert database.get_quote(1).status == "final"
 
 

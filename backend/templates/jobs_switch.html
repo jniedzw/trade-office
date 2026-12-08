@@ -1,0 +1,5 @@
+{# The Jobs tab has two views of the same jobs: the week ahead, or every job as a list. #}
+<nav class="filters tabs" aria-label="How to see your jobs">
+  <a href="/calendar"{% if view == "week" %} aria-current="page"{% endif %}>{{ icon("calendar", 16) }}Week</a>
+  <a href="/jobs"{% if view == "list" %} aria-current="page"{% endif %}>{{ icon("job", 16) }}All jobs</a>
+</nav>

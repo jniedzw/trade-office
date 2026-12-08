@@ -1,12 +1,13 @@
 {% extends "base.html" %}
-{% block title %}Calendar · {{ client.business_name }}{% endblock %}
+{% block title %}Jobs · {{ client.business_name }}{% endblock %}
 {% block content %}
 {# Seven days from today, or a week either side. Free days show too, so gaps for new work stand out,
    and tapping one starts a job for that day. A day list on phones, seven columns on computers. #}
 <div class="page-head">
-  <h1>Calendar</h1>
+  <h1>Jobs</h1>
   <a class="btn" href="/new/job">{{ icon("plus") }}New job</a>
 </div>
+{% with view = "week" %}{% include "jobs_switch.html" %}{% endwith %}
 
 <div class="week-nav">
   <a class="btn light arrow" href="/calendar?week={{ week - 1 }}" aria-label="Previous week">{{ icon("chevron-left") }}</a>
@@ -60,5 +61,4 @@
   </div>
 </details>
 
-<p class="page-foot"><a class="btn light auto" href="/jobs">{{ icon("job") }}All jobs</a></p>
 {% endblock %}

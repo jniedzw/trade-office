@@ -249,14 +249,14 @@ def draft_reply(quote_id, quote):
         # Nothing to check yet, so no PDF and no Make final button.
         label = quote_label(number)
         return Reply(
-            f"Draft quote {label} saved: {quote['title']} for {quote['customer_name']}, no price yet. "
+            f"Quote for {quote['customer_name']} started ({label}): {quote['title']}, no price yet. "
             + no_price_yet(label, quote["customer_name"]) + "."
         )
     count = len(quote["lines"])
     lines = "1 line" if count == 1 else f"{count} lines"
     text = (
-        f"Draft quote {quote_label(number)} saved: {quote['title']} for "
-        f"{quote['customer_name']}, {money(quote['total_pence'])}, {lines} of work. "
+        f"Quote for {quote['customer_name']} ready to check ({quote_label(number)}): {quote['title']}, "
+        f"{money(quote['total_pence'])}, {lines} of work. "
         f"Check it, then tap Make final (or send FINAL {quote_label(number)})."
     )
     return with_pdf(text, "quote", quote_id, buttons_for(settings.WHATSAPP_DRAFT_BUTTONS, number))
@@ -307,12 +307,12 @@ def final_reply(client, ref):
     if quote.total_pence == 0:
         # A quote with no price must never reach a customer.
         label = quote_label(quote.number)
-        return Reply(f"Quote {label} has no price yet. " + no_price_yet(label, quote.customer_name) + ".")
-    remember(client, f"quote {quote_label(quote.number)} made final", ("quote", quote.id, ["status"]))
+        return Reply(f"{quote.customer_name}'s quote has no price yet ({label}). " + no_price_yet(label, quote.customer_name) + ".")
+    remember(client, f"finishing {quote.customer_name}'s quote", ("quote", quote.id, ["status"]))
     finish_quote(client.id, quote.id)
     return with_pdf(
-        f"Quote {quote_label(quote.number)} is final. Tap Send to customer to text it to "
-        f"{quote.customer_name}, or forward this PDF yourself.",
+        f"{quote.customer_name}'s quote is finished ({quote_label(quote.number)}). Tap Send to customer "
+        "to text it to them, or forward this PDF yourself.",
         "quote",
         quote.id,
         buttons_for(settings.WHATSAPP_FINAL_BUTTONS, quote.number),
@@ -372,7 +372,7 @@ def invoice_for(client, quote, address):
     """Make the invoice for one of the client's quotes, asking for the address if needed."""
     label = quote_label(quote.number)
     if quote.status != "final":
-        return Reply(f"Quote {label} is still a draft. Send FINAL {label} first.")
+        return Reply(f"{quote.customer_name}'s quote isn't finished yet. Send FINAL {label} first.")
     # Bank details come from here, and an invoice without them can't be paid.
     if get_business_details(client.id) is None:
         alert_james(client, "tried to invoice without business details.")
@@ -618,7 +618,7 @@ def change_for(client, quote, change):
         return Reply(f"Quote {label} has been invoiced, so it can't change. Send a new QUOTE instead.")
     if change.strip() == "":
         ask_question(client.id, "change", quote.id)
-        return Reply(f"What needs changing on quote {label}?")
+        return Reply(f"What needs changing on {quote.customer_name}'s quote ({label})?")
 
     changed = change_quote(quote, get_quote_lines(quote.id), change)
     if changed is None:
@@ -638,7 +638,7 @@ def change_for(client, quote, change):
     lines = "1 line" if count == 1 else f"{count} lines"
     price = money(changed["total_pence"]) if changed["total_pence"] else "no price yet"
     text = (
-        f"Draft quote {label} changed: {changed['title']} for {changed['customer_name']}, "
+        f"{changed['customer_name']}'s quote changed ({label}): {changed['title']}, "
         f"{price}, {lines} of work."
     )
     return with_pdf(text, "quote", quote.id, buttons_for(settings.WHATSAPP_DRAFT_BUTTONS, quote.number))
@@ -719,7 +719,7 @@ def log_reply(client, details):
         return Reply(LOG_HELP)
     job_id = save_job(client.id, **job)
     number = get_job(job_id).number
-    lines = [f"Job {job_label(number)} logged: {job['customer_name']}, {job['work']}."]
+    lines = [f"Job saved: {job['customer_name']}, {job['work']} ({job_label(number)})."]
     if job.get("address"):
         lines.append("Address: " + job["address"].replace("\n", ", "))
     if job.get("customer_phone"):
@@ -941,7 +941,7 @@ def book_from_answer(client, job_id, answer):
     # Moving a job that was already booked, or booking it for the first time.
     verb = "Moved" if job.starts_at else "Booked"
     remember(
-        client, f"{job_label(job.number)} {verb.lower()} to {when(starts_at, ends_on)}",
+        client, f"{job.customer_name}'s job {verb.lower()} to {when(starts_at, ends_on)}",
         ("job", job.id, ["starts_at", "ends_on", "status"]),
     )
     book_job(job.id, starts_at, ends_on)
@@ -969,7 +969,7 @@ def move_reply(client, details):
         return Reply(MOVE_HELP)
     if new_time.strip() == "":
         ask_question(client.id, "book_job", job.id)
-        return Reply(f"When should {job_label(job.number)} move to? Like: Thursday 2pm.")
+        return Reply(f"When should {job.customer_name}'s job move to? Like: Thursday 2pm.")
     return book_from_answer(client, job.id, new_time)
 
 
@@ -981,9 +981,9 @@ def cancel_reply(client, details):
     if job is None:
         return Reply("To cancel a job, send CANCEL and its number, like CANCEL J4, or the customer's name.")
     label = job_label(job.number)
-    remember(client, f"{label} cancelled", ("job", job.id, ["status"]))
+    remember(client, f"cancelling {job.customer_name}'s job", ("job", job.id, ["status"]))
     cancel_job(job.id)
-    return Reply(f"Cancelled {label}: {job.customer_name}, {job.work}. It's off your diary. Send UNDO if that was a mistake.")
+    return Reply(f"Cancelled: {job.customer_name}, {job.work} ({label}). It's off your diary. Send UNDO if that was a mistake.")
 
 
 # How many quotes a list shows in each part.
@@ -1054,7 +1054,7 @@ def send_reply(client, details):
         return Reply("To text a quote to the customer, send SEND and its number, like SEND Q12.")
     label = quote_label(quote.number)
     if quote.status != "final":
-        return Reply(f"Quote {label} is still a draft. Send FINAL {label} first, so you've checked it.")
+        return Reply(f"{quote.customer_name}'s quote isn't finished yet. Send FINAL {label} first, so you've checked it.")
     phone = customer_mobile(quote)
     if phone is None:
         ask_question(client.id, "customer_mobile", quote.id)
@@ -1079,7 +1079,7 @@ def send_quote_to(client, quote, phone):
         return Reply("Sorry, that text didn't go through. We've been told. Forward the PDF yourself for now.")
     mark_quote_sent(quote.id, phone)
     return Reply(
-        f"Sent quote {quote_label(quote.number)} to {quote.customer_name} ({phone}). "
+        f"Sent {quote.customer_name} their quote ({phone}). "
         "I'll text you if they accept."
     )
 
@@ -1214,9 +1214,9 @@ def done_reply(client, details):
     if job is None:
         ask_question(client.id, "job_done", 0)
         return Reply("Which job's done? Send its number, like J4, or the customer's name.")
-    remember(client, f"{job_label(job.number)} marked done", ("job", job.id, ["status", "done_at"]))
+    remember(client, f"marking {job.customer_name}'s job done", ("job", job.id, ["status", "done_at"]))
     mark_job_done(job.id)
-    text = f"Done: {job_label(job.number)}, {job.customer_name}, {job.work}. Nice one."
+    text = f"Done: {job.customer_name}, {job.work}. Nice one."
     details = get_business_details(client.id)
     if details and details.review_link and any(q.review_ok for q in quotes_for_job(job.id)):
         text += f" {job.customer_name} said yes to a review request, so I'll text them tomorrow."
@@ -1225,13 +1225,13 @@ def done_reply(client, details):
         # Invoicing is what comes next. Only the Make invoice button: the quote's long been sent.
         label = quote_label(quote.number)
         if settings.WHATSAPP_INVOICE_BUTTONS:
-            text += f" Tap Make invoice to bill {job.customer_name} for quote {label}."
+            text += f" Tap Make invoice to bill {job.customer_name}."
             return Reply(text, None, buttons_for(settings.WHATSAPP_INVOICE_BUTTONS, quote.number))
         text += f" Send INVOICE {label} to bill {job.customer_name} for it."
         return Reply(text)
     if quote is not None:
         label = quote_label(quote.number)
-        text += f" Quote {label} is still a draft. Send FINAL {label}, then you can invoice it."
+        text += f" Their quote isn't finished yet. Send FINAL {label}, then you can invoice it."
     return Reply(text)
 
 
@@ -1286,12 +1286,12 @@ def nudge_reply(client, details):
         return Reply("To chase a quote, send NUDGE and its number, like NUDGE Q12.")
     label = quote_label(quote.number)
     if quote.accepted_at is not None:
-        return Reply(f"{quote.customer_name} has already accepted quote {label}.")
+        return Reply(f"{quote.customer_name} has already accepted your quote.")
     if quote.sent_at is None:
-        return Reply(f"Quote {label} hasn't been sent yet. Send SEND {label} to text it to {quote.customer_name}.")
+        return Reply(f"{quote.customer_name}'s quote hasn't been sent yet. Send SEND {label} to text it to them.")
     # Once is friendly; more than that starts to feel like pestering.
     if quote.nudged_at is not None:
-        return Reply(f"I've already sent {quote.customer_name} a follow-up about quote {label}. Best to give them a ring.")
+        return Reply(f"I've already sent {quote.customer_name} a follow-up about their quote. Best to give them a ring.")
     phone = customer_mobile(quote)
     if is_opted_out(client.id, phone):
         return Reply(f"{quote.customer_name} replied STOP to your texts, so I can't text them.")

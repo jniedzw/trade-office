@@ -59,7 +59,7 @@ def test_owner_can_save_a_quote_by_whatsapp(monkeypatch, tmp_path):
     )
 
     assert reply == whatsapp.Reply(
-        "Draft quote Q1 saved: Bathroom refit for Mrs Jones, £1,250.50, 0 lines of work. "
+        "Quote for Mrs Jones ready to check (Q1): Bathroom refit, £1,250.50, 0 lines of work. "
         "Check it, then tap Make final (or send FINAL Q1)."
     )
     assert database.get_quote(1).total_pence == 125050
@@ -93,7 +93,7 @@ def test_a_quote_reply_links_to_its_pdf(monkeypatch, tmp_path):
         f"whatsapp:{OWNER}", "QUOTE Mrs Jones | Bathroom refit | BR | 1250"
     )
 
-    assert text.startswith("Draft quote Q1 saved")
+    assert text.startswith("Quote for Mrs Jones ready to check (Q1)")
     assert link.startswith(f"{settings.PUBLIC_URL}/quotes/1.pdf?expires=")
     # The link in the reply really downloads the PDF.
     assert client.get(path_of(link)).content.startswith(b"%PDF-")
@@ -118,7 +118,7 @@ def test_quote_can_be_on_its_own_line(monkeypatch, tmp_path):
         f"whatsapp:{OWNER}", "Quote\nMrs Jones | Bathroom refit | BR | 1250"
     )
 
-    assert text.startswith("Draft quote Q1 saved")
+    assert text.startswith("Quote for Mrs Jones ready to check (Q1)")
 
 
 def test_a_rough_quote_is_read_by_the_ai(monkeypatch, tmp_path):
@@ -134,7 +134,7 @@ def test_a_rough_quote_is_read_by_the_ai(monkeypatch, tmp_path):
 
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "quote bathroom mrs jones 1250")
 
-    assert text.startswith("Draft quote Q1 saved: Bathroom refit for Mrs Jones")
+    assert text.startswith("Quote for Mrs Jones ready to check (Q1): Bathroom refit")
     assert database.get_quote_lines(1) == ["Remove old suite"]
 
 
@@ -143,7 +143,7 @@ def test_final_makes_a_quote_final(monkeypatch, tmp_path):
 
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "final 1")
 
-    assert text == "Quote Q1 is final. Tap Send to customer to text it to Mrs Jones, or forward this PDF yourself."
+    assert text == "Mrs Jones's quote is finished (Q1). Tap Send to customer to text it to them, or forward this PDF yourself."
     assert link.startswith(f"{settings.PUBLIC_URL}/quotes/1.pdf")
     assert database.get_quote(1).status == "final"
 
@@ -284,7 +284,7 @@ def test_a_command_instead_of_an_answer_forgets_the_question(monkeypatch, tmp_pa
     whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "INVOICE 1")
 
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "QUOTE Mr Smith | Boiler | BS | 85")
-    assert text.startswith("Draft quote Q2 saved")
+    assert text.startswith("Quote for Mr Smith ready to check (Q2)")
 
     # The question's gone, so an address now is just a message, not an invoice.
     whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "12 Test Road")
@@ -319,7 +319,7 @@ def test_a_draft_cant_be_invoiced(monkeypatch, tmp_path):
 
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "INVOICE 1" + ADDRESS)
 
-    assert text == "Quote Q1 is still a draft. Send FINAL Q1 first."
+    assert text == "Mrs Jones's quote isn't finished yet. Send FINAL Q1 first."
 
 
 def test_invoice_without_business_details_alerts_james(monkeypatch, tmp_path):
@@ -413,7 +413,7 @@ def test_a_plain_reply_if_buttons_fail(monkeypatch, tmp_path):
 
     # The PDF already went, so the plain reply is just the words.
     words, link = sent_whatsapp[-1]
-    assert "Quote Q1 is final" in words and link is None
+    assert "quote is finished (Q1)" in words and link is None
 
 
 def test_quotes_stop_at_the_daily_limit(monkeypatch, tmp_path):
@@ -449,7 +449,7 @@ def test_change_updates_a_draft(monkeypatch, tmp_path):
 
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "change 1 price is 1300, add tiling")
 
-    assert text.startswith("Draft quote Q1 changed: Bathroom refit for Mrs Jones, £1,300.00, 2 lines")
+    assert text.startswith("Mrs Jones's quote changed (Q1): Bathroom refit, £1,300.00, 2 lines")
     assert link.startswith(f"{settings.PUBLIC_URL}/quotes/1.pdf")
     assert database.get_quote(1).total_pence == 130000
     assert database.get_quote_lines(1) == ["Remove old suite", "Tile the floor"]
@@ -460,10 +460,10 @@ def test_tapping_change_asks_what_to_change(monkeypatch, tmp_path):
     use_fake_change(monkeypatch, CHANGED)
 
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "CHANGE 1")
-    assert text == "What needs changing on quote Q1?"
+    assert text == "What needs changing on Mrs Jones's quote (Q1)?"
 
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "price is 1300")
-    assert text.startswith("Draft quote Q1 changed")
+    assert text.startswith("Mrs Jones's quote changed (Q1)")
 
 
 def test_changing_a_final_quote_makes_it_a_draft(monkeypatch, tmp_path):
@@ -601,7 +601,7 @@ def test_new_quote_from_the_menu_asks_about_the_job(monkeypatch, tmp_path):
     text, link, buttons = whatsapp.whatsapp_reply(
         f"whatsapp:{OWNER}", "Mrs Jones | Bathroom refit | BR | 1250"
     )
-    assert text.startswith("Draft quote Q1 saved")
+    assert text.startswith("Quote for Mrs Jones ready to check (Q1)")
 
 
 def test_every_command_is_in_the_menu_or_marked_as_not():
@@ -617,7 +617,7 @@ def test_log_a_typed_job(monkeypatch, tmp_path):
         f"whatsapp:{OWNER}", "LOG Mrs Jones | 12 Test Road, Liverpool | Leaking radiator"
     )
 
-    assert text == "Job J1 logged: Mrs Jones, Leaking radiator.\nAddress: 12 Test Road, Liverpool"
+    assert text == "Job saved: Mrs Jones, Leaking radiator (J1).\nAddress: 12 Test Road, Liverpool"
     job = database.get_job(1)
     assert job.address == "12 Test Road\nLiverpool"
     assert job.status == "logged"
@@ -637,7 +637,7 @@ def test_log_a_job_from_the_menu(monkeypatch, tmp_path):
     assert text.startswith("Tell me about the job")
 
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "mrs jones leaking rad 07700 900123")
-    assert text == "Job J1 logged: Mrs Jones, Leaking radiator.\nPhone: +447700900123"
+    assert text == "Job saved: Mrs Jones, Leaking radiator (J1).\nPhone: +447700900123"
 
 
 def test_a_job_jack_cant_read_gets_help(monkeypatch, tmp_path):
@@ -679,7 +679,7 @@ def test_quote_it_turns_a_job_into_a_quote(monkeypatch, tmp_path):
 
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "450, fit new radiator")
     # Quote 2, because use_quote_links already saved quote 1.
-    assert text.startswith("Draft quote Q2 saved: Radiator for Mrs Jones, £450.00")
+    assert text.startswith("Quote for Mrs Jones ready to check (Q2): Radiator, £450.00")
     # Only the tradesperson's answer is used for the price check.
     assert seen == ["450, fit new radiator"]
     assert database.get_quote(2).job_id == 1
@@ -1090,7 +1090,7 @@ def test_final_and_invoice_by_customer_name(monkeypatch, tmp_path):
     )
 
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "FINAL mrs jones")
-    assert text.startswith("Quote Q1 is final")
+    assert text.startswith("Mrs Jones's quote is finished (Q1)")
 
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "INVOICE jones" + ADDRESS)
     assert text.startswith("Invoice INV-0001 saved for Mrs Jones")
@@ -1188,7 +1188,7 @@ def test_done_says_if_the_quote_is_still_a_draft(monkeypatch, tmp_path):
 
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "DONE J1")
 
-    assert text.endswith("Quote Q1 is still a draft. Send FINAL Q1, then you can invoice it.")
+    assert text.endswith("Their quote isn't finished yet. Send FINAL Q1, then you can invoice it.")
     assert database.get_quote(1).job_id is None
 
 
@@ -1202,7 +1202,7 @@ def test_done_doesnt_offer_a_quote_thats_already_invoiced(monkeypatch, tmp_path)
 
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "DONE J1")
 
-    assert text == "Done: J1, Mrs Jones, Leaking radiator. Nice one."
+    assert text == "Done: Mrs Jones, Leaking radiator. Nice one."
 
 
 def test_done_by_customer_name(monkeypatch, tmp_path):
@@ -1211,7 +1211,7 @@ def test_done_by_customer_name(monkeypatch, tmp_path):
 
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "done mrs jones")
 
-    assert text == "Done: J1, Mrs Jones, Leaking radiator. Nice one."
+    assert text == "Done: Mrs Jones, Leaking radiator. Nice one."
 
 
 def test_tapping_job_done_asks_which(monkeypatch, tmp_path):
@@ -1222,7 +1222,7 @@ def test_tapping_job_done_asks_which(monkeypatch, tmp_path):
     assert text.startswith("Which job's done?")
 
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "J1")
-    assert text.startswith("Done: J1")
+    assert text.startswith("Done: Mrs Jones")
 
 
 def test_a_paid_job_stays_paid_when_marked_done(monkeypatch, tmp_path):
@@ -1276,7 +1276,7 @@ def test_cancel_takes_a_job_out_of_the_diary(monkeypatch, tmp_path):
 
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "CANCEL J1")
 
-    assert text.startswith("Cancelled J1: Mrs Jones")
+    assert text.startswith("Cancelled: Mrs Jones")
     assert database.get_job(job_id).status == "cancelled"
     assert database.booked_jobs(1, database.now_utc()) == []
 
@@ -1289,7 +1289,7 @@ def test_undo_puts_back_a_cancelled_job(monkeypatch, tmp_path):
 
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "undo")
 
-    assert text == "Undone: J1 cancelled."
+    assert text == "Undone: cancelling Mrs Jones's job."
     assert database.get_job(job_id).status == "booked"
 
 
@@ -1373,7 +1373,7 @@ def test_send_texts_the_quote_link_to_the_customer(monkeypatch, tmp_path):
 
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "SEND Q2")
 
-    assert text.startswith("Sent quote Q2 to Mrs Jones (+447700900123)")
+    assert text.startswith("Sent Mrs Jones their quote (+447700900123)")
     [(to, body)] = texts
     assert to == "+447700900123"
     assert f"{settings.PUBLIC_URL}/q/{quote_id}?expires=" in body
@@ -1392,7 +1392,7 @@ def test_send_asks_for_a_mobile_when_there_isnt_one(monkeypatch, tmp_path):
     assert text.startswith("That doesn't look like a UK mobile")
 
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "07700 900456")
-    assert text.startswith("Sent quote Q1 to Mrs Jones (+447700900456)")
+    assert text.startswith("Sent Mrs Jones their quote (+447700900456)")
     assert [to for to, body in texts] == ["+447700900456"]
 
 
@@ -1419,7 +1419,7 @@ def test_a_shared_contact_answers_whats_their_mobile(monkeypatch, tmp_path):
     card = [("https://api.twilio.com/card", "text/vcard")]
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "", card)
 
-    assert text.startswith("Sent quote Q1 to Mrs Jones (+447700900456)")
+    assert text.startswith("Sent Mrs Jones their quote (+447700900456)")
     assert [to for to, body in texts] == ["+447700900456"]
 
 
@@ -1463,7 +1463,7 @@ def test_send_quote_offers_the_quotes_ready_to_send(monkeypatch, tmp_path):
     assert texts == []
 
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "1")
-    assert text.startswith("Sent quote Q2 to Mrs Jones (+447700900123)")
+    assert text.startswith("Sent Mrs Jones their quote (+447700900123)")
 
 
 def test_send_with_nothing_ready(monkeypatch, tmp_path):
@@ -1479,7 +1479,7 @@ def test_a_draft_cant_be_sent(monkeypatch, tmp_path):
 
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "SEND Q1")
 
-    assert text.startswith("Quote Q1 is still a draft")
+    assert text.startswith("Mrs Jones's quote isn't finished yet")
 
 
 def test_no_text_to_a_customer_who_said_stop(monkeypatch, tmp_path):
@@ -1625,7 +1625,7 @@ def test_a_voice_note_is_handled_like_typing(monkeypatch, tmp_path):
 
     assert text == (
         'I heard: "Hi Jack, can you log Mrs Jones | Leaking radiator"\n\n'
-        "Job J1 logged: Mrs Jones, Leaking radiator."
+        "Job saved: Mrs Jones, Leaking radiator (J1)."
     )
 
 
@@ -1706,7 +1706,7 @@ def test_texting_customers_from_a_plain_message_checks_first(monkeypatch, tmp_pa
     assert texts == []
 
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "yes")
-    assert text.startswith("Sent quote Q2 to Mrs Jones")
+    assert text.startswith("Sent Mrs Jones their quote")
 
 
 def test_saying_no_to_the_check(monkeypatch, tmp_path):
@@ -1741,7 +1741,7 @@ def test_a_command_followed_by_a_name_and_more_words(monkeypatch, tmp_path):
 
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "send mrs jones her quote")
 
-    assert text.startswith("Sent quote Q2 to Mrs Jones")
+    assert text.startswith("Sent Mrs Jones their quote")
 
 
 def test_starter_clients_only_get_missed_calls(monkeypatch, tmp_path):

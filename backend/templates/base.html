@@ -46,7 +46,7 @@
       </div>
     </details>
     <ul>
-      {% for key, label, href in [("today", "Today", "/me"), ("calendar", "Calendar", "/calendar"), ("customers", "Customers", "/customers"),
+      {% for key, label, href in [("today", "Today", "/me"), ("calendar", "Jobs", "/calendar"), ("customers", "Customers", "/customers"),
                                   ("money", "Money", "/money"), ("settings", "Settings", "/settings")] %}
       <li><a class="tab" href="{{ href }}"{% if tab == key %} aria-current="page"{% endif %}>{{ icon(key) }}<span>{{ label }}</span></a></li>
       {% endfor %}
