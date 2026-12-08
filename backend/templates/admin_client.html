@@ -10,7 +10,7 @@
 {% if error %}<div class="problem" role="alert">{{ error }}</div>{% endif %}
 {% if saved %}
 <div class="toast" role="status" data-toast data-autohide>
-  {{ icon("check") }}<span class="toast-text">{{ "Added from their setup form." if saved == "added" else "Saved." }}</span>
+  {{ icon("check") }}<span class="toast-text">{{ "Added from their setup form." if saved == "added" else "15 made-up customers added." if saved == "samples" else "Saved." }}</span>
   <button type="button" class="toast-close" aria-label="Close this message" data-toast-close>{{ icon("close") }}</button>
 </div>
 {% endif %}
@@ -228,6 +228,19 @@
       </div>
     </details>
 
+    {% if test_account %}
+    <details class="fold stack danger-fold" id="samples">
+      <summary>{{ icon("customers") }}Test data <span class="peek">Your own account only</span></summary>
+      <form method="post" action="{{ here }}/sample-data" data-confirm="Delete every customer, job, quote, invoice and photo on this account, and add 15 made-up customers? This can't be undone.">
+        <p class="hint">Deletes every customer, job, quote, invoice and photo here, then adds 15 made-up customers at different stages, from booked to paid. Their numbers are 07700 900xxx, which are kept for TV and films, so nobody real gets a text. Type REPLACE to confirm.</p>
+        <div class="add-row">
+          <label class="visually-hidden" for="replace-confirm">Type REPLACE to confirm</label>
+          <input id="replace-confirm" name="confirm" placeholder="REPLACE" autocomplete="off" autocapitalize="characters">
+          <button type="submit" class="danger auto">{{ icon("trash") }}Replace customers</button>
+        </div>
+      </form>
+    </details>
+    {% endif %}
     <details class="fold stack danger-fold" id="delete">
       <summary>{{ icon("trash") }}Delete client <span class="peek">Can't be undone</span></summary>
       <form method="post" action="{{ here }}/delete">

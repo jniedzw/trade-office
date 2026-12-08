@@ -50,7 +50,9 @@ from details_form import check_details
 from diary import to_uk, uk_now
 from logos import MAX_UPLOAD_BYTES, clean_logo
 from setup_form import FIELDS, FORM_PAGE, default_text_back, details_from, family_numbers, still_to_do
+from sample_data import replace_with_samples
 from summary import month_range
+import settings
 from quotes import invoice_label, money, quote_label
 from web import bank_ending, page, pdf_response, sample_quote_pdf
 
@@ -330,6 +332,7 @@ def client_page(request: Request, client_id: int, error: str = "", saved: str = 
         plans=PLANS, next_numbers=upcoming_numbers(client_id), invoice_label=invoice_label, quote_label=quote_label,
         skip=skip_numbers(client_id), error=error, saved=saved, month=month_stats(client_id, month_start, now_utc()),
         from_form=from_form(client_id),
+        test_account=is_my_test_account(client),
     )
 
 
@@ -462,6 +465,25 @@ def remove_skip(request: Request, client_id: int, number: str = Form("")):
         return blocked
     remove_skip_number(client_id, number)
     return back_to(f"/admin/clients/{client_id}?saved=family")
+
+
+def is_my_test_account(client):
+    """True only for James's own account (his mobile), the one place made-up customers are allowed."""
+    return bool(settings.ALERT_MOBILE) and client.owner_mobile == settings.ALERT_MOBILE
+
+
+@router.post("/clients/{client_id}/sample-data")
+def sample_data(request: Request, client_id: int, confirm: str = Form("")):
+    """Swap James's own customers for 15 made-up ones, to try things out. Never a real client's."""
+    if (blocked := admin_only(request)) is not None:
+        return blocked
+    client = get_client(client_id)
+    if client is None or not is_my_test_account(client):
+        return back_to("/admin")
+    if confirm.strip().upper() != "REPLACE":
+        return client_page(request, client_id, error="To replace the customers, type REPLACE.")
+    replace_with_samples(client_id)
+    return back_to(f"/admin/clients/{client_id}?saved=samples")
 
 
 @router.post("/clients/{client_id}/delete")

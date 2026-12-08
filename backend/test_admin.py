@@ -325,3 +325,38 @@ def test_admin_home_starts_with_a_summary(monkeypatch, tmp_path):
     assert 'href="/admin/backup"' in text
     assert text.index("missed calls this month") < text.index("Test Sparks")
     assert 'id="add-client"' in text and 'action="/admin/clients"' in text
+
+
+# Test data: made-up customers, only ever on James's own account.
+def test_my_own_account_can_swap_in_made_up_customers(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = admin_cookie()
+    # Client 1 stands in for James's own account.
+    monkeypatch.setattr("settings.ALERT_MOBILE", database.get_client(1).owner_mobile)
+    database.save_job(1, "Mrs Real", "A real job")
+
+    page = client.get("/admin/clients/1", headers=cookie).text
+    client.post("/admin/clients/1/sample-data", headers=cookie, data={"confirm": "nope"})
+    assert any(customer["name"] == "Mrs Real" for customer in database.customers_for(1)), "needs REPLACE"
+    response = client.post("/admin/clients/1/sample-data", headers=cookie, data={"confirm": "replace"}, follow_redirects=False)
+
+    names = [customer["name"] for customer in database.customers_for(1)]
+    assert 'action="/admin/clients/1/sample-data"' in page
+    assert response.headers["location"] == "/admin/clients/1?saved=samples"
+    assert len(names) == 15 and "Mrs Real" not in names
+    # Only numbers kept for TV and films, and no reminder texts to them.
+    jobs = database.everything_for(1)["jobs"]
+    assert all(job.customer_phone.startswith("+447700900") for job in jobs)
+    assert all(job.reminder_sent_at is not None for job in jobs)
+
+
+def test_a_real_clients_customers_can_never_be_swapped(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = admin_cookie()
+    database.save_job(1, "Mrs Real", "A real job")
+
+    page = client.get("/admin/clients/1", headers=cookie).text
+    client.post("/admin/clients/1/sample-data", headers=cookie, data={"confirm": "REPLACE"})
+
+    assert "sample-data" not in page
+    assert [customer["name"] for customer in database.customers_for(1)] == ["Mrs Real"]
