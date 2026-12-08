@@ -246,7 +246,7 @@ def draft_reply(quote_id, quote):
     """Return the reply for a newly saved draft quote, with its PDF and buttons."""
     number = get_quote(quote_id).number
     if quote["total_pence"] == 0:
-        # Nothing to check yet, so no PDF and no Make final button.
+        # Nothing to check yet, so no PDF and no Finish quote button.
         label = quote_label(number)
         return Reply(
             f"Quote for {quote['customer_name']} started ({label}): {quote['title']}, no price yet. "
@@ -257,7 +257,7 @@ def draft_reply(quote_id, quote):
     text = (
         f"Quote for {quote['customer_name']} ready to check ({quote_label(number)}): {quote['title']}, "
         f"{money(quote['total_pence'])}, {lines} of work. "
-        f"Check it, then tap Make final (or send FINAL {quote_label(number)})."
+        f"Check it, then tap Finish quote (or send FINAL {quote_label(number)})."
     )
     return with_pdf(text, "quote", quote_id, buttons_for(settings.WHATSAPP_DRAFT_BUTTONS, number))
 

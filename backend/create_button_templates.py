@@ -21,7 +21,7 @@ CONTENT_API = "https://content.twilio.com/v1/Content"
 # command a tap sends back to us (see ButtonPayload in main.py).
 TEMPLATES = {
     "WHATSAPP_DRAFT_BUTTONS": [
-        {"title": "Make final", "id": "FINAL {{2}}"},
+        {"title": "Finish quote", "id": "FINAL {{2}}"},
         {"title": "Change", "id": "CHANGE {{2}}"},
     ],
     "WHATSAPP_FINAL_BUTTONS": [
