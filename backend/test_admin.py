@@ -264,10 +264,10 @@ def test_needs_you_asks_for_a_backup_until_one_is_taken(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
     cookie = admin_cookie()
 
-    assert "Backup due</strong>: you haven't made one yet" in client.get("/admin", headers=cookie).text
+    assert 'Backup</span>\n    <span class="value">None yet' in client.get("/admin", headers=cookie).text
     client.get("/admin/backup", headers=cookie)
 
-    assert "Backup due" not in client.get("/admin", headers=cookie).text
+    assert 'Backup</span>\n    <span class="value">Up to date' in client.get("/admin", headers=cookie).text
 
 
 def test_a_low_twilio_balance_is_flagged(monkeypatch, tmp_path):
@@ -321,9 +321,9 @@ def test_admin_home_starts_with_a_summary(monkeypatch, tmp_path):
     text = client.get("/admin", headers=cookie).text
 
     summary = text.split('class="page-head"')[1].split('id="client-list"')[0]
-    assert "missed calls this month" in summary and "Twilio balance" in summary and 'href="#backup"' in summary
+    assert "Missed calls" in summary and "Twilio balance" in summary and 'href="#backup"' in summary
     assert 'href="/admin/backup"' in text
-    assert text.index("missed calls this month") < text.index("Test Sparks")
+    assert text.index("Missed calls") < text.index("Test Sparks")
     assert 'id="add-client"' in text and 'action="/admin/clients"' in text
 
 

@@ -1,17 +1,14 @@
 {% extends "admin_base.html" %}
 {% block title %}Clients · Admin · Ask Jack{% endblock %}
 {% block content %}
-{# Clients: the numbers that matter, anything that needs me, then every client.
+{# Clients: the numbers that matter (a red Backup box when one's due), anything else that needs me, then every client.
    Adding a client, this week's problems and the backup fold away underneath. #}
 {% set paused = rows | rejectattr("client.active") | list %}
 {% set active = rows | selectattr("client.active") | list %}
 {% set low = checks.balance and checks.balance[1] %}
 {% set calls = rows | sum(attribute="month.calls") %}
 <div class="page-head">
-  <div>
-    <h1>Clients</h1>
-    <p class="sub">{{ active | length }} active{% if paused %}, {{ paused | length }} paused{% endif %} · {{ calls }} missed call{{ "s" if calls != 1 }} this month</p>
-  </div>
+  <h1>Clients</h1>
   <a class="btn" href="#add-client">{{ icon("user-plus") }}Add a client</a>
 </div>
 {% if error %}<div class="problem" role="alert">{{ error }}</div>{% endif %}
@@ -30,10 +27,9 @@
 </div>
 
 <h2>Needs you</h2>
-{% if low or checks.backup or checks.problems or checks.quiet or forms_sent or paused %}
+{% if low or checks.problems or checks.quiet or forms_sent or paused %}
 <div class="card flush needs">
   {% if low %}<div class="need bad">{{ icon("alert") }}<span><strong>Twilio balance is {{ checks.balance[0] }}.</strong> Top it up, or missed-call texts stop for everyone.</span></div>{% endif %}
-  {% if checks.backup %}<a class="need" href="#backup">{{ icon("download") }}<span><strong>Backup due</strong>: {% if checks.backup == "never" %}you haven't made one yet{% else %}the last one was {{ checks.backup }}{% endif %}.</span>{{ icon("chevron-right", 18) }}</a>{% endif %}
   {% if checks.problems %}<a class="need bad" href="#problems">{{ icon("alert") }}<span><strong>{{ checks.problems | length }} problem{{ "s" if checks.problems | length != 1 }} this week</strong>: what went wrong, and for whom.</span>{{ icon("chevron-right", 18) }}</a>{% endif %}
   {% for client in checks.quiet %}<a class="need" href="/admin/clients/{{ client.id }}">{{ icon("clock") }}<span><strong>{{ client.business_name }}</strong> hasn't messaged Jack for {{ quiet_days }}+ days. Worth a check-in?</span>{{ icon("chevron-right", 18) }}</a>{% endfor %}
   {% if forms_sent %}<a class="need" href="/admin/setup-forms">{{ icon("form") }}<span><strong>{{ forms_sent }} setup form{{ "s" if forms_sent != 1 }} sent back</strong>: add them as a client.</span>{{ icon("chevron-right", 18) }}</a>{% endif %}
