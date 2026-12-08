@@ -1030,10 +1030,30 @@ def test_notification_switches(monkeypatch, tmp_path):
     reminders = flash_after(client.post("/settings/preferences", data={"setting": "reminders", "on": "no"},
                                         headers=cookie, follow_redirects=False), cookie)
     assert database.get_client(1).reminders_on is False and "reminders to customers are off" in reminders and "Turn on" in reminders
+    for name, flash in (("text_back", "Text-back is paused"), ("nudges", "ask about chasing quotes."),
+                        ("reviews", "Review requests are off")):
+        text = flash_after(client.post("/settings/preferences", data={"setting": name, "on": "no"},
+                                       headers=cookie, follow_redirects=False), cookie)
+        assert flash in text
+    saved = database.get_client(1)
+    assert not (saved.text_back_on or saved.nudges_on or saved.reviews_on)
     # Anything else changes nothing, and it needs logging in.
     client.post("/settings/preferences", data={"setting": "plan", "on": "yes"}, headers=cookie)
     assert client.post("/settings/preferences", data={"setting": "alerts", "on": "no"}, follow_redirects=False).status_code in (302, 303, 401)
     assert database.whatsapp_alerts_on(1)
+
+
+def test_starter_only_sees_and_switches_missed_calls(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+    database.set_plan(1, "starter")
+
+    text = client.get("/settings", headers=cookie).text
+    assert "Missed-call text-back" in text and "Day-before reminders" not in text and "Review requests" not in text
+
+    client.post("/settings/preferences", data={"setting": "reviews", "on": "no"}, headers=cookie)
+    client.post("/settings/preferences", data={"setting": "text_back", "on": "no"}, headers=cookie)
+    assert database.get_client(1).reviews_on is True and database.get_client(1).text_back_on is False
 
 
 def test_settings_has_the_account_buttons(monkeypatch, tmp_path):

@@ -72,6 +72,18 @@ def test_jack_asks_once_about_a_quote_nobodys_answered(monkeypatch, tmp_path):
     assert asked == [(OWNER, {"1": "Mrs Patel", "2": "Q1"})]
 
 
+def test_no_question_when_quote_follow_ups_are_off(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    asked = use_nudge_template(monkeypatch)
+    database.set_switch(1, "nudges", False)
+    sent_quote()
+    at(monkeypatch, MONDAY_11AM)
+
+    followups.ask_about_chasing()
+
+    assert asked == []
+
+
 def test_no_question_too_soon_after_sending_or_once_accepted(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
     asked = use_nudge_template(monkeypatch)

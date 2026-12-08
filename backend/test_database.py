@@ -202,6 +202,20 @@ def test_a_new_column_is_added_to_an_old_table(monkeypatch, tmp_path):
     assert database.get_business_details(1).contact == ""
 
 
+def test_feature_switches_start_on_for_an_existing_client(monkeypatch, tmp_path):
+    engine = use_temp_database(monkeypatch, tmp_path)
+    add_client(engine, TWILIO_NUMBER)
+    # Take the switch columns away, as on a database from before they existed.
+    with engine.begin() as connection:
+        for column in ("text_back_on", "nudges_on", "reviews_on"):
+            connection.execute(text(f"ALTER TABLE client DROP COLUMN {column}"))
+
+    database.create_tables()
+
+    client = database.get_client_by_number(TWILIO_NUMBER)
+    assert client.text_back_on and client.nudges_on and client.reviews_on
+
+
 def test_prices_belong_to_one_client(monkeypatch, tmp_path):
     engine = use_temp_database(monkeypatch, tmp_path)
     add_client(engine, "+447700900001")  # client 1

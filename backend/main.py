@@ -150,7 +150,7 @@ def fall_back_to_sms(message_sid):
         alert_by_sms(get_client(client_id), alert)
 
 
-def whatsapp_alert_details(caller, texted, skipped, repeat):
+def whatsapp_alert_details(caller, texted, skipped, repeat, paused=False):
     """Return the two gaps in the WhatsApp template: who rang, and what happened."""
     withheld = not caller.startswith("+") or caller == "+266696687"
     who = "a withheld number" if withheld else caller
@@ -160,6 +160,8 @@ def whatsapp_alert_details(caller, texted, skipped, repeat):
         status = "we texted them in the last 24 hours"
     elif skipped:
         status = "family and friends, so no text was sent"
+    elif paused and can_text(caller):
+        status = "text-back is paused, so please ring back"
     elif withheld:
         status = "no number to text"
     else:
@@ -167,13 +169,13 @@ def whatsapp_alert_details(caller, texted, skipped, repeat):
     return who, status
 
 
-def send_owner_alert(client, caller, texted, skipped, repeat):
+def send_owner_alert(client, caller, texted, skipped, repeat, paused=False):
     """Alert the owner on WhatsApp if they've opted in, otherwise by SMS."""
-    alert = owner_alert(caller, texted, skipped, repeat)
+    alert = owner_alert(caller, texted, skipped, repeat, paused)
     use_whatsapp = settings.WHATSAPP_NUMBER and settings.WHATSAPP_ALERT_TEMPLATE
     if use_whatsapp and whatsapp_alerts_on(client.id):
         try:
-            who, status = whatsapp_alert_details(caller, texted, skipped, repeat)
+            who, status = whatsapp_alert_details(caller, texted, skipped, repeat, paused)
             message_sid = send_whatsapp_alert(client.owner_mobile, who, status)
             save_pending_alert(message_sid, client.id, alert)
             return
@@ -182,7 +184,7 @@ def send_owner_alert(client, caller, texted, skipped, repeat):
     alert_by_sms(client, alert)
 
 
-def owner_alert(caller, texted, skipped=False, repeat=False):
+def owner_alert(caller, texted, skipped=False, repeat=False, paused=False):
     """Return the text we send the tradesperson about a missed call."""
     if texted:
         return f"Missed call from {caller}. We've texted them back."
@@ -190,6 +192,9 @@ def owner_alert(caller, texted, skipped=False, repeat=False):
         return f"Missed call from {caller} again. We texted them in the last 24 hours."
     elif skipped:
         return f"Missed call from {caller} (family and friends, so no text was sent)."
+    # They turned text-back off on My page, so the caller is waiting to hear from them.
+    elif paused and can_text(caller):
+        return f"Missed call from {caller}. Text-back is paused, so please ring them back."
     # "+266696687" spells ANONYMOUS on a keypad: Twilio's code for a withheld number.
     elif caller.startswith("+") and caller != "+266696687":
         return f"Missed call from {caller}. We couldn't text them, so please ring back."
@@ -240,7 +245,9 @@ async def voice(request: Request, From: str = Form(), To: str = Form()):
         # Only a text that really went out counts, so a failed one gets retried.
         recent_calls = get_recent_calls(client.id, From)
         repeat = any(call.texted for call in recent_calls)
-        texted = can_text(From) and not skipped and not opted_out and not repeat
+        # Text-back paused on My page: the owner still hears about the call, but the caller isn't texted.
+        paused = not client.text_back_on
+        texted = can_text(From) and not skipped and not opted_out and not repeat and not paused
         if texted:
             texted = try_send(From, client.text_back_message, client.twilio_number)
             if not texted:
@@ -248,9 +255,10 @@ async def voice(request: Request, From: str = Form(), To: str = Form()):
         message = greeting(client.business_name, texted)
 
         # If the text failed, this tells the owner to ring the customer instead.
-        too_many = repeat and len(recent_calls) >= MAX_ALERTS
+        # While paused nobody's texted, so count every recent call instead.
+        too_many = (repeat or paused) and len(recent_calls) >= MAX_ALERTS
         if not too_many:
-            send_owner_alert(client, From, texted, skipped, repeat)
+            send_owner_alert(client, From, texted, skipped, repeat, paused)
 
         try:
             log_call(client.id, From, texted)

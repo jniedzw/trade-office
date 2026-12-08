@@ -26,6 +26,13 @@ class Client(SQLModel, table=True):
     plan: str = "pro"
     # Text customers the day before a booked job. On unless the owner sends REMINDERS OFF.
     reminders_on: bool = True
+    # The switches on My page Settings, under "What Jack does for you". All on unless turned off.
+    # Text back callers they miss. Off: the owner still hears about the call, but the caller isn't texted.
+    text_back_on: bool = True
+    # Ask the owner whether to chase a sent quote nobody's answered after a few days.
+    nudges_on: bool = True
+    # Text customers who said yes to reviews, the day after their job's done.
+    reviews_on: bool = True
     # When they last messaged Jack on WhatsApp, so James can see who's gone quiet.
     last_seen_at: datetime | None = None
 

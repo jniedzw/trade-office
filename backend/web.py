@@ -22,7 +22,8 @@ from database import (
     get_quote_lines,
     save_pending_alert,
     whatsapp_alerts_on,
-    set_reminders,
+    SWITCHES,
+    set_switch,
     set_whatsapp_alerts,
     quotes_to_book,
     quotes_to_invoice,
@@ -128,6 +129,12 @@ def flash_for(request):
         "alerts_off": "Missed-call alerts will come by text.",
         "reminders_on": "Customers will get a reminder the day before their job.",
         "reminders_off": "Day-before reminders to customers are off.",
+        "text_back_on": "Callers you miss will get a text back again.",
+        "text_back_off": "Text-back is paused. You'll still hear about missed calls.",
+        "nudges_on": "Jack will ask you about chasing quotes nobody's answered.",
+        "nudges_off": "Jack won't ask about chasing quotes.",
+        "reviews_on": "Customers who said yes will be asked for a review.",
+        "reviews_off": "Review requests are off.",
         "price": "Price saved.",
         "added": f"{number} price{'' if number == 1 else 's'} saved.",
         "price_deleted": "Price deleted.",
@@ -1134,8 +1141,31 @@ def settings_page(request, client, form=None, problem=""):
         next_invoice=invoice_label(next_invoice), next_quote=quote_label(next_quote),
         # Shown hidden until Change is tapped, but never after a mistake, so they can see what they typed.
         bank_ending="" if problem else bank_ending(form["bank_details"]),
-        alerts_on=whatsapp_alerts_on(client.id), reminders_on=client.reminders_on,
+        alerts_on=whatsapp_alerts_on(client.id), features=features_for(client),
     )
+
+
+# The "What Jack does for you" list on Settings: (switch name, title, what it does, plan).
+# Starter is missed calls only, so it only sees the first one.
+FEATURES = [
+    ("text_back", "Missed-call text-back",
+     "When you miss a call, Jack texts the caller from your business so they don't ring someone else.", "starter"),
+    ("reminders", "Day-before reminders",
+     "Jack texts customers the day before a booked job, saying when you're coming.", "pro"),
+    ("nudges", "Quote follow-ups",
+     "If a customer hasn't answered a quote after 3 days, Jack asks if you'd like him to chase it.", "pro"),
+    ("reviews", "Review requests",
+     "The day after a job's done, Jack asks for a Google review, only if the customer said yes on their quote.", "pro"),
+]
+
+
+def features_for(client):
+    """Return the switches this client's plan has, each with whether it's on."""
+    return [
+        {"name": name, "title": title, "what": what, "on": getattr(client, SWITCHES[name])}
+        for name, title, what, plan in FEATURES
+        if plan == "starter" or client.plan == "pro"
+    ]
 
 
 def bank_ending(bank_details):
@@ -1146,15 +1176,16 @@ def bank_ending(bank_details):
 
 @router.post("/settings/preferences")
 def save_preferences(request: Request, setting: str = Form(""), on: str = Form("")):
-    """The switches under Notifications: the same as ALERTS ON/OFF and REMINDERS ON/OFF on WhatsApp."""
+    """The switches on Settings. Alerts and reminders match ALERTS ON/OFF and REMINDERS ON/OFF on WhatsApp."""
     client = logged_in_client(request)
     if client is None:
         return logged_out(request)
     turn_on = on == "yes"
     if setting == "alerts":
         set_whatsapp_alerts(client.id, turn_on)
-    elif setting == "reminders":
-        set_reminders(client.id, turn_on)
+    # Only a switch their plan shows, so a Starter client can't turn on a Pro feature.
+    elif setting in {feature["name"] for feature in features_for(client)}:
+        set_switch(client.id, setting, turn_on)
     else:
         return back_to("/settings", "none")
     return back_to("/settings", f"{setting}_{'on' if turn_on else 'off'}")

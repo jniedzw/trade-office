@@ -88,3 +88,11 @@ def test_no_request_after_stop(monkeypatch, tmp_path):
     database.opt_out(1, CUSTOMER)
 
     assert run_at(monkeypatch, 11) == []
+
+
+def test_no_request_when_review_requests_are_off(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    done_job()
+    database.set_switch(1, "reviews", False)
+
+    assert run_at(monkeypatch, 11) == []

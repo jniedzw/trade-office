@@ -2,7 +2,7 @@
 {% block title %}Settings · {{ client.business_name }}{% endblock %}
 {% block content %}
 {# Settings: one form split into sections that fold away, with Save changes kept in reach.
-   Notifications, prices and the account sit underneath, each with their own buttons. #}
+   What Jack does, notifications, prices and the account sit underneath, each with their own buttons. #}
 {% set setting_up = not has_details %}
 {% set all_open = setting_up or problem %}
 <div class="page-head">
@@ -146,6 +146,19 @@
 <form id="logo-form" method="post" action="/settings/logo" enctype="multipart/form-data" hidden></form>
 <form id="logo-remove-form" method="post" action="/settings/logo/remove" data-confirm="Take your logo off your quotes and invoices?" hidden></form>
 
+<h2>What Jack does for you</h2>
+<div class="card flush">
+  {% for feature in features %}
+  <div class="pref">
+    <div><strong>{{ feature.title }} <span class="badge {{ 'paid' if feature.on else 'draft' }}">{{ "On" if feature.on else ("Paused" if feature.name == "text_back" else "Off") }}</span></strong>
+      <span>{{ feature.what }}</span></div>
+    <form method="post" action="/settings/preferences"><input type="hidden" name="setting" value="{{ feature.name }}">
+      <input type="hidden" name="on" value="{{ 'no' if feature.on else 'yes' }}">
+      <button class="small light" type="submit">{% if feature.on %}{{ "Pause" if feature.name == "text_back" else "Turn off" }}{% else %}Turn on{% endif %}</button></form>
+  </div>
+  {% endfor %}
+</div>
+
 <h2>Notifications</h2>
 <div class="card flush">
   <div class="pref">
@@ -153,12 +166,6 @@
     <form method="post" action="/settings/preferences"><input type="hidden" name="setting" value="alerts">
       <input type="hidden" name="on" value="{{ 'no' if alerts_on else 'yes' }}">
       <button class="small light" type="submit">{{ "Use texts instead" if alerts_on else "Use WhatsApp" }}</button></form>
-  </div>
-  <div class="pref">
-    <div><strong>Day-before reminders</strong><span>{% if reminders_on %}On: customers get a text the day before their job{% else %}Off: customers aren't reminded{% endif %}</span></div>
-    <form method="post" action="/settings/preferences"><input type="hidden" name="setting" value="reminders">
-      <input type="hidden" name="on" value="{{ 'no' if reminders_on else 'yes' }}">
-      <button class="small light" type="submit">{{ "Turn off" if reminders_on else "Turn on" }}</button></form>
   </div>
 </div>
 

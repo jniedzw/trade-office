@@ -70,7 +70,8 @@ def ask_about_chasing():
         client = get_client(quote.client_id)
         # Mark it asked whatever happens, so Jack never asks about the same quote twice.
         mark_quote(quote.id, "nudge_asked_at")
-        if not (client and client.active and client.plan == "pro" and whatsapp_alerts_on(client.id)):
+        # nudges_on: the owner can turn these questions off on My page Settings.
+        if not (client and client.active and client.plan == "pro" and client.nudges_on and whatsapp_alerts_on(client.id)):
             continue
         if quote.customer_phone and is_opted_out(client.id, quote.customer_phone):
             continue

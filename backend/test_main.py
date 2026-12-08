@@ -890,3 +890,26 @@ def test_health_check_fails_when_the_database_doesnt(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "database_ok", lambda: False)
 
     assert client.get("/health").status_code == 503
+
+
+def test_voice_with_text_back_paused(monkeypatch, tmp_path):
+    texted_numbers = use_fakes(monkeypatch, tmp_path)
+    database.set_switch(1, "text_back", False)
+
+    response = signed_call(MOBILE_CALLER)
+
+    # The caller isn't texted, but the owner hears about it, and the call is logged.
+    assert "Please try again later" in response.text
+    assert texted_numbers == [OWNER]
+    assert read_log()[0].texted is False
+
+
+def test_owner_alert_while_text_back_is_paused():
+    assert main.owner_alert(MOBILE_CALLER, False, paused=True) == (
+        f"Missed call from {MOBILE_CALLER}. Text-back is paused, so please ring them back."
+    )
+    # A withheld number still says so: there'd be no one to text anyway.
+    assert main.owner_alert("anonymous", False, paused=True) == "Missed call from a withheld number."
+    assert main.whatsapp_alert_details(MOBILE_CALLER, False, False, False, paused=True)[1] == (
+        "text-back is paused, so please ring back"
+    )

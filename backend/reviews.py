@@ -34,7 +34,8 @@ def send_review_requests():
         phone = quote.customer_phone or job.customer_phone
         # Mark it asked whatever happens, so a missing link or a STOP never means trying every hour.
         mark_review_asked(job.id)
-        if not (client and client.active and details and details.review_link and phone):
+        # reviews_on: the owner can turn review requests off on My page Settings.
+        if not (client and client.active and client.reviews_on and details and details.review_link and phone):
             continue
         if is_opted_out(client.id, phone):
             continue

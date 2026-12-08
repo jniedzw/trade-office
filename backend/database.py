@@ -102,6 +102,10 @@ NEW_COLUMNS = [
     ("quote", "nudge_asked_at", "DATETIME"),
     ("quote", "nudged_at", "DATETIME"),
     ("job", "reminder_sent_at", "DATETIME"),
+    # The feature switches start on, so existing clients carry on as before.
+    ("client", "text_back_on", "BOOLEAN NOT NULL DEFAULT TRUE"),
+    ("client", "nudges_on", "BOOLEAN NOT NULL DEFAULT TRUE"),
+    ("client", "reviews_on", "BOOLEAN NOT NULL DEFAULT TRUE"),
 ]
 
 
@@ -1067,13 +1071,28 @@ def mark_reminder_sent(job_id):
         session.commit()
 
 
-def set_reminders(client_id, on):
-    """Turn a client's day-before reminders to customers on or off."""
+# The Client columns that switch a feature on or off, as the Settings page names them.
+SWITCHES = {
+    "text_back": "text_back_on",
+    "reminders": "reminders_on",
+    "nudges": "nudges_on",
+    "reviews": "reviews_on",
+}
+
+
+def set_switch(client_id, name, on):
+    """Turn one of a client's features on or off, by its name in SWITCHES."""
     with Session(engine) as session:
         client = session.get(Client, client_id)
-        client.reminders_on = on
+        # Only the names in SWITCHES, so a made-up name can't change any other column.
+        setattr(client, SWITCHES[name], on)
         session.add(client)
         session.commit()
+
+
+def set_reminders(client_id, on):
+    """Turn a client's day-before reminders to customers on or off."""
+    set_switch(client_id, "reminders", on)
 
 
 def update_job(job_id, work, customer_phone, address, starts_at, ends_on):
