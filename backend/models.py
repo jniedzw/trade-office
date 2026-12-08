@@ -343,6 +343,23 @@ class HeldPhoto(SQLModel, table=True):
     time: datetime = Field(default_factory=now_utc)
 
 
+class HeldForward(SQLModel, table=True):
+    """A customer's message or photo the tradesperson forwarded to Jack, held for a moment.
+
+    WhatsApp sends each forwarded message as its own message, so they're held until the
+    last one arrives, then read together as one enquiry. A photo keeps only WhatsApp's link.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    client_id: int = Field(foreign_key="client.id", index=True)
+    # The words of a forwarded message, or "" for a photo.
+    text: str = ""
+    # A forwarded photo's link and type, or "" for words.
+    link: str = ""
+    kind: str = ""
+    time: datetime = Field(default_factory=now_utc)
+
+
 class PendingQuestion(SQLModel, table=True):
     """Something Jack asked a client and is waiting to hear back about."""
 

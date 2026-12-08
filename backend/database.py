@@ -45,6 +45,7 @@ from models import (  # noqa: F401  (kept here so `from database import Job` sti
     Call,
     Client,
     Customer,
+    HeldForward,
     HeldPhoto,
     Invoice,
     Job,
@@ -1487,6 +1488,44 @@ def forget_held_photos(client_id):
         session.commit()
 
 
+def hold_forward(client_id, text="", link="", kind=""):
+    """Hold a forwarded message's words, or a forwarded photo's link, and return its row ID."""
+    with Session(engine) as session:
+        row = HeldForward(client_id=client_id, text=text, link=link, kind=kind)
+        session.add(row)
+        session.commit()
+        return row.id
+
+
+def held_forwards(client_id, now):
+    """Return the client's forwards from the last few minutes, oldest first."""
+    since = now - timedelta(minutes=HELD_PHOTO_MINUTES)
+    with Session(engine) as session:
+        statement = (
+            select(HeldForward)
+            .where(HeldForward.client_id == client_id, HeldForward.time >= since)
+            .order_by(HeldForward.id)
+        )
+        return session.exec(statement).all()
+
+
+def forget_forwards(client_id):
+    """Forget all the client's held forwards, once they've been read."""
+    with Session(engine) as session:
+        session.exec(delete(HeldForward).where(HeldForward.client_id == client_id))
+        session.commit()
+
+
+def set_job_customer(job_id, customer_name, customer_phone):
+    """Change who a job is for and their mobile, as given after a forwarded enquiry."""
+    with Session(engine) as session:
+        job = session.get(Job, job_id)
+        job.customer_name = customer_name
+        job.customer_phone = customer_phone
+        session.add(job)
+        session.commit()
+
+
 def delete_expired(now):
     """Delete rows that have served their purpose, and return how many went from each table.
 
@@ -1501,6 +1540,8 @@ def delete_expired(now):
         ("pendingquestion", PendingQuestion, PendingQuestion.time < now - timedelta(hours=QUESTION_HOURS)),
         ("undostep", UndoStep, UndoStep.time < now - timedelta(hours=UNDO_HOURS)),
         ("heldphoto", HeldPhoto, HeldPhoto.time < now - timedelta(hours=1)),
+        # Forwarded customer messages are only held until the batch is read, so an hour is plenty.
+        ("heldforward", HeldForward, HeldForward.time < now - timedelta(hours=1)),
         # An alert is settled within minutes, by WhatsApp or by text; a day old means it's finished with.
         ("pendingalert", PendingAlert, PendingAlert.time < now - timedelta(days=1)),
         # Normally gone when James adds them as a client; this catches any left behind.

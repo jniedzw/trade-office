@@ -74,6 +74,17 @@ Pick out:
 Never make up a phone number or address: use null if they didn't write one."""
 
 
+ENQUIRY_INSTRUCTIONS = """You read WhatsApp messages a customer sent a UK tradesperson, which the
+tradesperson has forwarded to you to save as a new job. The customer wrote them, so "I", "me"
+and "my" mean the customer. Pick out:
+- customer_name: the customer's name if they give it, like "Thanks, Sarah". Empty string if not.
+- customer_phone: a phone number the customer wrote, exactly as written, or null.
+- address: the address or postcode of the job as written, with each part on a new line, or null.
+- work: a short description of the work they want, like "New tap in the kitchen".
+  Empty string if they don't say.
+Never make up a name, phone number or address: leave it empty or null if they didn't write one."""
+
+
 BOOKING_INSTRUCTIONS = """You read when a UK tradesperson has booked a job in.
 {today}
 Answer with:
@@ -486,6 +497,24 @@ def read_job(message):
         "work": draft.work.strip() or "Job",
         "customer_phone": uk_mobile(draft.customer_phone or "", message),
         # An address must be one they wrote, at least in part, not one the AI made up.
+        "address": tidy_address(address) if address and address.split()[0].lower() in message.lower() else None,
+    }
+
+
+def read_enquiry(message):
+    """Read a customer's forwarded messages into a dict for save_job, or None if the AI failed.
+
+    Unlike read_job, the name can be missing: Jack asks the tradesperson for it.
+    """
+    draft = safely_ask_claude(message, ENQUIRY_INSTRUCTIONS, JobDraft)
+    if draft is None:
+        return None
+    address = (draft.address or "").strip()
+    return {
+        "customer_name": draft.customer_name.strip(),
+        "work": draft.work.strip() or "Enquiry",
+        "customer_phone": uk_mobile(draft.customer_phone or "", message),
+        # The same check as read_job: only an address the customer really wrote.
         "address": tidy_address(address) if address and address.split()[0].lower() in message.lower() else None,
     }
 

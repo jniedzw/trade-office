@@ -62,6 +62,7 @@ def use_fakes(monkeypatch, tmp_path, active=True, failing=()):
     # Tests must never reach the real AI, which costs money.
     monkeypatch.setattr(whatsapp, "read_quote", lambda details, **kwargs: None)
     monkeypatch.setattr(whatsapp, "read_job", lambda details: None)
+    monkeypatch.setattr(whatsapp, "read_enquiry", lambda words: None)
     monkeypatch.setattr(whatsapp, "read_booking", lambda message, now_uk: None)
     monkeypatch.setattr(whatsapp, "route_message", lambda message: None)
     monkeypatch.setattr(whatsapp, "read_price_list", lambda: None)

@@ -260,7 +260,7 @@ def test_cleanup_deletes_only_what_has_expired(monkeypatch, tmp_path):
     counts = database.delete_expired(now)
 
     assert counts == {"loginlink": 1, "websession": 1, "adminlogin": 0, "pendingquestion": 1,
-                      "undostep": 1, "heldphoto": 0, "pendingalert": 1, "setupformid": 1}
+                      "undostep": 1, "heldphoto": 0, "heldforward": 0, "pendingalert": 1, "setupformid": 1}
     with Session(database.engine) as session:
         assert [row.token_hash for row in session.exec(select(database.LoginLink))] == ["new"]
         assert [row.message_sid for row in session.exec(select(database.PendingAlert))] == ["SM_NEW"]

@@ -16,6 +16,7 @@ from ai import (
     change_quote,
     prices_in,
     read_booking,
+    read_enquiry,
     read_job,
     read_quote,
     uk_mobile,
@@ -178,6 +179,16 @@ def test_read_job_drops_a_made_up_address(monkeypatch):
         "customer_phone": None,
         "address": None,
     }
+
+
+def test_read_enquiry_keeps_only_what_the_customer_wrote(monkeypatch):
+    draft = JobDraft(customer_name="", customer_phone="07700 900999", address="SW1A 1AA", work="")
+    use_fake_claude(monkeypatch, draft)
+
+    job = read_enquiry("hi, my tap keeps dripping, I'm at SW1A 1AA")
+
+    # No name is fine (Jack asks), the made-up number goes, and no work becomes "Enquiry".
+    assert job == {"customer_name": "", "work": "Enquiry", "customer_phone": None, "address": "SW1A 1AA"}
 
 
 def test_read_quote_checks_the_price_against_only_what_was_typed(monkeypatch):

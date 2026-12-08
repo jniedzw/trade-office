@@ -1978,7 +1978,7 @@ def test_only_the_last_photo_in_a_batch_replies(monkeypatch, tmp_path):
 
 def test_a_quiet_reply_sends_nothing(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
-    monkeypatch.setattr(whatsapp, "whatsapp_reply", lambda sender, body="", media=(): whatsapp.Reply(""))
+    monkeypatch.setattr(whatsapp, "whatsapp_reply", lambda sender, body="", media=(), forwarded=False: whatsapp.Reply(""))
 
     whatsapp.answer(f"whatsapp:{OWNER}", "")
 

@@ -326,7 +326,9 @@ async def incoming_whatsapp(
     # Say "got it" straight away with an empty answer, then work out and send the
     # reply in the background. Twilio gives up after 15 seconds, and some replies
     # (voice notes, photos, PDFs) can take longer than that.
-    background.add_task(answer_whatsapp, From, ButtonPayload or ListId or Body, media)
+    # WhatsApp marks a message the sender forwarded from another chat, like a customer's enquiry.
+    forwarded = "true" in (form.get("Forwarded"), form.get("FrequentlyForwarded"))
+    background.add_task(answer_whatsapp, From, ButtonPayload or ListId or Body, media, forwarded)
     return Response(content=str(MessagingResponse()), media_type="application/xml")
 
 

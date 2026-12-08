@@ -4,6 +4,7 @@ main.py receives each message and hands it to whatsapp_reply here.
 """
 
 import json
+import re
 import time
 from datetime import timedelta
 from typing import NamedTuple
@@ -12,7 +13,8 @@ import ai
 import export
 import settings
 from ai import (
-    change_quote, read_booking, read_invoice_details, read_job, read_price_list, read_quote, route_message, uk_mobile,
+    change_quote, read_booking, read_enquiry, read_invoice_details, read_job, read_price_list, read_quote,
+    route_message, uk_mobile,
 )
 from alerts import alert_james, try_send, warn_bank_change
 from database import (
@@ -51,6 +53,11 @@ from database import (
     forget_held_photos,
     held_photos,
     hold_photo,
+    add_job_photo,
+    forget_forwards,
+    held_forwards,
+    hold_forward,
+    set_job_customer,
     save_business_details,
     get_client_by_owner,
     get_invoice_for_quote,
@@ -76,6 +83,7 @@ from database import (
     update_quote,
 )
 from details_form import check_details
+from photos import clean_photo
 from followups import send_nudge
 from diary import day_name, uk_now, week_ahead, week_days, when
 from menu import HELP_TEXT, MENU_GROUPS, command_for_title, group_text
@@ -645,8 +653,11 @@ def change_for(client, quote, change):
     return with_pdf(text, "quote", quote.id, buttons_for(settings.WHATSAPP_DRAFT_BUTTONS, quote.number))
 
 
-def answer_question(client, question, answer):
-    """Handle the reply to a question Jack asked, and return our Reply."""
+def answer_question(client, question, answer, card_name=""):
+    """Handle the reply to a question Jack asked, and return our Reply.
+
+    card_name is the name on a contact they shared, if they shared one.
+    """
     asked, quote_id = question
     # The question remembers the quote's own ID, not the number the tradesperson sees.
     if asked == "invoice_address":
@@ -678,6 +689,9 @@ def answer_question(client, question, answer):
     if asked == "invoice_mobile":
         # Here the question remembers the invoice's ID.
         return invoice_mobile_answer(client, quote_id, answer)
+    if asked == "enquiry_contact":
+        # And here the job's ID.
+        return enquiry_contact_answer(client, quote_id, f"{card_name} {answer}".strip())
     if asked.startswith("setup_details:"):
         return save_setup(client, asked.removeprefix("setup_details:"), answer)
     if asked.startswith("confirm:"):
@@ -1377,6 +1391,17 @@ CARD_NOT_ASKED = (
 )
 
 
+def name_from_card(card):
+    """Return the name on a vCard, from its "FN:Mrs Jones" line, or ""."""
+    if not card:
+        return ""
+    for line in card.decode("utf-8", errors="ignore").splitlines():
+        name, _, value = line.partition(":")
+        if name.split(";")[0].upper() == "FN":
+            return value.strip()
+    return ""
+
+
 def mobile_from_card(card):
     """Return the first UK mobile in a vCard, as +447..., or None.
 
@@ -1418,6 +1443,107 @@ def held_reply(client, held_ids):
     )
 
 
+# Forwarded customer enquiries
+
+# A job saved from forwarded messages is called this until Jack knows who it's from.
+NEW_ENQUIRY = "New enquiry"
+FORWARDED_VOICE = (
+    "I can't listen to forwarded voice notes yet. Type what they said, starting with LOG, "
+    "like: LOG Mrs Jones, leaking tap, SW1A 1AA"
+)
+FORWARDED_PHOTOS_ONLY = "Got the photos. Forward their message too, so I know what the job is."
+FORWARD_HELP = (
+    "Sorry, I couldn't make out the job from that. Tell me about it with LOG, "
+    "like: LOG Mrs Jones, leaking tap, SW1A 1AA"
+)
+
+
+def forwarded_reply(client, body, media):
+    """Hold a forwarded message or photo, and answer once the last of a batch arrives.
+
+    Tradespeople forward a customer's messages, often several at once with photos, and
+    WhatsApp sends each as its own message. Like captionless photos, each waits a moment,
+    then only the newest reads the whole batch as one enquiry.
+    """
+    if any(kind.startswith("audio/") for _, kind in media):
+        return Reply(FORWARDED_VOICE)
+    mine = []
+    if body.strip():
+        mine.append(hold_forward(client.id, text=body.strip()))
+    for link, kind in media:
+        if kind in PHOTO_TYPES:
+            mine.append(hold_forward(client.id, link=link, kind=kind))
+    if not mine:
+        return Reply(OTHER_FILES)
+    time.sleep(HOLD_WAIT_SECONDS)
+    held = held_forwards(client.id, now_utc())
+    if not held or held[-1].id not in mine:
+        return Reply("")
+    return enquiry_reply(client, held)
+
+
+def enquiry_reply(client, held):
+    """Save a batch of forwarded messages and photos as one new job, and say what Jack found."""
+    words = "\n".join(row.text for row in held if row.text)
+    if not words:
+        # Kept, so the message forwarded next still picks up these photos.
+        return Reply(FORWARDED_PHOTOS_ONLY)
+    forget_forwards(client.id)
+    if too_many_jobs(client):
+        return Reply(f"That's {MAX_QUOTES_PER_DAY} jobs today, the daily limit. Try again tomorrow.")
+    # The photos help the AI see what the job is, and are kept on the job.
+    photos = [(row.kind, download_media(row.link)) for row in held if row.link]
+    photos = [(kind, data) for kind, data in photos if data]
+    ai.current_photos.set(tuple(photos))
+    job = read_enquiry(words)
+    if job is None:
+        return Reply(FORWARD_HELP)
+    name = job["customer_name"] or NEW_ENQUIRY
+    job_id = save_job(client.id, name, job["work"], job["customer_phone"], job["address"])
+    number = get_job(job_id).number
+    kept = 0
+    for _, data in photos:
+        # Cleaned like photos added on My page: turned upright, made smaller, hidden details removed.
+        cleaned = clean_photo(data)
+        if cleaned and add_job_photo(client.id, job_id, cleaned):
+            kept += 1
+
+    lines = [f"Saved their enquiry as a job: {name}, {job['work']} ({job_label(number)})."]
+    if job["address"]:
+        lines.append("Address: " + job["address"].replace("\n", ", "))
+    if job["customer_phone"]:
+        lines.append(f"Phone: {job['customer_phone']}")
+    if kept:
+        lines.append(f"{kept} photo{'s' if kept > 1 else ''} added to the job.")
+    # Forwarding never says who sent the message, so Jack asks for what's missing.
+    if job["customer_name"] and job["customer_phone"]:
+        return Reply("\n".join(lines), None, buttons_for(settings.WHATSAPP_JOB_BUTTONS, number))
+    ask_question(client.id, "enquiry_contact", job_id)
+    lines.append("\nWho's it from? Share their contact, or type their name and mobile.")
+    return Reply("\n".join(lines))
+
+
+def enquiry_contact_answer(client, job_id, answer):
+    """Put the name and mobile the tradesperson gave on a job saved from forwarded messages."""
+    job = get_job(job_id)
+    if job is None or job.client_id != client.id:
+        return Reply("Sorry, I lost track of that. Please start again.")
+    phone = uk_mobile(answer, answer) or job.customer_phone
+    # What's left once the number's taken out is the name, like "Mrs Jones".
+    typed_name = re.sub(r"\+?\d[\d\s()-]{6,}", " ", answer).strip(" ,.-\n")
+    name = typed_name if job.customer_name == NEW_ENQUIRY and typed_name else job.customer_name
+    if name == job.customer_name and phone == job.customer_phone:
+        ask_question(client.id, "enquiry_contact", job_id)
+        return Reply("Sorry, I didn't catch that. Share their contact, or type their name and mobile, like Mrs Jones 07700 900123.")
+    set_job_customer(job_id, name, phone)
+    label = job_label(job.number)
+    if name == NEW_ENQUIRY or phone is None:
+        ask_question(client.id, "enquiry_contact", job_id)
+        missing = "name" if name == NEW_ENQUIRY else "mobile"
+        return Reply(f"Thanks. What's their {missing}?")
+    return Reply(f"Done: {label} is for {name}, {phone}.", None, buttons_for(settings.WHATSAPP_JOB_BUTTONS, job.number))
+
+
 VOICE_NOT_YET = "Sorry, I couldn't make out that voice note. Could you send it again, or type it out?"
 OTHER_FILES = "I can only read photos and messages for now. Please type it out, or send a photo."
 
@@ -1439,10 +1565,11 @@ def voice_reply(sender, link, kind):
     return reply._replace(text=f'I heard: "{heard}"\n\n{reply.text}')
 
 
-def whatsapp_reply(sender, body="", media=()):
+def whatsapp_reply(sender, body="", media=(), forwarded=False):
     """Handle a WhatsApp message and return our Reply.
 
     media is a list of (link, type) for anything attached, like a photo.
+    forwarded is True when WhatsApp says the tradesperson forwarded it from another chat.
     """
     # Twilio writes WhatsApp numbers as "whatsapp:+447...", so take that off first.
     number = sender.removeprefix("whatsapp:")
@@ -1460,12 +1587,19 @@ def whatsapp_reply(sender, body="", media=()):
     # Any AI calls for this message are logged against this client.
     ai.current_client_id.set(client.id)
 
+    # Customers' messages forwarded by the tradesperson become a new job.
+    if forwarded:
+        return forwarded_reply(client, body, media)
+
     # A shared contact counts as its mobile typed out, so it can answer "What's their mobile?".
     cards = [link for link, kind in media if kind in CONTACT_TYPES]
+    card_name = ""
     if cards:
-        mobile = mobile_from_card(download_media(cards[0], max_bytes=MAX_CARD_BYTES))
+        card = download_media(cards[0], max_bytes=MAX_CARD_BYTES)
+        mobile = mobile_from_card(card)
         if mobile is None:
             return Reply(CARD_NO_MOBILE)
+        card_name = name_from_card(card)
         body = f"{body.strip()} {mobile}".strip()
         media = [(link, kind) for link, kind in media if kind not in CONTACT_TYPES]
 
@@ -1497,7 +1631,7 @@ def whatsapp_reply(sender, body="", media=()):
     # Jack's question only gets an answer if this isn't a new command.
     question = pop_question(client.id)
     if question is not None and not is_new_command(command):
-        return answer_question(client, question, body)
+        return answer_question(client, question, body, card_name)
     if cards and question is None:
         return Reply(CARD_NOT_ASKED)
 
@@ -1547,7 +1681,7 @@ def plain_message_reply(client, body):
 SOMETHING_WENT_WRONG = "Sorry, something went wrong there and I couldn't do that. Please try again in a minute."
 
 
-def answer(sender, body="", media=()):
+def answer(sender, body="", media=(), forwarded=False):
     """Work out Jack's reply to a WhatsApp message, then send it.
 
     This runs after Twilio has been told we got the message. Twilio only waits 15
@@ -1555,7 +1689,7 @@ def answer(sender, body="", media=()):
     the reply is sent through Twilio's API instead of in the answer to its request.
     """
     try:
-        reply = whatsapp_reply(sender, body, media)
+        reply = whatsapp_reply(sender, body, media, forwarded)
         # Nothing to say, like the earlier photos in a batch: the last one answers for them all.
         if not (reply.text or reply.link or reply.buttons):
             return
