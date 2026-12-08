@@ -24,7 +24,7 @@ Built with Python, FastAPI, SQLModel and Twilio, with Claude for reading rough m
 
 ## Status
 
-Phase 1 (proof of concept) is complete and Phase 2 is built. The app is deployed on Render and runs 24/7, and it has been tested with real calls on a UK Twilio number, including real call forwarding from a mobile. It has 565 pytest tests, run on GitHub Actions with every push, plus small evaluation scripts that check the AI against made-up messages. Next: a first trial with a real tradesperson.
+Phase 1 (proof of concept) is complete and Phase 2 is built. The app is deployed on Render and runs 24/7, and it has been tested with real calls on a UK Twilio number, including real call forwarding from a mobile. It has 567 pytest tests, run on GitHub Actions with every push, plus small evaluation scripts that check the AI against made-up messages. Next: a first trial with a real tradesperson.
 
 One real-world finding: on iPhones, **Live Voicemail** answers missed calls on the phone itself, so the network never treats them as unanswered and the divert never happens. It has to be turned off during setup.
 
@@ -159,7 +159,7 @@ To receive real calls, expose the app with ngrok and set your Twilio number's "A
 - WhatsApp alerts are opt-in. Each one is held until it's confirmed delivered, and goes by SMS if it fails or takes over 2 minutes, so a missed call isn't lost.
 - Each number gets one text-back in 24 hours, and alerts to the tradesperson stop after three calls from that number, so repeated scam calls can't run up costs.
 - The web pages only ever show the logged-in tradesperson's own data. Every page and button looks things up by that client, and tests try to reach another client's customers, PDFs, jobs and invoices to prove they can't. Customer names never go in web addresses.
-- Logins come from one-time links that work for 15 minutes, and only a hash of each token is stored. Admin logins last 12 hours.
+- Logins come from one-time links that work for 15 minutes, and only a hash of each token is stored. My page logins last 30 days from their last use, so a phone that opens it at least once a month stays logged in, and Log out ends one at once. Admin logins last 12 hours.
 - Setup form links hold a random code, and only its hash is stored. Each link is shown once, never put in a web address on my side, and the form is deleted once I've copied the answers in.
 - Call records are deleted after 12 months by a background job (APScheduler) that runs nightly and at every start. Opt-outs are kept, so a STOP is never forgotten. The job also counts the old records Twilio still holds, as a dry run before it starts deleting those too.
 

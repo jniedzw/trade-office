@@ -26,7 +26,7 @@ from database import (
     set_whatsapp_alerts,
     quotes_to_book,
     quotes_to_invoice,
-    SESSION_DAYS,
+    COOKIE_DAYS,
     booked_jobs,
     client_for_session,
     customers_for,
@@ -247,7 +247,7 @@ def log_in(request: Request, token: str):
     response.set_cookie(
         COOKIE,
         start_web_session(client_id),
-        max_age=SESSION_DAYS * 24 * 60 * 60,
+        max_age=COOKIE_DAYS * 24 * 60 * 60,
         # httponly: page scripts can't read it. secure: only sent over https.
         # samesite: other websites can't send it with their own forms.
         httponly=True,

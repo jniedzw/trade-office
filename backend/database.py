@@ -26,7 +26,11 @@ QUESTION_HOURS = 24
 UNDO_HOURS = 24
 # A login link works for this many minutes, and a login lasts this many days.
 LOGIN_LINK_MINUTES = 15
+# A login lasts 30 days from the last time it's used, so someone who opens My page at least once a month
+# stays logged in. That matters on iPhones, where the home screen app can't pick up a new login from Safari.
 SESSION_DAYS = 30
+# The cookie itself lasts longer; the database decides when a login has run out.
+COOKIE_DAYS = 365
 # Admin can change any client, so its logins are kept short.
 ADMIN_SESSION_HOURS = 12
 
@@ -660,7 +664,16 @@ def client_for_session(token):
             return None
         client = session.get(Client, web_session.client_id)
         # A paused client can't use their page either.
-        return client if client is not None and client.active else None
+        if client is None or not client.active:
+            return None
+        # Used again: another 30 days from now. At most once a day, to save writing on every page.
+        renewed = now_utc() + timedelta(days=SESSION_DAYS)
+        if renewed - as_utc(web_session.expires_at) > timedelta(days=1):
+            web_session.expires_at = renewed
+            session.add(web_session)
+            session.commit()
+            session.refresh(client)
+        return client
 
 
 def end_web_session(token):

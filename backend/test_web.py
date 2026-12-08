@@ -74,14 +74,47 @@ def test_logging_in_shows_your_page(monkeypatch, tmp_path):
     assert "Nothing booked today" in response.text
 
 
-def test_the_cookie_is_private_and_lasts_30_days(monkeypatch, tmp_path):
+def test_the_cookie_is_private(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
 
     response = client.post(login_path(), follow_redirects=False)
 
     header = response.headers["set-cookie"].lower()
     assert "httponly" in header and "secure" in header and "samesite=lax" in header
-    assert "max-age=2592000" in header
+    assert "max-age=31536000" in header
+
+
+def set_login_expiry(when):
+    """Move the one saved login's expiry, as if time had passed."""
+    with Session(database.engine) as session:
+        row = session.exec(select(database.WebSession)).first()
+        row.expires_at = when
+        session.add(row)
+        session.commit()
+        return row.id
+
+
+def login_expiry():
+    with Session(database.engine) as session:
+        return database.as_utc(session.exec(select(database.WebSession)).first().expires_at)
+
+
+def test_a_login_lasts_30_days_from_its_last_use(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+    # Last used 20 days ago: 10 days left.
+    set_login_expiry(database.now_utc() + timedelta(days=10))
+
+    assert client.get("/me", headers=cookie).status_code == 200
+    assert login_expiry() > database.now_utc() + timedelta(days=29)
+
+
+def test_a_login_not_used_for_30_days_runs_out(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+    set_login_expiry(database.now_utc() - timedelta(minutes=1))
+
+    assert client.get("/me", headers=cookie).status_code == 401
 
 
 def test_a_login_link_only_works_once(monkeypatch, tmp_path):
