@@ -212,3 +212,72 @@ def test_turning_back_on_needs_an_admin_login(monkeypatch, tmp_path):
 
     assert response.status_code == 401
     assert stripe.sent == []
+
+
+# How much comes in each month.
+
+def plan_subscription(pence, status="active", discounts=()):
+    return {"status": status, "discounts": list(discounts),
+            "items": {"data": [{"quantity": 1, "price": {"unit_amount": pence, "recurring": {"interval": "month"}}}]}}
+
+
+class FakeStripeList:
+    """Stands in for requests.get listing subscriptions. A code per try, so the first can fail."""
+
+    def __init__(self, subscriptions, codes=(200,)):
+        self.subscriptions = subscriptions
+        self.codes = list(codes)
+        self.asked = []
+
+    def get(self, url, params, auth, timeout):
+        self.asked.append(params["expand[]"])
+        response = type("Response", (), {})()
+        response.status_code = self.codes.pop(0)
+        response.json = lambda: {"data": self.subscriptions}
+        return response
+
+
+def test_discounts_come_off_the_monthly_amount():
+    founder = {"source": {"coupon": {"amount_off": 3900}}}
+    half = {"coupon": {"percent_off": 50}}
+
+    assert billing.monthly_amount(plan_subscription(6900, discounts=[founder])) == (3000, False)
+    assert billing.monthly_amount(plan_subscription(4900, discounts=[half])) == (2450, False)
+    # A discount we can't read is left on, and said so.
+    assert billing.monthly_amount(plan_subscription(4900, discounts=["di_test_1"])) == (4900, True)
+
+
+def test_income_adds_up_paying_and_free_month_customers(monkeypatch):
+    stripe = FakeStripeList([
+        plan_subscription(2900),
+        plan_subscription(6900, discounts=[{"source": {"coupon": {"amount_off": 3900}}}]),
+        plan_subscription(4900, status="trialing"),
+        plan_subscription(4900, status="canceled"),
+    ])
+    monkeypatch.setattr(billing.settings, "STRIPE_SECRET_KEY", "rk_test_fake")
+    monkeypatch.setattr(billing.requests, "get", stripe.get)
+
+    income = billing.monthly_income()
+
+    assert income == {"paying": 5900, "paying_count": 2, "trial": 4900, "trial_count": 1, "discounts_unread": False}
+
+
+def test_income_still_adds_up_if_coupons_cant_be_read(monkeypatch):
+    stripe = FakeStripeList([plan_subscription(2900)], codes=(403, 200))
+    monkeypatch.setattr(billing.settings, "STRIPE_SECRET_KEY", "rk_test_fake")
+    monkeypatch.setattr(billing.requests, "get", stripe.get)
+
+    assert billing.monthly_income()["paying"] == 2900
+    assert stripe.asked == ["data.discounts.source.coupon", "data.discounts"]
+
+
+def test_the_stats_page_shows_the_monthly_income(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = admin_cookie()
+    assert "Couldn't check Stripe" in client.get("/admin/stats", headers=cookie).text
+    income = {"paying": 5900, "paying_count": 2, "trial": 4900, "trial_count": 1, "discounts_unread": False}
+    monkeypatch.setattr(billing, "monthly_income", lambda: income)
+
+    page = client.get("/admin/stats", headers=cookie).text
+
+    assert "£59.00 a month" in page and "2 paying, 1 in their free month (+£49.00 once they pay)" in page

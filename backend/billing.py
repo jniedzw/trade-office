@@ -90,3 +90,70 @@ def plan_of(subscription):
     if price.get("currency") != "gbp":
         return None
     return PLAN_BY_PRICE.get(price.get("unit_amount"))
+
+
+def monthly_amount(subscription):
+    """Return what a subscription brings in each month, in pence, after any discount.
+
+    Returns (pence, True if a discount couldn't be read, so the figure may be too high).
+    """
+    pence = 0
+    for item in (subscription.get("items") or {}).get("data") or []:
+        price = item.get("price") or {}
+        recurring = price.get("recurring") or {}
+        amount = (price.get("unit_amount") or 0) * (item.get("quantity") or 1)
+        if recurring.get("interval") == "year":
+            amount = amount / 12
+        pence += amount
+    unread = False
+    for discount in subscription.get("discounts") or []:
+        if not isinstance(discount, dict):
+            unread = True
+            continue
+        # Older Stripe versions put the coupon on the discount, newer ones under "source".
+        coupon = discount.get("coupon") or (discount.get("source") or {}).get("coupon")
+        if not isinstance(coupon, dict):
+            unread = True
+        elif coupon.get("amount_off"):
+            pence -= coupon["amount_off"]
+        elif coupon.get("percent_off"):
+            pence -= pence * coupon["percent_off"] / 100
+    return max(round(pence), 0), unread
+
+
+def monthly_income():
+    """Add up every subscription in Stripe. Return a dict, or None if Stripe didn't answer.
+
+    "paying" is pence a month from customers past their free month, "trial" the same for
+    those still in it, so James can see what's coming once they start paying.
+    """
+    if not settings.STRIPE_SECRET_KEY:
+        return None
+    # Asking for the coupons too means discounts like FOUNDER30 are taken off. If the key
+    # isn't allowed to read them, ask again without, and say the figure may be too high.
+    tries = [{"status": "all", "limit": 100, "expand[]": "data.discounts.source.coupon"},
+             {"status": "all", "limit": 100, "expand[]": "data.discounts"}]
+    for params in tries:
+        try:
+            response = requests.get(STRIPE_SUBSCRIPTIONS.rstrip("/"), params=params,
+                                    auth=(settings.STRIPE_SECRET_KEY, ""), timeout=10)
+        except requests.RequestException:
+            return None
+        if response.status_code == 200:
+            break
+    else:
+        return None
+    income = {"paying": 0, "paying_count": 0, "trial": 0, "trial_count": 0, "discounts_unread": False}
+    for subscription in response.json().get("data") or []:
+        status = subscription.get("status")
+        if status in ("active", "past_due"):
+            kind = "paying"
+        elif status == "trialing":
+            kind = "trial"
+        else:
+            continue
+        pence, unread = monthly_amount(subscription)
+        income[kind] += pence
+        income[f"{kind}_count"] += 1
+        income["discounts_unread"] = income["discounts_unread"] or unread
+    return income

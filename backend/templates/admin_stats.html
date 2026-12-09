@@ -11,6 +11,9 @@
 </div>
 
 <div class="stat-grid three">
+  <div class="stat"><span class="label">{{ icon("money", 16) }}Subscriptions</span>
+    <span class="value">{{ money(income.paying) ~ " a month" if income else "–" }}</span>
+    <span class="note">{% if income %}{{ income.paying_count }} paying{% if income.trial_count %}, {{ income.trial_count }} in their free month (+{{ money(income.trial) }} once they pay){% endif %}. Before Stripe's fees{% if income.discounts_unread %}, and some discounts not taken off{% endif %}{% else %}Couldn't check Stripe just now{% endif %}</span></div>
   <div class="stat"><span class="label">{{ icon("customers", 16) }}Active clients</span><span class="value">{{ totals.active }}</span>
     <span class="note">{{ totals.pro }} Pro or Pro Plus{% if totals.paused %}, {{ totals.paused }} paused{% endif %}</span></div>
   <div class="stat"><span class="label">{{ icon("phone", 16) }}Missed calls</span><span class="value">{{ totals.calls }}</span>

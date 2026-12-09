@@ -204,7 +204,7 @@ def stats_page(request: Request):
         "ai_cost": ai_cost,
     }
     return page(request, "admin_stats.html", tab="stats", rows=rows, totals=totals, plans=PLANS, money=money,
-                balance=twilio_balance())
+                balance=twilio_balance(), income=billing.monthly_income())
 
 
 def show_setup_forms(request, error="", new_link=""):
