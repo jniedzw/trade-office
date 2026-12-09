@@ -324,6 +324,7 @@ input[type=search] { margin-bottom: var(--s3); }
 /* Messages on the page */
 .notice { background: var(--paid-bg); color: var(--paid-text); border: 1px solid var(--paid-line); border-radius: var(--radius);
   padding: var(--s3) var(--s4); margin-bottom: var(--s4); font-weight: 600; }
+.found { background: var(--paid-bg, #ecfdf5); border-radius: var(--radius); padding: 10px 12px; margin-top: 0; }
 .problem { background: var(--overdue-bg); color: var(--overdue-text); border: 1px solid var(--overdue-line); border-radius: var(--radius);
   padding: var(--s3) var(--s4); margin-bottom: var(--s4); font-weight: 600; }
 .danger { border: 1px solid var(--overdue-line); }

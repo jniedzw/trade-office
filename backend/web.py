@@ -13,6 +13,7 @@ from fastapi.templating import Jinja2Templates
 
 import database
 import settings
+import ai
 from ai import to_penny
 from alerts import try_send, warn_bank_change
 from database import (
@@ -1322,12 +1323,51 @@ def my_logo(request: Request):
 PASTE_MAX_LINES = 200
 
 
-def prices_page(request, client, problem="", pasted="", skipped=()):
-    """The Prices page: every saved price, a box to paste a list, and the materials markup."""
+def prices_page(request, client, problem="", pasted="", skipped=(), found=0):
+    """The Prices page: every saved price, a box to paste a list, and the materials markup.
+
+    found is how many prices were just read from photos, waiting in the paste box to be checked.
+    """
     return page(
         request, "prices.html", client=client, tab="settings", prices=get_prices(client.id), money=money,
-        problem=problem, pasted=pasted, skipped=skipped,
+        problem=problem, pasted=pasted, skipped=skipped, found=found, photos_max=PRICE_PHOTOS_MAX,
     )
+
+
+# More photos than this at once is more than one price list, and costs more to read.
+PRICE_PHOTOS_MAX = 5
+
+
+@router.post("/prices/photos", response_class=HTMLResponse)
+def prices_from_photos(request: Request, photos: list[UploadFile] = File(...)):
+    """Read prices off photos of a price list, supplier invoices or receipts.
+
+    Nothing is saved here. Photos can be misread, so the prices fill the Paste a list box
+    for the tradesperson to check, and Save the list saves them, the same as a typed list.
+    A plain def, not async: FastAPI runs it on its own thread, so the photos set for the AI
+    below are still there when the AI reads them.
+    """
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    if len(photos) > PRICE_PHOTOS_MAX:
+        return prices_page(request, client, problem=f"Choose up to {PRICE_PHOTOS_MAX} photos at a time.")
+    cleaned = []
+    for upload in photos:
+        data = job_photos.clean_photo(upload.file.read(job_photos.MAX_UPLOAD_BYTES + 1))
+        if data is None:
+            return prices_page(request, client, problem="That photo didn't work. Try a JPG or PNG from your camera.")
+        cleaned.append(("image/jpeg", data))
+    # The photos go to the AI with the request, like a WhatsApp photo. They're never saved.
+    ai.current_photos.set(tuple(cleaned))
+    found = ai.read_price_list()
+    if found is None:
+        return prices_page(request, client, problem="Sorry, I couldn't read those just now. Try again in a minute.")
+    if not found:
+        return prices_page(request, client, problem="I couldn't find any clear prices there. "
+                           "Try a closer, brighter photo, or type them in the box below.")
+    listing = "\n".join(f"{name} {pence / 100:.2f}" for name, pence in found)
+    return prices_page(request, client, pasted=listing, found=len(found))
 
 
 @router.get("/prices", response_class=HTMLResponse)

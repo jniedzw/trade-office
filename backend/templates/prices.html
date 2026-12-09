@@ -40,10 +40,19 @@
   {% endfor %}
 </div>
 
-<h2>Paste a list</h2>
+<h2>Read prices from photos</h2>
+<form class="card" method="post" action="/prices/photos" enctype="multipart/form-data"
+      onsubmit="this.querySelector('button').disabled = true; this.querySelector('button').textContent = 'Reading…';">
+  <p class="muted" style="margin-top: 0;">Photos of your price list, or of supplier invoices and receipts, up to {{ photos_max }} at once. Jack reads the prices into the box below for you to check. Nothing is saved until you tap Save the list.</p>
+  <input type="file" name="photos" accept="image/*" multiple required aria-label="Photos of prices">
+  <p><button type="submit">Read the prices</button></p>
+</form>
+
+<h2 id="paste">Paste a list</h2>
 <form class="card" method="post" action="/prices/paste">
+  {% if found %}<p class="found"><strong>Jack read {{ found }} price{{ "s" if found != 1 }} from your photos.</strong> Photos can be misread, so check them, change anything that's wrong, then tap Save the list.</p>{% endif %}
   <p class="muted" style="margin-top: 0;">One price a line, with the price at the end. Saving a name that's already there changes its price.</p>
-  <textarea name="prices" rows="6" placeholder="Boiler service 85&#10;Day rate 250&#10;Radiator valve 12.50">{{ pasted }}</textarea>
+  <textarea name="prices" rows="{{ [6, (pasted.splitlines() | length) + 1] | max }}" placeholder="Boiler service 85&#10;Day rate 250&#10;Radiator valve 12.50"{% if found %} autofocus{% endif %}>{{ pasted }}</textarea>
   <p><button type="submit">Save the list</button></p>
 </form>
 

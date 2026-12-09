@@ -5,6 +5,7 @@ from io import BytesIO
 from openpyxl import load_workbook
 from sqlmodel import Session, select
 
+import ai
 import alerts
 import database
 import diary
@@ -1996,3 +1997,41 @@ def test_money_page_links_to_the_viewer_not_a_bare_pdf(monkeypatch, tmp_path):
 
     assert "/view?file=%2Fmy%2Finvoices%2F" in text and 'target="_blank"' not in text
     assert "/remind" in text and "Send reminder" in text
+
+
+def test_prices_read_from_photos_wait_in_the_box_to_be_checked(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+    seen = []
+
+    def fake_read():
+        seen.append(len(ai.current_photos.get()))
+        return [("boiler service", 8500), ("radiator valve", 1250)]
+
+    monkeypatch.setattr(ai, "read_price_list", fake_read)
+    photos = [("photos", (f"list{n}.jpg", made_up_photo((400, 300)), "image/jpeg")) for n in range(2)]
+
+    response = client.post("/prices/photos", files=photos, headers=cookie)
+
+    assert seen == [2]  # both photos read together
+    assert "Jack read 2 prices from your photos." in response.text
+    assert "boiler service 85.00\nradiator valve 12.50</textarea>" in response.text
+    # Nothing saved until they check the list and tap Save the list.
+    assert database.get_prices(1) == []
+
+
+def test_prices_from_photos_say_what_went_wrong(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+    photo = [("photos", ("list.jpg", made_up_photo((400, 300)), "image/jpeg"))]
+
+    monkeypatch.setattr(ai, "read_price_list", lambda: [])
+    assert "find any clear prices" in client.post("/prices/photos", files=photo, headers=cookie).text
+    monkeypatch.setattr(ai, "read_price_list", lambda: None)
+    assert "read those just now" in client.post("/prices/photos", files=photo, headers=cookie).text
+
+    bad = [("photos", ("list.jpg", b"not a photo", "image/jpeg"))]
+    assert "That photo didn&#39;t work" in client.post("/prices/photos", files=bad, headers=cookie).text
+    too_many = photo * 6
+    assert "up to 5 photos" in client.post("/prices/photos", files=too_many, headers=cookie).text
+    assert client.post("/prices/photos", files=photo).status_code == 401
