@@ -109,8 +109,8 @@ STRIPE_CHECKOUTS = "https://api.stripe.com/v1/checkout/sessions/"
 PAID_PLANS = {"pro": "Pro", "plus": "Pro Plus", "starter": "Starter"}
 
 
-def paid_checkout_name(session_id):
-    """Ask Stripe whether this checkout went through. Return the customer's name if so, else None.
+def paid_checkout(session_id):
+    """Ask Stripe whether this checkout went through. Return (customer's name, subscription ID) if so, else None.
 
     The address can be typed by anyone, so the checkout is always checked with Stripe itself.
     """
@@ -128,23 +128,28 @@ def paid_checkout_name(session_id):
         return None
     details = checkout.get("customer_details") or {}
     name = (details.get("name") or "").strip()
-    return name[:60] or "New customer"
+    # A payment link for a monthly plan starts a subscription. Kept so James can start their free month later.
+    subscription = checkout.get("subscription") or ""
+    if not isinstance(subscription, str):
+        subscription = ""
+    return name[:60] or "New customer", subscription
 
 
 # Defined before /{code}, or "start" would be read as a form's code.
 @router.get("/start")
 def start_after_payment(request: Request, session_id: str = "", plan: str = ""):
     """Send someone who just paid straight to a setup form of their own."""
-    name = paid_checkout_name(session_id)
-    if name is None:
+    paid = paid_checkout(session_id)
+    if paid is None:
         # Something's not right, or Stripe didn't answer. Stripe emails James about every
         # payment, so he can send the link by hand.
         return page(
             request, "message.html", heading="Thanks for signing up",
             text="We'll email you a link to your setup form within a day. Any questions: hello@askjack.uk.",
         )
+    name, subscription = paid
     plan_name = PAID_PLANS.get(plan.lower(), "plan not known")
-    code, is_new = setup_form_for_payment(session_id, f"{name}, {plan_name}, paid online")
+    code, is_new = setup_form_for_payment(session_id, f"{name}, {plan_name}, paid online", subscription)
     # Only on the first visit, so refreshing the page doesn't text James again.
     if is_new and settings.ALERT_MOBILE and settings.WHATSAPP_NUMBER:
         message = f"Ask Jack: {name} signed up to {plan_name} online. Their setup form is open."

@@ -1,0 +1,144 @@
+from datetime import datetime, timedelta, timezone
+
+import billing
+import database
+from test_admin import admin_cookie
+from test_main import client, use_fakes
+from test_setup_form import ANSWERS, PAID, FakeStripe, use_stripe
+
+# Made up, in Stripe's format.
+SUBSCRIPTION = "sub_1TestAbCdEfGh123"
+NOW = datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc)
+
+
+class FakeStripePost:
+    """Stands in for requests.post to Stripe, remembering what was sent."""
+
+    def __init__(self, code=200, answer=None):
+        self.code = code
+        self.answer = answer or {"id": SUBSCRIPTION, "status": "trialing"}
+        self.sent = []
+
+    def post(self, url, data, auth, timeout):
+        self.sent.append((url, data, auth))
+        response = type("Response", (), {})()
+        response.status_code = self.code
+        response.json = lambda: self.answer
+        return response
+
+
+def use_stripe_post(monkeypatch, fake):
+    monkeypatch.setattr(billing.settings, "STRIPE_SECRET_KEY", "rk_test_fake")
+    monkeypatch.setattr(billing.requests, "post", fake.post)
+
+
+def test_the_free_month_starts_from_now(monkeypatch):
+    stripe = FakeStripePost()
+    use_stripe_post(monkeypatch, stripe)
+
+    assert billing.start_free_month(SUBSCRIPTION, NOW) is None
+
+    in_30_days = int((NOW + timedelta(days=30)).timestamp())
+    assert stripe.sent == [(
+        f"https://api.stripe.com/v1/subscriptions/{SUBSCRIPTION}",
+        {"trial_end": in_30_days, "proration_behavior": "none"},
+        ("rk_test_fake", ""),
+    )]
+
+
+def test_a_bad_subscription_id_isnt_sent(monkeypatch):
+    stripe = FakeStripePost()
+    use_stripe_post(monkeypatch, stripe)
+
+    for bad in ["", "cus_123456789", "sub_../../v1/customers", "sub_1Test?expand=x"]:
+        assert "isn't a Stripe subscription ID" in billing.start_free_month(bad, NOW)
+
+    assert stripe.sent == []
+
+
+def test_stripe_saying_no_is_passed_on(monkeypatch):
+    answer = {"error": {"message": "No such subscription: 'sub_1TestAbCdEfGh123'"}}
+    use_stripe_post(monkeypatch, FakeStripePost(code=404, answer=answer))
+
+    assert billing.start_free_month(SUBSCRIPTION, NOW) == f"Stripe said no: No such subscription: '{SUBSCRIPTION}'"
+
+
+def test_stripe_being_down_or_no_key(monkeypatch):
+    monkeypatch.setattr(billing.settings, "STRIPE_SECRET_KEY", None)
+    assert billing.start_free_month(SUBSCRIPTION, NOW) == "There's no Stripe key on the server."
+
+    monkeypatch.setattr(billing.settings, "STRIPE_SECRET_KEY", "rk_test_fake")
+
+    def down(*args, **kwargs):
+        raise billing.requests.ConnectionError()
+
+    monkeypatch.setattr(billing.requests, "post", down)
+    assert billing.start_free_month(SUBSCRIPTION, NOW) == "Stripe didn't answer. Please try again."
+
+
+def test_paying_online_passes_the_subscription_to_the_client(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    stripe = FakeStripe()
+    stripe.answer["subscription"] = SUBSCRIPTION
+    use_stripe(monkeypatch, stripe)
+    start = client.get(f"/setup-form/start?plan=pro&session_id={PAID}", follow_redirects=False)
+    code = start.headers["location"].split("code=")[1]
+    client.post(f"/setup-form/{code}", json=ANSWERS)
+    form_id = database.get_setup_form(code).id
+
+    client.post(f"/admin/setup-forms/{form_id}/client", data={"twilio_number": "+447700900999"}, headers=admin_cookie())
+
+    new = database.get_client_by_number("+447700900999")
+    assert new.stripe_subscription == SUBSCRIPTION
+    assert new.live_since is None
+
+
+def test_going_live_starts_the_free_month(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    stripe = FakeStripePost()
+    use_stripe_post(monkeypatch, stripe)
+    cookie = admin_cookie()
+    assert "Not live yet" in client.get("/admin/clients/1", headers=cookie).text
+
+    response = client.post("/admin/clients/1/go-live", data={"subscription": f" {SUBSCRIPTION} "},
+                           headers=cookie, follow_redirects=False)
+
+    assert response.headers["location"] == "/admin/clients/1?saved=live"
+    test_client = database.get_client(1)
+    assert test_client.stripe_subscription == SUBSCRIPTION
+    assert test_client.live_since is not None
+    assert len(stripe.sent) == 1
+    page = client.get("/admin/clients/1", headers=cookie).text
+    assert "Live since" in page and "first payment is due" in page
+
+
+def test_going_live_twice_does_nothing_more(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    stripe = FakeStripePost()
+    use_stripe_post(monkeypatch, stripe)
+    cookie = admin_cookie()
+    client.post("/admin/clients/1/go-live", data={"subscription": SUBSCRIPTION}, headers=cookie)
+
+    response = client.post("/admin/clients/1/go-live", data={"subscription": SUBSCRIPTION}, headers=cookie)
+
+    assert "already live" in response.text
+    assert len(stripe.sent) == 1
+
+
+def test_a_stripe_problem_leaves_them_not_live(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    use_stripe_post(monkeypatch, FakeStripePost(code=400, answer={"error": {"message": "This subscription is canceled."}}))
+
+    response = client.post("/admin/clients/1/go-live", data={"subscription": SUBSCRIPTION}, headers=admin_cookie())
+
+    assert "Stripe said no: This subscription is canceled." in response.text
+    assert database.get_client(1).live_since is None
+
+
+def test_going_live_needs_an_admin_login(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    stripe = FakeStripePost()
+    use_stripe_post(monkeypatch, stripe)
+
+    assert client.post("/admin/clients/1/go-live", data={"subscription": SUBSCRIPTION}).status_code == 401
+    assert stripe.sent == []

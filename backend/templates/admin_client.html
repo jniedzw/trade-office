@@ -10,7 +10,7 @@
 {% if error %}<div class="problem" role="alert">{{ error }}</div>{% endif %}
 {% if saved %}
 <div class="toast" role="status" data-toast data-autohide>
-  {{ icon("check") }}<span class="toast-text">{{ "Added from their setup form." if saved == "added" else "15 made-up customers added." if saved == "samples" else "Saved." }}</span>
+  {{ icon("check") }}<span class="toast-text">{{ "Added from their setup form." if saved == "added" else "15 made-up customers added." if saved == "samples" else "They're live. Their free month starts today." if saved == "live" else "Saved." }}</span>
   <button type="button" class="toast-close" aria-label="Close this message" data-toast-close>{{ icon("close") }}</button>
 </div>
 {% endif %}
@@ -102,6 +102,26 @@
         </label>
         <button type="submit">Save client</button>
       </form>
+    </details>
+
+    <details class="fold stack" id="live"{{ opened("live") }}>
+      <summary>{{ icon("money") }}Going live and payment <span class="peek">{{ "Live since " ~ billing_dates[0] if billing_dates else "Not live yet" }}</span></summary>
+      {% if billing_dates %}
+      <div>
+        <p>Live since {{ billing_dates[0] }}. Their first payment is due {{ billing_dates[1] }}.</p>
+        {% if client_row.stripe_subscription %}<p class="hint">Stripe subscription <span class="num">{{ client_row.stripe_subscription }}</span></p>{% endif %}
+      </div>
+      {% else %}
+      <form method="post" action="{{ here }}/go-live" data-confirm="Make {{ client_row.business_name }} live? Their 30 free days start today, then Stripe takes their first payment.">
+        <p class="hint">Once their number works and they've had their setup call, tap Go live. Their 30 free days in Stripe start again from today, so they get a full month of Jack working before they pay.</p>
+        <div class="field">
+          <label for="subscription">Stripe subscription ID</label>
+          <input id="subscription" name="subscription" value="{{ client_row.stripe_subscription }}" placeholder="sub_..." autocomplete="off" spellcheck="false">
+          <p class="hint">Filled in if they paid online. Otherwise find it on their customer in Stripe.</p>
+        </div>
+        <button type="submit">{{ icon("check") }}Go live</button>
+      </form>
+      {% endif %}
     </details>
 
     <details class="fold stack" id="details"{{ opened("details") }}>

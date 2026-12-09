@@ -72,6 +72,9 @@ NEW_COLUMNS = [
     ("client", "last_seen_at", "DATETIME"),
     ("setupform", "stripe_session_hash", "VARCHAR"),
     ("setupform", "client_id", "INTEGER"),
+    ("setupform", "stripe_subscription", "VARCHAR NOT NULL DEFAULT ''"),
+    ("client", "stripe_subscription", "VARCHAR NOT NULL DEFAULT ''"),
+    ("client", "live_since", "DATETIME"),
     ("businessdetails", "brand_colour", "VARCHAR NOT NULL DEFAULT '#b8975a'"),
     ("businessdetails", "contact", "VARCHAR NOT NULL DEFAULT ''"),
     ("quote", "job_id", "INTEGER"),
@@ -1674,6 +1677,25 @@ def set_plan(client_id, plan):
         session.commit()
 
 
+def set_subscription(client_id, subscription):
+    """Save which Stripe subscription a client pays through."""
+    with Session(engine) as session:
+        client = session.get(Client, client_id)
+        client.stripe_subscription = subscription
+        session.add(client)
+        session.commit()
+
+
+def set_live(client_id, subscription, when):
+    """Mark a client live from this moment, paying through this Stripe subscription."""
+    with Session(engine) as session:
+        client = session.get(Client, client_id)
+        client.stripe_subscription = subscription
+        client.live_since = when
+        session.add(client)
+        session.commit()
+
+
 def set_owner_name(client_id, name):
     """Save the owner's first name, for Jack's greetings."""
     with Session(engine) as session:
@@ -1759,7 +1781,7 @@ def create_setup_form(label):
     return code
 
 
-def setup_form_for_payment(stripe_session_id, label):
+def setup_form_for_payment(stripe_session_id, label, subscription=""):
     """Return a code for the setup form that goes with this Stripe payment, and whether it's new.
 
     Only hashes are kept, so a code can't be looked up again. Each visit gives the form a
@@ -1772,7 +1794,8 @@ def setup_form_for_payment(stripe_session_id, label):
         form = session.exec(statement).first()
         is_new = form is None
         if is_new:
-            form = SetupForm(code_hash="", label=label, stripe_session_hash=session_hash)
+            form = SetupForm(code_hash="", label=label, stripe_session_hash=session_hash,
+                             stripe_subscription=subscription)
         form.code_hash = hash_token(code)
         session.add(form)
         session.commit()

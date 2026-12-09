@@ -266,3 +266,16 @@ def test_cleanup_deletes_only_what_has_expired(monkeypatch, tmp_path):
         assert [row.message_sid for row in session.exec(select(database.PendingAlert))] == ["SM_NEW"]
         assert session.exec(select(database.PendingQuestion)).all() == []
         assert [row.form_id for row in session.exec(select(database.SetupFormId))] == [2]
+
+
+def test_billing_columns_are_added_to_an_old_client_table(monkeypatch, tmp_path):
+    engine = use_temp_database(monkeypatch, tmp_path)
+    add_client(engine, TWILIO_NUMBER)
+    with engine.begin() as connection:
+        for column in ("stripe_subscription", "live_since"):
+            connection.execute(text(f"ALTER TABLE client DROP COLUMN {column}"))
+
+    database.create_tables()
+
+    client = database.get_client_by_number(TWILIO_NUMBER)
+    assert (client.stripe_subscription, client.live_since) == ("", None)

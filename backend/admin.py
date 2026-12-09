@@ -11,6 +11,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from ai import uk_mobile
 from ai_costs import POUNDS_PER_DOLLAR, cost_in_dollars
+import billing
 from plans import plan_includes
 from setup_form import PLANS as FORM_PLANS
 import sms
@@ -45,7 +46,9 @@ from database import (
     now_utc,
     remove_skip_number,
     save_business_details,
+    set_live,
     set_owner_name,
+    set_subscription,
     skip_numbers,
     start_admin_session,
     update_client,
@@ -262,6 +265,8 @@ def client_from_setup_form(request: Request, form_id: int, twilio_number: str = 
     if client_id is None:
         return show_setup_forms(request, error="That Twilio number already belongs to a client.")
     set_owner_name(client_id, answers["your_name"])
+    if form.stripe_subscription:
+        set_subscription(client_id, form.stripe_subscription)
     numbers, _ = family_numbers(answers["family_numbers"])
     for phone in numbers:
         add_skip_number(client_id, phone)
@@ -364,7 +369,40 @@ def client_page(request: Request, client_id: int, error: str = "", saved: str = 
         skip=skip_numbers(client_id), error=error, saved=saved, month=month_stats(client_id, month_start, now_utc()),
         from_form=from_form(client_id),
         test_account=is_my_test_account(client),
+        billing_dates=billing_dates(client),
     )
+
+
+def billing_dates(client):
+    """Return (the day they went live, the day of their first payment) like "8 Dec 2026", or None if not live yet."""
+    if client.live_since is None:
+        return None
+    live = to_uk(client.live_since)
+    first_payment = live + timedelta(days=billing.FREE_DAYS)
+    return live.strftime("%-d %b %Y"), first_payment.strftime("%-d %b %Y")
+
+
+@router.post("/clients/{client_id}/go-live")
+def go_live(request: Request, client_id: int, subscription: str = Form("")):
+    """Start a client's free month in Stripe from today, now they're set up and working.
+
+    They paid through a payment link, which started the free month when they signed up.
+    Moving its end to 30 days from now means they get a full month of Jack actually working.
+    """
+    if (blocked := admin_only(request)) is not None:
+        return blocked
+    client = get_client(client_id)
+    if client is None:
+        return back_to("/admin")
+    if client.live_since is not None:
+        return client_page(request, client_id, error="They're already live.")
+    subscription = subscription.strip()
+    now = now_utc()
+    problem = billing.start_free_month(subscription, now)
+    if problem:
+        return client_page(request, client_id, error=problem)
+    set_live(client_id, subscription, now)
+    return back_to(f"/admin/clients/{client_id}?saved=live")
 
 
 def from_form(client_id):

@@ -35,6 +35,10 @@ class Client(SQLModel, table=True):
     reviews_on: bool = True
     # When they last messaged Jack on WhatsApp, so James can see who's gone quiet.
     last_seen_at: datetime | None = None
+    # Their Stripe subscription, like "sub_1AbC...", or "" if they don't pay through Stripe.
+    stripe_subscription: str = ""
+    # When James made them live, which started their free month in Stripe. None until then.
+    live_since: datetime | None = None
 
 
 def now_utc():
@@ -393,6 +397,8 @@ class SetupForm(SQLModel, table=True):
     sent_at: datetime | None = None
     # For forms made when someone pays online: a hash of their Stripe checkout, so each payment gets one form.
     stripe_session_hash: str | None = None
+    # The Stripe subscription that payment started, passed on to the client James makes from the form.
+    stripe_subscription: str = ""
     # The client made from this form, once James has added them. Until then None.
     client_id: int | None = None
 

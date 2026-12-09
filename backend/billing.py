@@ -1,0 +1,52 @@
+"""Talking to Stripe about a client's subscription.
+
+Customers pay through a Stripe payment link, which starts a subscription with a free trial
+straight away. Setting someone up can take a while (their number has to be registered), so
+when James makes them live, their free month starts again from that day: see start_free_month.
+
+Needs a Stripe key allowed to write subscriptions (STRIPE_SECRET_KEY in .env).
+"""
+
+import re
+from datetime import timedelta
+
+import requests
+
+import settings
+
+STRIPE_SUBSCRIPTIONS = "https://api.stripe.com/v1/subscriptions/"
+FREE_DAYS = 30
+
+
+def good_subscription_id(text):
+    """Return True if this looks like a Stripe subscription ID, like sub_1AbC..."""
+    return bool(re.fullmatch(r"sub_[A-Za-z0-9]{8,100}", text))
+
+
+def start_free_month(subscription_id, now):
+    """Make this subscription's free trial end FREE_DAYS from now. Return None, or what went wrong.
+
+    The first payment is then taken when the trial ends. proration_behavior "none" stops
+    Stripe charging or crediting anything for the change itself.
+    """
+    if not settings.STRIPE_SECRET_KEY:
+        return "There's no Stripe key on the server."
+    if not good_subscription_id(subscription_id):
+        return "That isn't a Stripe subscription ID. They start sub_."
+    trial_end = int((now + timedelta(days=FREE_DAYS)).timestamp())
+    try:
+        response = requests.post(
+            STRIPE_SUBSCRIPTIONS + subscription_id,
+            data={"trial_end": trial_end, "proration_behavior": "none"},
+            auth=(settings.STRIPE_SECRET_KEY, ""),
+            timeout=10,
+        )
+    except requests.RequestException:
+        return "Stripe didn't answer. Please try again."
+    if response.status_code != 200:
+        try:
+            message = response.json()["error"]["message"]
+        except (ValueError, KeyError, TypeError):
+            message = f"error {response.status_code}"
+        return f"Stripe said no: {message}"
+    return None
