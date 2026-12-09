@@ -337,7 +337,7 @@ def new_client(
     mobile = uk_mobile(owner_mobile, owner_mobile)
     number = twilio_number.replace(" ", "")
     if plan not in PLANS:
-        return clients_page(request, error="Please pick Starter or Pro.")
+        return clients_page(request, error="Please pick a plan.")
     if not business_name.strip() or mobile is None or not (number.startswith("+44") and number[1:].isdigit()):
         return clients_page(request, error="Please give a business name, a UK mobile, and a +44 Twilio number.")
     client_id = add_client(business_name.strip(), mobile, number, default_text_back(business_name.strip()), plan)
@@ -393,7 +393,7 @@ def save_client(
     mobile = uk_mobile(owner_mobile, owner_mobile)
     # No plan sent means keep the one they're on.
     if plan and plan not in PLANS:
-        return client_page(request, client_id, error="Please pick Starter or Pro.")
+        return client_page(request, client_id, error="Please pick a plan.")
     if not business_name.strip() or mobile is None or not text_back_message.strip():
         return client_page(request, client_id, error="Please give a business name, a UK mobile and a message.")
     update_client(client_id, business_name.strip(), mobile, text_back_message.strip(), active == "yes")

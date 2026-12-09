@@ -207,7 +207,7 @@ def test_admin_refuses_a_made_up_plan(monkeypatch, tmp_path):
         "business_name": "Test Electrics", "owner_mobile": "07700 900333",
         "twilio_number": "+447700900444", "plan": "gold"})
 
-    assert "Please pick Starter or Pro." in response.text
+    assert "Please pick a plan." in response.text
     assert len(database.all_clients()) == 1
 
 
