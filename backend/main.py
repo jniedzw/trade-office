@@ -46,7 +46,7 @@ from reviews import send_review_requests
 from summary import send_monthly_summaries
 from sms import count_old_twilio_records, send_whatsapp_alert
 from weekly import send_weekly_updates
-from whatsapp import answer as answer_whatsapp
+from whatsapp import answer as answer_whatsapp, chase_overdue_invoices
 
 # The usual opt-out and opt-in words for text messages.
 STOP_WORDS = {"STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"}
@@ -96,6 +96,8 @@ async def lifespan(app):
     # Following up with customers: both only send during the day, and once per quote or booking.
     scheduler.add_job(ask_about_chasing, "interval", hours=1)
     scheduler.add_job(send_appointment_reminders, "interval", hours=1)
+    # One reminder about an invoice a week overdue, for those who turned it on.
+    scheduler.add_job(chase_overdue_invoices, "interval", hours=1)
     # 9am UK time on the 1st: last month's round-up.
     scheduler.add_job(
         send_monthly_summaries, "cron", day=1, hour=9,

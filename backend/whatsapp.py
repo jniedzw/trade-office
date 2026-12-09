@@ -85,10 +85,13 @@ from database import (
     set_whatsapp_alerts,
     unpaid_invoices,
     update_quote,
+    active_clients,
+    save_misunderstood,
+    set_customer_phone,
 )
 from details_form import check_details
 from photos import clean_photo
-from followups import send_nudge
+from followups import daytime, send_nudge
 from diary import day_name, uk_now, week_ahead, week_days, when
 from menu import HELP_TEXT, MENU_GROUPS, command_for_title, group_text
 from quotes import (
@@ -107,7 +110,9 @@ from quotes import (
     signed_link,
     tidy_address,
     to_pence,
+    uk_phone,
 )
+from plans import plan_includes
 from pdfs import DEFAULT_ACCENT
 from sms import download_media, send_whatsapp, send_whatsapp_buttons, wait_until_sent
 from summary import month_reply_text
@@ -423,7 +428,7 @@ def is_new_command(command):
         return True
     if words[:1] == ["MENU"]:
         return True
-    if words[:1] in (["QUOTE"], ["LOG"], ["BOOK"], ["PRICES"], ["CALL"]):
+    if words[:1] in (["QUOTE"], ["LOG"], ["BOOK"], ["PRICES"], ["CALL"], ["PHONE"]):
         return True
     # FINAL Q6, INVOICE Q6, CHANGE Q6 and PAID INV-0244 need a number straight after.
     # A name ("final price 1300") could be part of an answer, so only numbers count here.
@@ -800,9 +805,10 @@ def saved_phone(client_id, customer_name):
 
 
 def mobile_for(client_id, quote):
-    """Return the customer's mobile to text: from the quote or its job, or else from their page."""
+    """Return the customer's mobile to text: the one on their page first, since a changed
+    number goes there, or else the one on the quote or its job."""
     saved = saved_phone(client_id, quote.customer_name) or ""
-    return customer_mobile(quote) or uk_mobile(saved, saved)
+    return uk_mobile(saved, saved) or customer_mobile(quote)
 
 
 # Why a reminder wasn't sent, as the tradesperson reads it.
@@ -893,6 +899,61 @@ def spaced_phone(phone):
     return phone
 
 
+PHONE_HELP = "To change a customer's number, send PHONE, their name and the number, like:\nPHONE Dan Murphy 07700 900123"
+# The number at the end of a PHONE message, spaces allowed: "07700 900123".
+TRAILING_NUMBER = re.compile(r"(\+?\d[\d ]{8,}\d)\s*$")
+# Words people put between the name and the number: "Dan Murphy's new number is".
+NUMBER_WORDS = re.compile(r"(?:['’]s)?\s*(?:new\s+)?(?:number|mobile|phone(?:\s+number)?)?\s*(?:is|to|:)?\s*$", re.IGNORECASE)
+
+
+def phone_reply(client, details):
+    """Change a customer's phone number, the same as Phone and address on their page."""
+    text = details.strip()
+    found = TRAILING_NUMBER.search(text)
+    if not found:
+        return Reply(PHONE_HELP)
+    number = uk_phone(found[1])
+    if not number:
+        return Reply("That doesn't look like a UK phone number, like 07700 900123.")
+    name = NUMBER_WORDS.sub("", text[:found.start()]).strip(" ,-")
+    if not name:
+        return Reply(PHONE_HELP)
+    matches = [customer for customer in customers_for(client.id) if same_customer(customer["name"], name)]
+    if not matches:
+        return Reply(f"I can't find a customer called {name}. Check the name on your Customers page.")
+    if len(matches) > 1:
+        names = ", ".join(customer["name"] for customer in matches[:5])
+        return Reply(f"{name} could be {names}. Send PHONE with their full name.")
+    customer = matches[0]
+    set_customer_phone(client.id, customer["id"], number)
+    return Reply(f"Saved: {customer['name']}'s number is now {spaced_phone(number)}.")
+
+
+# Jack chases an unpaid invoice by himself once it's this many days overdue, and only once.
+AUTO_CHASE_AFTER_DAYS = 7
+
+
+def chase_overdue_invoices():
+    """Text one reminder about each invoice a week overdue. Runs every hour, during the day.
+
+    Only for Pro Plus clients who turned it on, only invoices they've sent, and only if
+    nobody's reminded the customer yet: a reminder they sent themselves counts.
+    """
+    if not daytime(now_utc()):
+        return
+    for client in active_clients():
+        if not (plan_includes(client.plan, "plus") and client.chase_payments_on):
+            continue
+        for invoice in unpaid_invoices(client.id):
+            if invoice["sent_at"] is None or invoice["reminded_at"] is not None:
+                continue
+            if days_overdue(client, invoice) < AUTO_CHASE_AFTER_DAYS:
+                continue
+            # A failed text is marked too, so James is told once, not every hour.
+            if remind_one(client, invoice) == "failed":
+                mark_reminded(invoice["id"])
+
+
 def call_reply(client, details):
     """Give the tradesperson a customer's number to tap and call, by quote number or name."""
     ref = details.strip()
@@ -905,7 +966,7 @@ def call_reply(client, details):
         quote = next(iter(quotes_for_customer(client.id, ref)), None)
     if quote is None:
         return Reply(f"I can't find a customer for {ref}.")
-    phone = customer_mobile(quote) or saved_phone(client.id, quote.customer_name)
+    phone = saved_phone(client.id, quote.customer_name) or customer_mobile(quote)
     if phone is None:
         return Reply(f"I don't have a number for {quote.customer_name}. Send PAGE, open the customer "
                      "and fill in Phone and address.")
@@ -1461,6 +1522,7 @@ COMMANDS = {
     "QUOTES": lambda client, rest: quotes_reply(client),
     "REMIND": lambda client, rest: remind_reply(client, rest),
     "CALL": lambda client, rest: call_reply(client, rest),
+    "PHONE": lambda client, rest: phone_reply(client, rest),
     "MENU": lambda client, rest: group_reply(client, rest),
     "MONTH": lambda client, rest: Reply(month_reply_text(client, rest, now_utc())),
     "SETUP": lambda client, rest: setup_reply(client, rest),
@@ -1755,6 +1817,8 @@ def plain_message_reply(client, body):
     """Work out which command a plain message means, and do it (or check first)."""
     routed = route_message(body)
     if routed is None:
+        # Kept for a month, numbers taken out, so James can see what to teach Jack next.
+        save_misunderstood(client.id, body)
         return Reply(
             "Sorry, I didn't catch that. Could you say it another way, like \"Quote Mrs Patel bathroom, "
             "3 days, 650 materials\"? Or tap a button.",

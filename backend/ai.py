@@ -112,6 +112,7 @@ Commands, with examples:
 - REMIND: text a customer who hasn't paid a reminder, or everyone overdue. "REMIND" or "REMIND Mrs Jones"
   ("Mrs Jones hasn't paid", "chase Mrs Jones for the money")
 - CALL: get a customer's phone number to ring them. "CALL Q12" or "CALL Mrs Jones"
+- PHONE: change a customer's phone number. "PHONE Mrs Jones 07700 900123"
 - SEND: text a final quote to the customer. "SEND Q12" or "SEND Mrs Jones"
 - FINAL: finish a draft quote. "FINAL Q12" or "FINAL Mrs Jones"
 - INVOICE: invoice a final quote. "INVOICE Q12" or "INVOICE Mrs Jones"
@@ -541,7 +542,7 @@ def read_booking(message, now_uk):
 
 # Commands a plain message can be turned into. Not ALERTS or MENU, which need exact words.
 ROUTABLE = {
-    "LOG", "QUOTE", "BOOK", "MOVE", "CANCEL", "DONE", "WEEK", "OWED", "PAID", "REMIND", "CALL", "SEND",
+    "LOG", "QUOTE", "BOOK", "MOVE", "CANCEL", "DONE", "WEEK", "OWED", "PAID", "REMIND", "CALL", "PHONE", "SEND",
     "FINAL", "INVOICE", "CHANGE", "PRICE", "PRICES", "MARKUP", "UNDO", "PAGE", "EXPORT",
 }
 

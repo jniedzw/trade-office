@@ -360,3 +360,12 @@ def test_a_real_clients_customers_can_never_be_swapped(monkeypatch, tmp_path):
 
     assert "sample-data" not in page
     assert [customer["name"] for customer in database.customers_for(1)] == ["Mrs Real"]
+
+
+def test_the_stats_page_lists_what_jack_didnt_understand(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_misunderstood(1, "can u do the thing for dan")
+
+    text = client.get("/admin/stats", headers=admin_cookie()).text
+
+    assert "What Jack didn" in text and "can u do the thing for dan" in text

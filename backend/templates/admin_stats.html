@@ -64,4 +64,18 @@
   <p>Their numbers show here once they're added.</p>
 </div>
 {% endif %}
+
+<h2>What Jack didn't understand</h2>
+<p class="muted">Messages that got "Sorry, I didn't catch that" in the last 30 days, newest first. Long numbers are taken out, and they're deleted after 30 days.</p>
+{% if misunderstood %}
+<div class="card">
+  <ul style="margin: 0; padding-left: 18px; display: grid; gap: 10px;">
+  {% for business, text, time in misunderstood %}
+    <li><strong>{{ business }}</strong> <span class="muted">{{ time.strftime("%-d %b %H:%M") }}</span><br>{{ text }}</li>
+  {% endfor %}
+  </ul>
+</div>
+{% else %}
+<div class="card"><p class="muted" style="margin: 0;">Nothing yet. Jack has understood everything.</p></div>
+{% endif %}
 {% endblock %}

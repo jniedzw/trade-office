@@ -33,6 +33,9 @@ class Client(SQLModel, table=True):
     nudges_on: bool = True
     # Text customers who said yes to reviews, the day after their job's done.
     reviews_on: bool = True
+    # Text a customer one reminder by himself once an invoice is a week overdue. Off until turned on,
+    # since it's about money: the owner chooses it.
+    chase_payments_on: bool = False
     # When they last messaged Jack on WhatsApp, so James can see who's gone quiet.
     last_seen_at: datetime | None = None
     # Their Stripe subscription, like "sub_1AbC...", or "" if they don't pay through Stripe.
@@ -420,3 +423,16 @@ class Problem(SQLModel, table=True):
     client_id: int | None = Field(default=None, index=True)
     text: str
     at: datetime = Field(default_factory=now_utc)
+
+
+class Misunderstood(SQLModel, table=True):
+    """A message from a tradesperson that Jack couldn't make sense of.
+
+    Kept for MISUNDERSTOOD_DAYS so James can see what to teach Jack next. Phone numbers and
+    other long numbers are taken out before it's saved.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    client_id: int = Field(foreign_key="client.id", index=True)
+    text: str
+    time: datetime = Field(default_factory=now_utc)

@@ -2,6 +2,7 @@ import hashlib
 from collections import Counter
 import json
 import os
+import re
 import secrets
 import sqlite3
 import tempfile
@@ -37,6 +38,7 @@ ADMIN_SESSION_HOURS = 12
 
 
 from models import (  # noqa: F401  (kept here so `from database import Job` still works)
+    Misunderstood,
     AdminLogin,
     AiCall,
     Backup,
@@ -110,6 +112,8 @@ NEW_COLUMNS = [
     ("client", "text_back_on", "BOOLEAN NOT NULL DEFAULT TRUE"),
     ("client", "nudges_on", "BOOLEAN NOT NULL DEFAULT TRUE"),
     ("client", "reviews_on", "BOOLEAN NOT NULL DEFAULT TRUE"),
+    # Off to start with: chasing money is the owner's choice.
+    ("client", "chase_payments_on", "BOOLEAN NOT NULL DEFAULT FALSE"),
 ]
 
 
@@ -799,6 +803,50 @@ def save_customer_details(client_id, customer_id, phone, address):
         session.commit()
 
 
+def set_customer_phone(client_id, customer_id, phone):
+    """Change just a customer's phone, on their page and their open jobs. Their address stays as it was."""
+    with Session(engine) as session:
+        row = session.get(Customer, customer_id)
+        if row is None or row.client_id != client_id:
+            return
+        row.phone = phone
+        session.add(row)
+        jobs = session.exec(select(Job).where(Job.client_id == client_id, Job.status.in_(OPEN_JOB))).all()
+        for job in jobs:
+            if name_key(job.customer_name) == row.name_key:
+                job.customer_phone = phone
+                session.add(job)
+        session.commit()
+
+
+# How long a message Jack didn't understand is kept: long enough to spot patterns, no longer.
+MISUNDERSTOOD_DAYS = 30
+# Runs of 6 or more digits, with spaces or dashes between allowed: phone numbers, sort codes, accounts.
+LONG_NUMBER = re.compile(r"\+?\d(?:[\d -]{4,}\d)")
+
+
+def save_misunderstood(client_id, text):
+    """Keep a message Jack couldn't make sense of, with long numbers taken out."""
+    cleaned = LONG_NUMBER.sub("[number]", text.strip())[:300]
+    if not cleaned:
+        return
+    with Session(engine) as session:
+        session.add(Misunderstood(client_id=client_id, text=cleaned))
+        session.commit()
+
+
+def misunderstood_messages(limit=50):
+    """Return the newest messages Jack didn't understand, as (business name, text, time), newest first."""
+    with Session(engine) as session:
+        statement = (
+            select(Misunderstood, Client)
+            .where(Misunderstood.client_id == Client.id)
+            .order_by(Misunderstood.id.desc())
+            .limit(limit)
+        )
+        return [(client.business_name, row.text, as_utc(row.time)) for row, client in session.exec(statement).all()]
+
+
 def get_job_by_number(client_id, number):
     """Return this client's job with this number (J4 is 4), or None."""
     with Session(engine) as session:
@@ -1081,6 +1129,7 @@ SWITCHES = {
     "reminders": "reminders_on",
     "nudges": "nudges_on",
     "reviews": "reviews_on",
+    "chasing": "chase_payments_on",
 }
 
 
@@ -1549,6 +1598,7 @@ def delete_expired(now):
         ("pendingalert", PendingAlert, PendingAlert.time < now - timedelta(days=1)),
         # Normally gone when James adds them as a client; this catches any left behind.
         ("setupformid", SetupFormId, SetupFormId.time < now - timedelta(days=ID_DAYS)),
+        ("misunderstood", Misunderstood, Misunderstood.time < now - timedelta(days=MISUNDERSTOOD_DAYS)),
     ]
     counts = {}
     with Session(engine) as session:

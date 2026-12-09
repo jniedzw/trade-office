@@ -2035,3 +2035,19 @@ def test_prices_from_photos_say_what_went_wrong(monkeypatch, tmp_path):
     too_many = photo * 6
     assert "up to 5 photos" in client.post("/prices/photos", files=too_many, headers=cookie).text
     assert client.post("/prices/photos", files=photo).status_code == 401
+
+
+def test_payment_reminders_switch_is_pro_plus_and_starts_off(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+
+    assert "Payment reminders" not in client.get("/settings", headers=cookie).text  # Pro
+    database.set_plan(1, "plus")
+    assert "Payment reminders" in client.get("/settings", headers=cookie).text
+    assert database.get_client(1).chase_payments_on is False
+
+    text = flash_after(client.post("/settings/preferences", data={"setting": "chasing", "on": "yes"},
+                                   headers=cookie, follow_redirects=False), cookie)
+
+    assert database.get_client(1).chase_payments_on is True
+    assert "Jack will text one reminder when an invoice is a week overdue." in text

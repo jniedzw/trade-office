@@ -34,6 +34,7 @@ def fill_up(client_id):
     database.create_setup_form(f"Client {client_id}")
     database.link_setup_form(database.all_setup_forms()[0].id, client_id)
     database.save_problem(client_id, "couldn't text a quote to a customer.")
+    database.save_misunderstood(client_id, "what's the weather like")
 
 
 def rows_for(client_id):

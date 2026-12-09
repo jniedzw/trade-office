@@ -16,6 +16,7 @@ from plans import plan_includes
 from setup_form import PLANS as FORM_PLANS
 import sms
 from database import (
+    misunderstood_messages,
     last_backup_at,
     record_backup,
     recent_problems,
@@ -204,7 +205,8 @@ def stats_page(request: Request):
         "ai_cost": ai_cost,
     }
     return page(request, "admin_stats.html", tab="stats", rows=rows, totals=totals, plans=PLANS, money=money,
-                balance=twilio_balance(), income=billing.monthly_income())
+                balance=twilio_balance(), income=billing.monthly_income(),
+                misunderstood=misunderstood_messages())
 
 
 def show_setup_forms(request, error="", new_link=""):

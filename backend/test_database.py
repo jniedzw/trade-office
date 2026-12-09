@@ -255,17 +255,22 @@ def test_cleanup_deletes_only_what_has_expired(monkeypatch, tmp_path):
         # An ID photo from a form never turned into a client: gone after 30 days, newer ones kept.
         session.add(database.SetupFormId(form_id=1, data=b"id", content_type="image/jpeg", time=now - timedelta(days=31)))
         session.add(database.SetupFormId(form_id=2, data=b"id", content_type="image/jpeg", time=now - timedelta(days=29)))
+        # Messages Jack didn't understand: kept for 30 days.
+        session.add(database.Misunderstood(client_id=1, text="old", time=now - timedelta(days=31)))
+        session.add(database.Misunderstood(client_id=1, text="new", time=now - timedelta(days=29)))
         session.commit()
 
     counts = database.delete_expired(now)
 
     assert counts == {"loginlink": 1, "websession": 1, "adminlogin": 0, "pendingquestion": 1,
-                      "undostep": 1, "heldphoto": 0, "heldforward": 0, "pendingalert": 1, "setupformid": 1}
+                      "undostep": 1, "heldphoto": 0, "heldforward": 0, "pendingalert": 1, "setupformid": 1,
+                      "misunderstood": 1}
     with Session(database.engine) as session:
         assert [row.token_hash for row in session.exec(select(database.LoginLink))] == ["new"]
         assert [row.message_sid for row in session.exec(select(database.PendingAlert))] == ["SM_NEW"]
         assert session.exec(select(database.PendingQuestion)).all() == []
         assert [row.form_id for row in session.exec(select(database.SetupFormId))] == [2]
+        assert [row.text for row in session.exec(select(database.Misunderstood))] == ["new"]
 
 
 def test_billing_columns_are_added_to_an_old_client_table(monkeypatch, tmp_path):

@@ -80,6 +80,7 @@ from sms import send_template
 import whatsapp
 from quotes import (
     invoice_label, job_label, link_is_valid, money, quote_label, read_number, read_price_line, signed_link,
+    uk_phone,
     tidy_address, to_pence,
 )
 
@@ -148,6 +149,8 @@ def flash_for(request):
         "nudges_off": "Jack won't ask about chasing quotes.",
         "reviews_on": "Customers who said yes will be asked for a review.",
         "reviews_off": "Review requests are off.",
+        "chasing_on": "Jack will text one reminder when an invoice is a week overdue.",
+        "chasing_off": "Jack won't chase invoices by himself. You can still tap Send reminder.",
         "price": "Price saved.",
         "added": f"{number} price{'' if number == 1 else 's'} saved.",
         "price_deleted": "Price deleted.",
@@ -466,19 +469,6 @@ def customers(request: Request):
 
 # Long enough for gate codes and parking, short enough to stay a note.
 NOTES_MAX = 2000
-
-
-def uk_phone(text):
-    """Return a UK number as +44..., "" if text is blank, or None if it isn't a UK number."""
-    digits = "".join(c for c in text if c.isdigit())
-    if digits == "":
-        return ""
-    if digits.startswith("44"):
-        digits = "0" + digits[2:]
-    # UK numbers are 0 then 10 digits; 01, 02, 03 and 07 cover landlines and mobiles.
-    if len(digits) == 11 and digits[:2] in ("01", "02", "03", "07"):
-        return "+44" + digits[1:]
-    return None
 
 
 def pretty_phone(phone):
@@ -1174,6 +1164,8 @@ FEATURES = [
      "If a customer hasn't answered a quote after 3 days, Jack asks if you'd like him to chase it.", "plus"),
     ("reviews", "Review requests",
      "The day after a job's done, Jack asks for a Google review, only if the customer said yes on their quote.", "plus"),
+    ("chasing", "Payment reminders",
+     "When an invoice you've sent is a week overdue, Jack texts the customer one polite reminder. Off until you turn it on.", "plus"),
 ]
 
 

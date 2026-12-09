@@ -2153,3 +2153,87 @@ def test_my_page_link_says_how_long_the_login_lasts(monkeypatch, tmp_path):
     text = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "PAGE").text
 
     assert "Tap it within 15 minutes and you'll stay logged in for 30 days" in text
+
+
+def test_phone_changes_a_customers_number(monkeypatch, tmp_path):
+    use_quote_links(monkeypatch, tmp_path)
+    texts = use_sms_log(monkeypatch)
+    overdue_invoice("Dan Murphy", "+447700900456")
+
+    text = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "PHONE Dan Murphy's new number is 07700 900789").text
+
+    assert text == "Saved: Dan Murphy's number is now 07700 900789."
+    dan = next(c for c in database.customers_for(1) if c["name"] == "Dan Murphy")
+    assert dan["phone"] == "+447700900789"
+    # The new number is used from now on, not the one on the old quote.
+    whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "REMIND Dan")
+    assert [to for to, body in texts] == ["+447700900789"]
+    assert whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "CALL Dan").text.startswith("Dan Murphy: 07700 900789")
+
+
+def test_phone_says_what_went_wrong(monkeypatch, tmp_path):
+    use_quote_links(monkeypatch, tmp_path)
+    database.save_job(1, "Dan Murphy", "Tap")
+    database.save_job(1, "Dan Smith", "Boiler")
+
+    def reply(message):
+        return whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", message).text
+
+    assert reply("PHONE Dan Murphy") == whatsapp.PHONE_HELP
+    assert reply("PHONE Dan Murphy 12345 678901") == "That doesn't look like a UK phone number, like 07700 900123."
+    assert reply("PHONE Mr Nobody 07700 900123").startswith("I can't find a customer called Mr Nobody")
+    assert reply("PHONE Dan 07700 900123") == "Dan could be Dan Smith, Dan Murphy. Send PHONE with their full name."
+
+
+def test_messages_jack_doesnt_understand_are_kept_without_numbers(monkeypatch, tmp_path):
+    use_quote_links(monkeypatch, tmp_path)
+    monkeypatch.setattr(whatsapp, "route_message", lambda body: None)
+
+    whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "Dan Murphy is on 07700 900123 now")
+
+    [(business, text, time)] = database.misunderstood_messages()
+    assert business == "Test Plumbing" and text == "Dan Murphy is on [number] now"
+
+
+def sent_overdue_invoice(name, phone, days_ago):
+    """An overdue invoice that's been sent to the customer. Return its number."""
+    number = overdue_invoice(name, phone, days_ago=days_ago)
+    database.mark_invoice_sent(database.get_invoice_by_number(1, number).id, phone)
+    return number
+
+
+def test_jack_chases_a_week_overdue_invoice_once_when_turned_on(monkeypatch, tmp_path):
+    use_quote_links(monkeypatch, tmp_path)
+    texts = use_sms_log(monkeypatch)
+    monkeypatch.setattr(whatsapp, "daytime", lambda now: True)
+    database.set_plan(1, "plus")
+    sent_overdue_invoice("Mrs Jones", "+447700900123", days_ago=14 + 8)  # a week overdue
+    sent_overdue_invoice("Mr Smith", "+447700900456", days_ago=14 + 3)  # only 3 days overdue
+
+    whatsapp.chase_overdue_invoices()
+    assert texts == []  # off until the owner turns it on
+
+    database.set_switch(1, "chasing", True)
+    whatsapp.chase_overdue_invoices()
+    whatsapp.chase_overdue_invoices()
+
+    assert [to for to, body in texts] == ["+447700900123"]
+
+
+def test_jack_doesnt_chase_on_pro_at_night_or_after_a_reminder(monkeypatch, tmp_path):
+    use_quote_links(monkeypatch, tmp_path)
+    texts = use_sms_log(monkeypatch)
+    database.set_switch(1, "chasing", True)
+    sent_overdue_invoice("Mrs Jones", "+447700900123", days_ago=30)
+
+    monkeypatch.setattr(whatsapp, "daytime", lambda now: True)
+    whatsapp.chase_overdue_invoices()  # Pro, not Pro Plus
+    database.set_plan(1, "plus")
+    monkeypatch.setattr(whatsapp, "daytime", lambda now: False)
+    whatsapp.chase_overdue_invoices()  # night time
+    assert texts == []
+
+    whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "REMIND Mrs Jones")  # the owner chased it already
+    monkeypatch.setattr(whatsapp, "daytime", lambda now: True)
+    whatsapp.chase_overdue_invoices()
+    assert len(texts) == 1

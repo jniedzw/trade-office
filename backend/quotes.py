@@ -229,3 +229,16 @@ def link_is_valid(kind, item_id, expires, signature, now):
         return False
     # compare_digest takes the same time whatever matches, so the code can't be guessed bit by bit.
     return hmac.compare_digest(signature, link_signature(kind, item_id, expires))
+
+
+def uk_phone(text):
+    """Return a UK number as +44..., "" if text is blank, or None if it isn't a UK number."""
+    digits = "".join(c for c in text if c.isdigit())
+    if digits == "":
+        return ""
+    if digits.startswith("44"):
+        digits = "0" + digits[2:]
+    # UK numbers are 0 then 10 digits; 01, 02, 03 and 07 cover landlines and mobiles.
+    if len(digits) == 11 and digits[:2] in ("01", "02", "03", "07"):
+        return "+44" + digits[1:]
+    return None

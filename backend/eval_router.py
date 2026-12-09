@@ -23,6 +23,12 @@ CASES = [
     ("quote mr okafor 2 rads 360", "QUOTE", "360"),
     ("oops undo that", "UNDO", None),
     ("my boiler service price is now 90", "PRICE", "90"),
+    ("dan murphy hasnt paid", "REMIND", "murphy"),
+    ("can you chase mrs jones for the money", "REMIND", "jones"),
+    ("whats dave's number, need to ring him", "CALL", "dave"),
+    ("call the patels", "CALL", "patel"),
+    ("dan murphys new number is 07700 900789", "PHONE", "900789"),
+    ("change mrs jones phone to 07700 900123", "PHONE", "jones"),
     ("thanks mate that's great", None, None),
     ("what's the weather like", None, None),
 ]
