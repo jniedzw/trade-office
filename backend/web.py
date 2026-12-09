@@ -3,6 +3,7 @@
 import json
 from decimal import Decimal
 import re
+from urllib.parse import urlencode
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
@@ -86,10 +87,20 @@ router = APIRouter()
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 # Every page can draw the same icons: {{ icon("phone") }}.
 templates.env.globals["icon"] = icon
+
+
+def pdf_link(file, name):
+    """Return the address of the viewer for one of our PDFs, like /view?file=/my/invoices/3.pdf."""
+    return "/view?" + urlencode({"file": file, "name": name})
+
+
+templates.env.globals["pdf_link"] = pdf_link
+templates.env.globals["quote_label"] = quote_label
+templates.env.globals["invoice_label"] = invoice_label
 # Messages after a button that say something went wrong. They stay on screen until closed.
 PROBLEM_FLASHES = frozenset({
     "need_name", "bad_phone", "job_limit", "cost_bad", "no_price", "quote_failed", "quote_limit", "no_mobile",
-    "not_sent", "invoice_no_mobile", "no_address", "no_details", "nothing", "bad_day", "has_invoices", "photo_bad", "photos_full",
+    "not_sent", "invoice_no_mobile", "reminded_recently", "no_address", "no_details", "nothing", "bad_day", "has_invoices", "photo_bad", "photos_full",
 })
 templates.env.globals["PROBLEM_FLASHES"] = PROBLEM_FLASHES
 
@@ -160,7 +171,9 @@ def flash_for(request):
         "not_sent": "That text didn't go through, or they've replied STOP. Forward the PDF yourself.",
         "invoiced": f"{invoice_label(number)} made. Tap Send invoice to text it to them.",
         "invoice_sent": f"{invoice_label(number)} texted to the customer.",
-        "invoice_no_mobile": "Add their mobile under Phone and address on their page, then tap Send again.",
+        "reminded": f"Reminder about {invoice_label(number)} texted to the customer.",
+        "reminded_recently": "They had a reminder in the last week. Best to give them a ring.",
+        "invoice_no_mobile": "Add their mobile under Phone and address on their page, then try again.",
         "no_address": "Add their address under Phone and address, then tap Make invoice again.",
         "no_details": "Your invoice details aren't set up yet. Fill them in on Settings first.",
         "undone": "Undone.",
@@ -231,6 +244,9 @@ def tell_owner_accepted(client, quote):
     """Tell the owner a customer accepted, on WhatsApp if we can, otherwise by text."""
     label, total = quote_label(quote.number), money(quote.total_pence)
     text = f"Good news: {quote.customer_name} accepted quote {label} for {total}. Send BOOK {label} to Jack to book it in."
+    phone = whatsapp.customer_mobile(quote) or whatsapp.saved_phone(client.id, quote.customer_name)
+    if phone:
+        text += f" Their number: {whatsapp.spaced_phone(phone)}"
     if settings.WHATSAPP_NUMBER and settings.WHATSAPP_ACCEPTED_TEMPLATE and whatsapp_alerts_on(client.id):
         try:
             message_sid = send_template(
@@ -1401,6 +1417,27 @@ def pdf_response(pdf, filename):
                     headers={"Content-Disposition": f'inline; filename="{filename}"'})
 
 
+# What the viewer will show: only the logged-in tradesperson's own PDFs and job photos,
+# which check the login themselves.
+VIEWABLE_PDF = re.compile(r"/(my/(quotes|invoices)/\d+|settings/preview)\.pdf|/jobs/\d+/photos/\d+\.jpg")
+
+
+@router.get("/view", response_class=HTMLResponse)
+def view_pdf(request: Request, file: str = "", name: str = "", back: str = "/money"):
+    """Show a PDF with a Close button, for the home-screen app, which has no Back button."""
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    if not VIEWABLE_PDF.fullmatch(file):
+        return page(request, "message.html", status_code=404, client=client,
+                    heading="Not found", text="That file isn't here.", link=("/money", "Go to Money"))
+    # Only our own pages to go back to, never another website.
+    back = back if back.startswith("/") and not back.startswith("//") else "/money"
+    # Shown at the top and used if they save it. Only safe characters, like "INV-0244".
+    name = re.sub(r"[^A-Za-z0-9 -]", "", name)[:40].strip() or "PDF"
+    return page(request, "pdf_view.html", client=client, file=file, back=back, title=name)
+
+
 @router.get("/my/quotes/{quote_id}.pdf")
 def my_quote_pdf(request: Request, quote_id: int):
     """A quote's PDF for the logged-in tradesperson. No signed link needed: the login is the check."""
@@ -1480,13 +1517,29 @@ def invoice_send(request: Request, number: int, back: str = Form("/money")):
         return back_to(back, "none")
     quote = get_quote(invoice.quote_id)
     # Their mobile from the quote or job, or else from their customer details, if it's a mobile.
-    saved = next((c["phone"] for c in customers_for(client.id)
-                  if database.name_key(c["name"]) == database.name_key(quote.customer_name)), None) or ""
-    phone = whatsapp.customer_mobile(quote) or whatsapp.uk_mobile(saved, saved)
+    phone = whatsapp.mobile_for(client.id, quote)
     if phone is None:
         return back_to(back, "invoice_no_mobile")
     reply = whatsapp.send_invoice_to(client, invoice, quote, phone)
     return back_to(back, "invoice_sent" if reply.text.startswith("Sent") else "not_sent", number)
+
+
+# What the green bar says after Send reminder, for each way remind_one can end.
+REMINDED = {"sent": "reminded", "recent": "reminded_recently", "no_mobile": "invoice_no_mobile",
+            "stop": "not_sent", "failed": "not_sent"}
+
+
+@router.post("/invoices/{number}/remind")
+def invoice_remind(request: Request, number: int, back: str = Form("/money")):
+    """The Send reminder button: the same as REMIND INV-0244 on WhatsApp."""
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    # Only this client's unpaid invoices, so nobody can chase someone else's customer.
+    invoice = next((row for row in whatsapp.unpaid_invoices(client.id) if row["number"] == number), None)
+    if invoice is None:
+        return back_to(back, "none")
+    return back_to(back, REMINDED[whatsapp.remind_one(client, invoice)], number)
 
 
 @router.post("/undo")

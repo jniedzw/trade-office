@@ -18,7 +18,11 @@ from ai import (
 )
 from alerts import alert_james, try_send, warn_bank_change
 from database import (
+    LOGIN_LINK_MINUTES,
+    SESSION_DAYS,
     create_admin_link,
+    customers_for,
+    name_key,
     photos_for,
     quotes_for_job,
     open_quotes,
@@ -419,7 +423,7 @@ def is_new_command(command):
         return True
     if words[:1] == ["MENU"]:
         return True
-    if words[:1] in (["QUOTE"], ["LOG"], ["BOOK"], ["PRICES"]):
+    if words[:1] in (["QUOTE"], ["LOG"], ["BOOK"], ["PRICES"], ["CALL"]):
         return True
     # FINAL Q6, INVOICE Q6, CHANGE Q6 and PAID INV-0244 need a number straight after.
     # A name ("final price 1300") could be part of an answer, so only numbers count here.
@@ -742,11 +746,15 @@ def log_reply(client, details):
     return Reply("\n".join(lines), None, buttons_for(settings.WHATSAPP_JOB_BUTTONS, number))
 
 
+def due_date(client, invoice):
+    """Return the day an invoice is due: its date plus the client's days to pay."""
+    details = get_business_details(client.id)
+    return invoice["time"] + timedelta(days=details.payment_days if details else 14)
+
+
 def days_overdue(client, invoice):
     """Return how many days past its due date an unpaid invoice is (0 or less if it isn't due)."""
-    details = get_business_details(client.id)
-    days_to_pay = details.payment_days if details else 14
-    return (now_utc() - invoice["time"]).days - days_to_pay
+    return (now_utc() - due_date(client, invoice)).days
 
 
 def owed_reply(client):
@@ -784,53 +792,124 @@ def customer_mobile(quote):
     return quote.customer_phone or (job.customer_phone if job else None)
 
 
+def saved_phone(client_id, customer_name):
+    """Return the phone the tradesperson saved on this customer's page, or None."""
+    key = name_key(customer_name)
+    return next((customer["phone"] for customer in customers_for(client_id)
+                 if name_key(customer["name"]) == key), None)
+
+
+def mobile_for(client_id, quote):
+    """Return the customer's mobile to text: from the quote or its job, or else from their page."""
+    saved = saved_phone(client_id, quote.customer_name) or ""
+    return customer_mobile(quote) or uk_mobile(saved, saved)
+
+
+# Why a reminder wasn't sent, as the tradesperson reads it.
+NOT_REMINDED = {
+    "recent": "reminded in the last week",
+    "no_mobile": "no mobile saved",
+    "stop": "replied STOP",
+    "failed": "the text didn't go through",
+}
+
+
+def remind_one(client, invoice):
+    """Text one customer a reminder about an unpaid invoice.
+
+    Return "sent", or why not: "recent", "no_mobile", "stop" or "failed".
+    """
+    if invoice["reminded_at"] and invoice["reminded_at"] > now_utc() - timedelta(days=REMIND_EVERY_DAYS):
+        return "recent"
+    phone = mobile_for(client.id, get_quote(invoice["quote_id"]))
+    if phone is None:
+        return "no_mobile"
+    if is_opted_out(client.id, phone):
+        return "stop"
+    if not try_send(phone, reminder_text(client, invoice), client.twilio_number):
+        alert_james(client, "couldn't text a payment reminder.")
+        return "failed"
+    mark_reminded(invoice["id"])
+    return "sent"
+
+
 def remind_reply(client, details):
-    """Text overdue customers a polite reminder: all of them, or one by number or name."""
+    """Text customers a polite reminder to pay.
+
+    On its own, REMIND chases everyone overdue. With a name or number it chases that
+    customer, even before the due date: the tradesperson has asked for them by name.
+    """
     ref = details.strip()
-    overdue = [invoice for invoice in unpaid_invoices(client.id) if days_overdue(client, invoice) > 0]
+    unpaid = unpaid_invoices(client.id)
     if ref:
         number = read_number(ref, ("INVOICE", "INV"))
-        overdue = [
-            invoice for invoice in overdue
+        chosen = [
+            invoice for invoice in unpaid
             if invoice["number"] == number or (number is None and same_customer(invoice["customer_name"], ref))
         ]
-    if not overdue:
-        return Reply("Nothing's overdue" + (f" for {ref}." if ref else ", so there's no one to remind."))
+        if not chosen:
+            return Reply(f"I can't find an unpaid invoice for {ref}. Send OWED to see who owes you.")
+    else:
+        chosen = [invoice for invoice in unpaid if days_overdue(client, invoice) > 0]
+        if not chosen:
+            return Reply("Nothing's overdue, so there's no one to remind. "
+                         "To chase one before it's due, send REMIND and their name.")
 
     sent, skipped = [], []
-    for invoice in overdue:
+    for invoice in chosen:
         label = f"{invoice['customer_name']} ({invoice_label(invoice['number'])})"
-        quote = get_quote(invoice["quote_id"])
-        phone = customer_mobile(quote)
-        if invoice["reminded_at"] and invoice["reminded_at"] > now_utc() - timedelta(days=REMIND_EVERY_DAYS):
-            skipped.append(f"{label}: reminded in the last week")
-        elif phone is None:
-            skipped.append(f"{label}: no mobile on record")
-        elif is_opted_out(client.id, phone):
-            skipped.append(f"{label}: replied STOP")
-        elif try_send(phone, reminder_text(client, invoice), client.twilio_number):
-            mark_reminded(invoice["id"])
+        result = remind_one(client, invoice)
+        if result == "sent":
             sent.append(label)
         else:
-            alert_james(client, "couldn't text a payment reminder.")
-            skipped.append(f"{label}: the text didn't go through")
+            skipped.append(f"{label}: {NOT_REMINDED[result]}")
 
     lines = []
     if sent:
         lines.append("Reminders sent to " + ", ".join(sent) + ".")
     if skipped:
         lines.append("Not sent, so chase these yourself:\n" + "\n".join(skipped))
+    if any(NOT_REMINDED["no_mobile"] in line for line in skipped):
+        lines.append("To add a mobile, send PAGE, open the customer and fill in Phone and address. Then try again.")
     return Reply("\n".join(lines))
 
 
 def reminder_text(client, invoice):
-    """Return the polite reminder a customer gets about an overdue invoice."""
+    """Return the polite reminder a customer gets about an unpaid invoice."""
     link = signed_link("invoice", invoice["id"], now_utc(), lasts=timedelta(days=CUSTOMER_LINK_DAYS))
+    due = due_date(client, invoice)
+    when = "is now due" if days_overdue(client, invoice) > 0 else f"is due by {due.day} {due:%b}"
     return (
         f"Hi {invoice['customer_name']}, a quick reminder from {client.business_name} that invoice "
-        f"{invoice_label(invoice['number'])} for {money(invoice['total_pence'])} is now due. "
+        f"{invoice_label(invoice['number'])} for {money(invoice['total_pence'])} {when}. "
         f"You can see it here: {link}\nIf you've already paid, thank you, and please ignore this."
     )
+
+
+def spaced_phone(phone):
+    """Return a UK number the way people write it, like 07700 900123."""
+    if phone.startswith("+447") and len(phone) == 13:
+        return f"0{phone[3:7]} {phone[7:]}"
+    return phone
+
+
+def call_reply(client, details):
+    """Give the tradesperson a customer's number to tap and call, by quote number or name."""
+    ref = details.strip()
+    if not ref:
+        return Reply("Send CALL and the quote number or their name, like CALL Q12.")
+    number = read_number(ref, ("Q",))
+    if number is not None:
+        quote = get_quote_by_number(client.id, number)
+    else:
+        quote = next(iter(quotes_for_customer(client.id, ref)), None)
+    if quote is None:
+        return Reply(f"I can't find a customer for {ref}.")
+    phone = customer_mobile(quote) or saved_phone(client.id, quote.customer_name)
+    if phone is None:
+        return Reply(f"I don't have a number for {quote.customer_name}. Send PAGE, open the customer "
+                     "and fill in Phone and address.")
+    return Reply(f"{quote.customer_name}: {spaced_phone(phone)}\nTap the number to call them.")
 
 
 def paid_reply(client, details):
@@ -1185,7 +1264,8 @@ def page_reply(client):
     token = create_login_link(client.id)
     return Reply(
         f"Here's your page: {settings.PUBLIC_URL}/login/{token}\n"
-        "The link works once, for 15 minutes. Don't forward it: it logs in as you."
+        f"Tap it within {LOGIN_LINK_MINUTES} minutes and you'll stay logged in for {SESSION_DAYS} days "
+        "on that phone. Don't forward it: it logs in as you."
     )
 
 
@@ -1304,7 +1384,14 @@ def nudge_reply(client, details):
         return Reply("To chase a quote, send NUDGE and its number, like NUDGE Q12.")
     label = quote_label(quote.number)
     if quote.accepted_at is not None:
-        return Reply(f"{quote.customer_name} has already accepted your quote.")
+        # Already accepted, so the chasing left is for the money.
+        invoice = get_invoice_for_quote(quote.id)
+        if invoice is None:
+            return Reply(f"{quote.customer_name} has already accepted your quote. "
+                         f"When the job's done, send INVOICE {label} to bill them.")
+        if invoice.paid_at is not None:
+            return Reply(f"{quote.customer_name} has already paid {invoice_label(invoice.number)}.")
+        return remind_reply(client, invoice_label(invoice.number))
     if quote.sent_at is None:
         return Reply(f"{quote.customer_name}'s quote hasn't been sent yet. Send SEND {label} to text it to them.")
     # Once is friendly; more than that starts to feel like pestering.
@@ -1373,6 +1460,7 @@ COMMANDS = {
     "SEND": lambda client, rest: send_reply(client, rest),
     "QUOTES": lambda client, rest: quotes_reply(client),
     "REMIND": lambda client, rest: remind_reply(client, rest),
+    "CALL": lambda client, rest: call_reply(client, rest),
     "MENU": lambda client, rest: group_reply(client, rest),
     "MONTH": lambda client, rest: Reply(month_reply_text(client, rest, now_utc())),
     "SETUP": lambda client, rest: setup_reply(client, rest),
@@ -1656,6 +1744,13 @@ UNDOABLE_COMMANDS = {"PAID", "DONE", "CANCEL", "MOVE", "FINAL", "CHANGE"}
 YES = {"YES", "Y", "YEP", "YEAH", "YUP", "OK", "OKAY", "GO", "SURE", "DO IT"}
 
 
+def check_first_words(command, details):
+    """Say in plain words what a command that texts customers will do."""
+    if command == "REMIND":
+        return f"text {details} a reminder to pay" if details else "text everyone overdue a reminder to pay"
+    return f"do: {command} {details}".strip()
+
+
 def plain_message_reply(client, body):
     """Work out which command a plain message means, and do it (or check first)."""
     routed = route_message(body)
@@ -1671,7 +1766,7 @@ def plain_message_reply(client, body):
     if command in CHECK_FIRST:
         # The question remembers the command itself, since there's no quote ID to keep.
         ask_question(client.id, f"confirm:{meant}", 0)
-        return Reply(f"Just to check, you'd like me to do: {meant}? Reply YES and I'll do it.")
+        return Reply(f"Just to check, you'd like me to {check_first_words(command, details)}? Reply YES and I'll do it.")
     reply = COMMANDS[command](client, details)
     if command in UNDOABLE_COMMANDS:
         return reply._replace(text=f"{reply.text} (I read that as {meant}. Send UNDO if I got it wrong.)")

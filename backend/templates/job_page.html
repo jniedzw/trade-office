@@ -44,7 +44,7 @@
   <div class="photo-grid">
     {% for photo_id in photo_ids %}
     <div class="photo">
-      <a href="/jobs/{{ job.number }}/photos/{{ photo_id }}.jpg" target="_blank"><img src="/jobs/{{ job.number }}/photos/{{ photo_id }}.jpg" alt="Photo {{ loop.index }} of this job" loading="lazy"></a>
+      <a href="{{ pdf_link('/jobs/%d/photos/%d.jpg' % (job.number, photo_id), 'Photo %d' % loop.index) }}"><img src="/jobs/{{ job.number }}/photos/{{ photo_id }}.jpg" alt="Photo {{ loop.index }} of this job" loading="lazy"></a>
       <form method="post" action="/jobs/{{ job.number }}/photos/{{ photo_id }}/delete" data-confirm="Delete this photo? This can't be undone.">
         <button type="submit" class="photo-delete" aria-label="Delete photo {{ loop.index }}">{{ icon("trash", 16) }}</button></form>
     </div>

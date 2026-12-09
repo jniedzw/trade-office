@@ -1543,7 +1543,7 @@ def test_reminders_skip_no_mobile_and_stop(monkeypatch, tmp_path):
 
     text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "REMIND")
 
-    assert "Mrs Jones (INV-0001): no mobile on record" in text
+    assert "Mrs Jones (INV-0001): no mobile saved" in text
     assert "Mr Smith (INV-0002): replied STOP" in text
     assert texts == []
 
@@ -2047,3 +2047,109 @@ def test_a_paid_or_missing_invoice_isnt_sent(monkeypatch, tmp_path):
 
     assert paid == "Invoice INV-0001 is already paid, so there's nothing to send."
     assert missing == "There's no invoice INV-0009 for Test Plumbing."
+
+
+def test_remind_by_name_chases_an_invoice_before_its_due(monkeypatch, tmp_path):
+    use_quote_links(monkeypatch, tmp_path)
+    texts = use_sms_log(monkeypatch)
+    overdue_invoice("Mr Smith", "+447700900456", days_ago=3)
+
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "REMIND Mr Smith")
+
+    assert text == "Reminders sent to Mr Smith (INV-0001)."
+    [(to, body)] = texts
+    assert to == "+447700900456"
+    # Not "now due", since it isn't yet: it says the day it's due by.
+    assert "invoice INV-0001 for £450.00 is due by " in body and "now due" not in body
+
+
+def test_remind_on_its_own_still_only_chases_overdue_invoices(monkeypatch, tmp_path):
+    use_quote_links(monkeypatch, tmp_path)
+    texts = use_sms_log(monkeypatch)
+    overdue_invoice("Mr Smith", "+447700900456", days_ago=3)
+
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "REMIND")
+
+    assert "Nothing's overdue" in text and "REMIND and their name" in text
+    assert texts == []
+
+
+def test_remind_says_when_a_customer_owes_nothing(monkeypatch, tmp_path):
+    use_quote_links(monkeypatch, tmp_path)
+
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "REMIND Mr Nobody")
+
+    assert text == "I can't find an unpaid invoice for Mr Nobody. Send OWED to see who owes you."
+
+
+def test_remind_uses_a_mobile_saved_on_the_customers_page(monkeypatch, tmp_path):
+    use_quote_links(monkeypatch, tmp_path)
+    texts = use_sms_log(monkeypatch)
+    overdue_invoice("Mrs Jones", phone=None)
+    jones = next(c for c in database.customers_for(1) if c["name"] == "Mrs Jones")
+    database.save_customer_details(1, jones["id"], "+447700900789", None)
+
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "REMIND Mrs Jones")
+
+    assert text == "Reminders sent to Mrs Jones (INV-0001)."
+    assert [to for to, body in texts] == ["+447700900789"]
+
+
+def test_remind_without_a_mobile_says_how_to_add_one(monkeypatch, tmp_path):
+    use_quote_links(monkeypatch, tmp_path)
+    use_sms_log(monkeypatch)
+    overdue_invoice("Mrs Jones", phone=None)
+
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "REMIND Mrs Jones")
+
+    assert "Mrs Jones (INV-0001): no mobile saved" in text
+    assert "send PAGE, open the customer and fill in Phone and address" in text
+
+
+def test_nudge_on_an_accepted_invoiced_quote_chases_the_money(monkeypatch, tmp_path):
+    use_quote_links(monkeypatch, tmp_path)
+    texts = use_sms_log(monkeypatch)
+    number = overdue_invoice("Mr Smith", "+447700900456", days_ago=3)
+    quote = database.get_invoice_by_number(1, number).quote_id
+    database.accept_quote(quote)
+
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "NUDGE Mr Smith")
+
+    assert text == "Reminders sent to Mr Smith (INV-0001)."
+    assert [to for to, body in texts] == ["+447700900456"]
+
+
+def test_a_plain_chase_message_checks_first_in_plain_words(monkeypatch, tmp_path):
+    use_quote_links(monkeypatch, tmp_path)
+    monkeypatch.setattr(whatsapp, "route_message", lambda body: ("REMIND", "Dan Murphy"))
+
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "Dan Murphy hasn't paid")
+
+    assert text == "Just to check, you'd like me to text Dan Murphy a reminder to pay? Reply YES and I'll do it."
+
+
+def test_call_gives_the_customers_number_to_tap(monkeypatch, tmp_path):
+    use_quote_links(monkeypatch, tmp_path)
+    overdue_invoice("Mr Smith", "+447700900456")
+
+    by_number = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "CALL Q2").text
+    by_name = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "call mr smith").text
+
+    assert by_number == by_name == "Mr Smith: 07700 900456\nTap the number to call them."
+
+
+def test_call_without_a_number_says_where_to_add_one(monkeypatch, tmp_path):
+    use_quote_links(monkeypatch, tmp_path)
+
+    # Quote 1, Mrs Jones, has no phone anywhere.
+    assert "I don't have a number for Mrs Jones" in whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "CALL Q1").text
+    assert whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "CALL Q99").text == "I can't find a customer for Q99."
+    assert "like CALL Q12" in whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "CALL").text
+
+
+def test_my_page_link_says_how_long_the_login_lasts(monkeypatch, tmp_path):
+    use_quote_links(monkeypatch, tmp_path)
+
+    text = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "PAGE").text
+
+    assert "Tap it within 15 minutes and you'll stay logged in for 30 days" in text

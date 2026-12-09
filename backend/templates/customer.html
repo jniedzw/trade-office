@@ -66,7 +66,7 @@
         {% for quote in customer.quote_list %}
         {% set to = here ~ "/quotes/" ~ quote.number %}
         <div class="item">
-          <a class="title" href="{% if quote.id in invoiced %}/my/quotes/{{ quote.id }}.pdf{% else %}/quote/{{ quote.number }}{% endif %}"{% if quote.id in invoiced %} target="_blank"{% endif %}>{{ quote.title }}</a>
+          <a class="title" href="{% if quote.id in invoiced %}{{ pdf_link('/my/quotes/%d.pdf' % quote.id, quote_label(quote.number)) }}{% else %}/quote/{{ quote.number }}{% endif %}">{{ quote.title }}</a>
           <span class="amount num">{% if quote.total_pence %}{{ money(quote.total_pence) }}{% else %}<span class="muted">No price yet</span>{% endif %}</span>
           <div class="meta">
             {% if quote.id in invoiced %}<span class="badge paid">{{ icon("check", 14) }}Invoiced</span>
@@ -101,7 +101,7 @@
         {% for invoice, quote in customer.invoice_list %}
         {% set label = invoice_label(invoice.number) %}
         <div class="item">
-          <a class="title" href="/my/invoices/{{ invoice.id }}.pdf" target="_blank">{{ label }}</a>
+          <a class="title" href="{{ pdf_link('/my/invoices/%d.pdf' % invoice.id, label) }}">{{ label }}</a>
           <span class="amount num">{{ money(quote.total_pence) }}</span>
           <div class="meta">
             {% if invoice.paid_at %}<span class="badge paid">{{ icon("check", 14) }}Paid</span><span>{{ short_date(invoice.paid_at) }}</span>

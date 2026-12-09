@@ -121,7 +121,7 @@
       </div>
 
       {% if has_details %}
-      <a class="btn light auto" href="/settings/preview.pdf" target="_blank" rel="noopener">{{ icon("file") }}Preview my quote</a>
+      <a class="btn light auto" href="{{ pdf_link('/settings/preview.pdf', 'Example quote') }}">{{ icon("file") }}Preview my quote</a>
       <p class="hint">Save first, then preview: it shows a made-up quote in your saved style.</p>
       {% endif %}
     </div>

@@ -29,7 +29,7 @@
     {% if draft %}
       {% if quote.total_pence %}
       <form method="post" action="/quote/{{ quote.number }}/final"><button type="submit">Finish quote</button></form>
-      <a href="/my/quotes/{{ quote.id }}.pdf" target="_blank"><button type="button" class="light">View PDF</button></a>
+      <a href="{{ pdf_link('/my/quotes/%d.pdf' % quote.id, quote_label(quote.number)) }}"><button type="button" class="light">View PDF</button></a>
       {% endif %}
     {% else %}
       {% if customer_id and not quote.sent_at %}
@@ -38,7 +38,7 @@
       {% if customer_id %}
       <form method="post" action="/customers/{{ customer_id }}/quotes/{{ quote.number }}/invoice"><button type="submit"{% if not quote.sent_at %} class="light"{% endif %}>Make invoice</button></form>
       {% endif %}
-      <a href="/my/quotes/{{ quote.id }}.pdf" target="_blank"><button type="button" class="light">View PDF</button></a>
+      <a href="{{ pdf_link('/my/quotes/%d.pdf' % quote.id, quote_label(quote.number)) }}"><button type="button" class="light">View PDF</button></a>
     {% endif %}
   </div>
   {% if not draft %}<p class="hint muted" style="font-size:.8rem; margin:10px 0 0">Changing it makes it a draft again, so you check it before it goes out.</p>{% endif %}

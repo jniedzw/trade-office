@@ -1911,3 +1911,88 @@ def test_deleting_a_job_deletes_its_photos(monkeypatch, tmp_path):
     database.delete_job(1, job_id)
 
     assert database.job_photo_ids(job_id) == []
+
+
+def unpaid_invoice_with_mobile(days_ago=3):
+    """Save Mr Smith's invoice, dated days_ago days back, with his mobile on the job. Return its number."""
+    job_id = database.save_job(1, "Mr Smith", "Radiator", customer_phone="+447700900456")
+    quote_id = database.save_quote(1, "Mr Smith", "Radiator", "RAD", 45000, job_id=job_id)
+    database.finish_quote(1, quote_id)
+    invoice = database.save_invoice(1, quote_id, "12 Test Road")
+    with Session(database.engine) as session:
+        row = session.get(database.Invoice, invoice.id)
+        row.time = database.now_utc() - timedelta(days=days_ago)
+        session.add(row)
+        session.commit()
+    return invoice.number
+
+
+def test_send_reminder_button_texts_the_customer(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    monkeypatch.setattr(settings, "QUOTE_LINK_SECRET", "test-secret")
+    texts = []
+    monkeypatch.setattr(alerts, "send_sms", lambda to, body, from_number: texts.append((to, body)))
+    number = unpaid_invoice_with_mobile()
+    cookie = as_cookie(log_in())
+
+    response = client.post(f"/invoices/{number}/remind", data={"back": "/money"}, headers=cookie,
+                           follow_redirects=False)
+    again = client.post(f"/invoices/{number}/remind", data={"back": "/money"}, headers=cookie,
+                        follow_redirects=False)
+
+    assert response.headers["location"] == f"/money?did=reminded&n={number}"
+    # A second tap the same week doesn't text them again.
+    assert again.headers["location"].startswith("/money?did=reminded_recently")
+    [(to, body)] = texts
+    assert to == "+447700900456" and "reminder from" in body
+    assert client.post(f"/invoices/{number}/remind").status_code == 401
+
+
+def test_nobody_can_send_a_reminder_for_another_clients_invoice(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    texts = []
+    monkeypatch.setattr(alerts, "send_sms", lambda to, body, from_number: texts.append(body))
+    add_other_client()
+    job_id = database.save_job(2, "Their Customer", "Their work", customer_phone="+447700900222")
+    quote_id = database.save_quote(2, "Their Customer", "Their work", "TW", 31337, job_id=job_id)
+    number = database.save_invoice(2, quote_id, "Their Road").number
+
+    response = client.post(f"/invoices/{number}/remind", headers=as_cookie(log_in(OWNER)), follow_redirects=False)
+
+    assert "did=none" in response.headers["location"] and texts == []
+
+
+def test_pdfs_open_in_a_viewer_with_a_close_button(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+
+    response = client.get("/view", params={"file": "/my/invoices/3.pdf", "name": "INV-0003"}, headers=cookie)
+
+    assert response.status_code == 200
+    assert "✕ Close" in response.text and '<iframe src="/my/invoices/3.pdf"' in response.text
+    assert 'download="INV-0003.pdf"' in response.text
+    assert client.get("/view", params={"file": "/my/invoices/3.pdf"}).status_code == 401
+
+
+def test_the_viewer_only_shows_our_own_files(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+
+    for file in ["https://example.com/x.pdf", "//example.com/x.pdf", "/my/invoices/3.pdf?x=1", "/admin/stats"]:
+        response = client.get("/view", params={"file": file}, headers=cookie)
+        assert response.status_code == 404 and "<iframe" not in response.text, file
+    # Close only ever goes back to one of our own pages.
+    response = client.get("/view", params={"file": "/my/quotes/1.pdf", "back": "//example.com"}, headers=cookie)
+    assert 'href="/money" id="close"' in response.text
+
+
+def test_money_page_links_to_the_viewer_not_a_bare_pdf(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    number = unpaid_invoice_with_mobile(days_ago=30)
+    invoice = database.get_invoice_by_number(1, number)
+    database.mark_invoice_sent(invoice.id, "+447700900456")
+
+    text = client.get("/money", headers=as_cookie(log_in())).text
+
+    assert "/view?file=%2Fmy%2Finvoices%2F" in text and 'target="_blank"' not in text
+    assert "/remind" in text and "Send reminder" in text

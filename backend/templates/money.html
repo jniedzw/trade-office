@@ -42,7 +42,7 @@
           <details class="menu">
             <summary aria-label="More for {{ quote.customer_name }}'s quote">{{ icon("more") }}</summary>
             <div class="menu-items">
-              <a href="/my/quotes/{{ quote.id }}.pdf" target="_blank">{{ icon("file") }}View PDF</a>
+              <a href="{{ pdf_link('/my/quotes/%d.pdf' % quote.id, quote_label(quote.number)) }}">{{ icon("file") }}View PDF</a>
               {% if customer_id %}<a href="/customers/{{ customer_id }}">{{ icon("user") }}View customer</a>{% endif %}
               <form method="post" action="/quote/{{ quote.number }}/delete" data-confirm="Delete the quote for {{ quote.customer_name }} ({{ quote.title }})? This can't be undone.">
                 <input type="hidden" name="confirm" value="yes">
@@ -84,11 +84,15 @@
       </span>
       <span class="acts">
         {% if row.paid %}
-        <a class="btn small light" href="/my/invoices/{{ row.id }}.pdf" target="_blank">{{ icon("file", 16) }}View invoice</a>
+        <a class="btn small light" href="{{ pdf_link('/my/invoices/%d.pdf' % row.id, label) }}">{{ icon("file", 16) }}View invoice</a>
         {% elif not row.sent %}
         <form method="post" action="/invoices/{{ row.number }}/send"><input type="hidden" name="back" value="{{ back }}">
           <button class="small" type="submit">{{ icon("send", 16) }}Send</button></form>
         {% else %}
+        {% if row.overdue %}
+        <form method="post" action="/invoices/{{ row.number }}/remind" data-confirm="Text {{ row.customer_name }} a reminder to pay {{ label }}?"><input type="hidden" name="back" value="{{ back }}">
+          <button class="small light" type="submit">{{ icon("send", 16) }}Send reminder</button></form>
+        {% endif %}
         <form method="post" action="/invoices/{{ row.number }}/paid" data-confirm="{{ confirm }}"><input type="hidden" name="back" value="{{ back }}">
           <button class="small" type="submit">{{ icon("check", 16) }}Mark as paid</button></form>
         {% endif %}
@@ -96,7 +100,11 @@
         <details class="menu">
           <summary aria-label="More for {{ label }}">{{ icon("more") }}</summary>
           <div class="menu-items">
-            {% if not row.paid %}<a href="/my/invoices/{{ row.id }}.pdf" target="_blank">{{ icon("file") }}View invoice</a>{% endif %}
+            {% if not row.paid %}<a href="{{ pdf_link('/my/invoices/%d.pdf' % row.id, label) }}">{{ icon("file") }}View invoice</a>{% endif %}
+            {% if not row.paid and row.sent and not row.overdue %}
+            <form method="post" action="/invoices/{{ row.number }}/remind" data-confirm="Text {{ row.customer_name }} a reminder to pay {{ label }}?"><input type="hidden" name="back" value="{{ back }}">
+              <button type="submit">{{ icon("send") }}Send reminder</button></form>
+            {% endif %}
             {% if not row.paid and not row.sent %}
             <form method="post" action="/invoices/{{ row.number }}/paid" data-confirm="{{ confirm }}"><input type="hidden" name="back" value="{{ back }}">
               <button type="submit">{{ icon("check") }}Mark as paid</button></form>

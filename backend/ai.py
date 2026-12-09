@@ -109,7 +109,9 @@ Commands, with examples:
 - WEEK: what's booked this week. "WEEK"
 - OWED: who owes them money. "OWED"
 - PAID: an invoice has been paid. "PAID INV-0244" or "PAID Mrs Jones"
-- REMIND: text overdue customers a reminder. "REMIND" or "REMIND Mrs Jones"
+- REMIND: text a customer who hasn't paid a reminder, or everyone overdue. "REMIND" or "REMIND Mrs Jones"
+  ("Mrs Jones hasn't paid", "chase Mrs Jones for the money")
+- CALL: get a customer's phone number to ring them. "CALL Q12" or "CALL Mrs Jones"
 - SEND: text a final quote to the customer. "SEND Q12" or "SEND Mrs Jones"
 - FINAL: finish a draft quote. "FINAL Q12" or "FINAL Mrs Jones"
 - INVOICE: invoice a final quote. "INVOICE Q12" or "INVOICE Mrs Jones"
@@ -539,7 +541,7 @@ def read_booking(message, now_uk):
 
 # Commands a plain message can be turned into. Not ALERTS or MENU, which need exact words.
 ROUTABLE = {
-    "LOG", "QUOTE", "BOOK", "MOVE", "CANCEL", "DONE", "WEEK", "OWED", "PAID", "REMIND", "SEND",
+    "LOG", "QUOTE", "BOOK", "MOVE", "CANCEL", "DONE", "WEEK", "OWED", "PAID", "REMIND", "CALL", "SEND",
     "FINAL", "INVOICE", "CHANGE", "PRICE", "PRICES", "MARKUP", "UNDO", "PAGE", "EXPORT",
 }
 

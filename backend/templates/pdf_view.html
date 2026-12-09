@@ -1,0 +1,42 @@
+{# A PDF or photo inside the app, with a Close button. Opened on its own from the home-screen app, a file
+   fills the screen with no way back, because the app has no browser buttons. #}
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#0F1B2D">
+  <title>{{ title }}</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #525659; font-family: system-ui, -apple-system, sans-serif; }
+    .bar { position: fixed; inset: 0 0 auto 0; height: 56px; padding-top: env(safe-area-inset-top);
+      display: flex; align-items: center; gap: 12px; padding-inline: 12px; background: #0F1B2D; color: #fff; }
+    .bar a { color: #fff; text-decoration: none; font-weight: 600; font-size: 16px;
+      padding: 10px 14px; border-radius: 10px; background: rgba(255, 255, 255, .14); }
+    .bar .name { flex: 1; text-align: center; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    img { display: block; max-width: 100%; max-height: calc(100% - 56px - env(safe-area-inset-top));
+      margin: calc(56px + env(safe-area-inset-top)) auto 0; }
+    iframe { position: fixed; inset: calc(56px + env(safe-area-inset-top)) 0 0 0; width: 100%;
+      height: calc(100% - 56px - env(safe-area-inset-top)); border: 0; background: #fff; }
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <a href="{{ back }}" id="close" aria-label="Close the PDF">✕ Close</a>
+    <span class="name">{{ title }}</span>
+    <a href="{{ file }}" download="{{ title }}{{ '.jpg' if file.endswith('.jpg') else '.pdf' }}">Save</a>
+  </div>
+  {% if file.endswith(".jpg") %}
+  <img src="{{ file }}" alt="{{ title }}">
+  {% else %}
+  <iframe src="{{ file }}" title="{{ title }}"></iframe>
+  {% endif %}
+  <script>
+    // Back to the page they came from, where they were on it. With no page behind, the link's own address.
+    document.getElementById("close").addEventListener("click", function (event) {
+      if (history.length > 1) { event.preventDefault(); history.back(); }
+    });
+  </script>
+</body>
+</html>
