@@ -16,6 +16,9 @@ import settings
 
 STRIPE_SUBSCRIPTIONS = "https://api.stripe.com/v1/subscriptions/"
 FREE_DAYS = 30
+# Which plan each monthly price in pence is, to follow customers who switch plan in Stripe.
+# Change these if the prices in Stripe change. Discount codes don't matter: they're separate.
+PLAN_BY_PRICE = {2900: "starter", 4900: "pro", 6900: "plus"}
 
 
 def good_subscription_id(text):
@@ -50,3 +53,27 @@ def start_free_month(subscription_id, now):
             message = f"error {response.status_code}"
         return f"Stripe said no: {message}"
     return None
+
+
+def get_subscription(subscription_id):
+    """Ask Stripe for a subscription. Return it as a dict, or None if that didn't work."""
+    if not settings.STRIPE_SECRET_KEY or not good_subscription_id(subscription_id):
+        return None
+    try:
+        response = requests.get(STRIPE_SUBSCRIPTIONS + subscription_id, auth=(settings.STRIPE_SECRET_KEY, ""), timeout=10)
+    except requests.RequestException:
+        return None
+    if response.status_code != 200:
+        return None
+    return response.json()
+
+
+def plan_of(subscription):
+    """Return which plan a Stripe subscription is for, from its monthly price, or None if we can't tell."""
+    try:
+        price = subscription["items"]["data"][0]["price"]
+    except (KeyError, IndexError, TypeError):
+        return None
+    if price.get("currency") != "gbp":
+        return None
+    return PLAN_BY_PRICE.get(price.get("unit_amount"))

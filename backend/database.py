@@ -1696,6 +1696,23 @@ def set_live(client_id, subscription, when):
         session.commit()
 
 
+def client_by_subscription(subscription):
+    """Return the client paying through this Stripe subscription, or None."""
+    if not subscription:
+        return None
+    with Session(engine) as session:
+        return session.exec(select(Client).where(Client.stripe_subscription == subscription)).first()
+
+
+def set_active(client_id, active):
+    """Turn a client's service on (True) or pause it (False)."""
+    with Session(engine) as session:
+        client = session.get(Client, client_id)
+        client.active = active
+        session.add(client)
+        session.commit()
+
+
 def set_owner_name(client_id, name):
     """Save the owner's first name, for Jack's greetings."""
     with Session(engine) as session:
@@ -1800,6 +1817,30 @@ def setup_form_for_payment(stripe_session_id, label, subscription=""):
         session.add(form)
         session.commit()
     return code, is_new
+
+
+def setup_form_exists(stripe_session_id):
+    """Return True if this Stripe payment already has its setup form."""
+    with Session(engine) as session:
+        statement = select(SetupForm).where(SetupForm.stripe_session_hash == hash_token(stripe_session_id))
+        return session.exec(statement).first() is not None
+
+
+def new_setup_link(form_id):
+    """Give a setup form a fresh code and return it, or None if there's no such form.
+
+    For a customer who lost their link, or who paid but closed the page before reaching
+    their form. The old link stops working.
+    """
+    code = secrets.token_urlsafe(16)
+    with Session(engine) as session:
+        form = session.get(SetupForm, form_id)
+        if form is None:
+            return None
+        form.code_hash = hash_token(code)
+        session.add(form)
+        session.commit()
+    return code
 
 
 def get_setup_form(code):

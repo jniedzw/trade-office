@@ -66,6 +66,11 @@
     </dl>
     {% else %}
     <p class="muted">Not filled in yet.</p>
+    {% if not item.form.client_id %}
+    <form method="post" action="/admin/setup-forms/{{ item.form.id }}/link" data-confirm="Make a new link? Their old link will stop working.">
+      <button type="submit" class="small light">{{ icon("send", 16) }}Make a new link</button>
+    </form>
+    {% endif %}
     {% endif %}
     <form method="post" action="/admin/setup-forms/{{ item.form.id }}/delete" data-confirm="Delete this setup form and its answers?">
       <button type="submit" class="small light">{{ icon("trash", 16) }}Delete this form</button>

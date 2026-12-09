@@ -31,6 +31,7 @@ from database import (
     all_setup_forms,
     get_setup_form_by_id,
     link_setup_form,
+    new_setup_link,
     setup_form_for_client,
     create_setup_form,
     delete_setup_form,
@@ -240,6 +241,18 @@ def new_setup_form(request: Request, label: str = Form("")):
         return show_setup_forms(request, error="Say who the setup form is for, like: Dave, plumber.")
     code = create_setup_form(label.strip()[:80])
     # Shown on the page, never put in a redirect address, so it stays out of history and logs.
+    return show_setup_forms(request, new_link=f"{FORM_PAGE}?code={code}")
+
+
+@router.post("/setup-forms/{form_id}/link")
+def new_link_for_form(request: Request, form_id: int):
+    """Make a fresh link for a form not filled in yet, like for someone who lost theirs. The old link stops."""
+    if (blocked := admin_only(request)) is not None:
+        return blocked
+    form = get_setup_form_by_id(form_id)
+    if form is None or form.sent_at or form.client_id:
+        return back_to("/admin/setup-forms")
+    code = new_setup_link(form_id)
     return show_setup_forms(request, new_link=f"{FORM_PAGE}?code={code}")
 
 

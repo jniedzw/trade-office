@@ -13,6 +13,7 @@ from twilio.twiml.voice_response import VoiceResponse
 import admin
 import settings
 import setup_form
+import stripe_webhooks
 import web
 from alerts import alert_by_sms, alert_james, try_send
 from database import (
@@ -114,6 +115,8 @@ app.include_router(admin.router)
 # The setup form's page is on askjack.uk, so the browser needs telling it may send answers here.
 # No cookies go with them (allow_credentials stays off), so this opens nothing else.
 app.include_router(setup_form.router)
+# Stripe tells the app about plan switches, cancellations and failed payments (signed, see stripe_webhooks.py).
+app.include_router(stripe_webhooks.router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["https://askjack.uk", "https://www.askjack.uk", "http://localhost:3005"],
