@@ -10,7 +10,7 @@
 {% if error %}<div class="problem" role="alert">{{ error }}</div>{% endif %}
 {% if saved %}
 <div class="toast" role="status" data-toast data-autohide>
-  {{ icon("check") }}<span class="toast-text">{{ "Added from their setup form." if saved == "added" else "15 made-up customers added." if saved == "samples" else "They're live. Their free month starts today." if saved == "live" else "Saved." }}</span>
+  {{ icon("check") }}<span class="toast-text">{{ "Added from their setup form." if saved == "added" else "15 made-up customers added." if saved == "samples" else "They're live. Their free month starts today." if saved == "live" else "They're back on. Stripe takes their first payment now." if saved == "returned" else "Saved." }}</span>
   <button type="button" class="toast-close" aria-label="Close this message" data-toast-close>{{ icon("close") }}</button>
 </div>
 {% endif %}
@@ -111,6 +111,14 @@
         <p>Live since {{ billing_dates[0] }}. Their first payment is due {{ billing_dates[1] }}.</p>
         {% if client_row.stripe_subscription %}<p class="hint">Stripe subscription <span class="num">{{ client_row.stripe_subscription }}</span></p>{% endif %}
       </div>
+      <form method="post" action="{{ here }}/subscription" data-confirm="Turn {{ client_row.business_name }} back on with this subscription? Stripe takes their first payment now: no second free month.">
+        <div class="field">
+          <label for="new-subscription">Coming back? Their new Stripe subscription</label>
+          <input id="new-subscription" name="subscription" placeholder="sub_..." required autocomplete="off" spellcheck="false">
+          <p class="hint">If they cancelled and signed up again, paste the new one from Stripe. It turns them back on and ends the free month, so they pay straight away.</p>
+        </div>
+        <button type="submit" class="light">{{ icon("check") }}Turn them back on</button>
+      </form>
       {% else %}
       <form method="post" action="{{ here }}/go-live" data-confirm="Make {{ client_row.business_name }} live? Their 30 free days start today, then Stripe takes their first payment.">
         <p class="hint">Once their number works and they've had their setup call, tap Go live. Their 30 free days in Stripe start again from today, so they get a full month of Jack working before they pay.</p>

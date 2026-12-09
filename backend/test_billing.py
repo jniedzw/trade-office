@@ -142,3 +142,73 @@ def test_going_live_needs_an_admin_login(monkeypatch, tmp_path):
 
     assert client.post("/admin/clients/1/go-live", data={"subscription": SUBSCRIPTION}).status_code == 401
     assert stripe.sent == []
+
+
+# A customer who cancelled, then signed up again.
+
+NEW_SUBSCRIPTION = "sub_1TestNewOne456789"
+
+
+def gone_and_back(monkeypatch, tmp_path):
+    """The test client went live, then their subscription ended and they were paused."""
+    use_fakes(monkeypatch, tmp_path)
+    stripe = FakeStripePost()
+    use_stripe_post(monkeypatch, stripe)
+    database.set_live(1, SUBSCRIPTION, NOW)
+    database.set_active(1, False)
+    return stripe
+
+
+def test_a_returning_customer_is_turned_back_on_and_pays_now(monkeypatch, tmp_path):
+    stripe = gone_and_back(monkeypatch, tmp_path)
+    cookie = admin_cookie()
+    assert "Coming back?" in client.get("/admin/clients/1", headers=cookie).text
+
+    response = client.post("/admin/clients/1/subscription", data={"subscription": f" {NEW_SUBSCRIPTION} "},
+                           headers=cookie, follow_redirects=False)
+
+    assert response.headers["location"] == "/admin/clients/1?saved=returned"
+    returned = database.get_client(1)
+    assert returned.stripe_subscription == NEW_SUBSCRIPTION and returned.active
+    # No second free month: the trial ends now, so Stripe charges straight away.
+    assert stripe.sent == [(
+        f"https://api.stripe.com/v1/subscriptions/{NEW_SUBSCRIPTION}",
+        {"trial_end": "now", "proration_behavior": "none"},
+        ("rk_test_fake", ""),
+    )]
+
+
+def test_a_stripe_problem_leaves_a_returning_customer_paused(monkeypatch, tmp_path):
+    gone_and_back(monkeypatch, tmp_path)
+    use_stripe_post(monkeypatch, FakeStripePost(code=400, answer={"error": {"message": "No such subscription."}}))
+
+    response = client.post("/admin/clients/1/subscription", data={"subscription": NEW_SUBSCRIPTION},
+                           headers=admin_cookie())
+
+    assert "Stripe said no: No such subscription." in response.text
+    assert database.get_client(1).stripe_subscription == SUBSCRIPTION
+    assert not database.get_client(1).active
+
+
+def test_the_same_subscription_or_not_live_yet_is_refused(monkeypatch, tmp_path):
+    stripe = gone_and_back(monkeypatch, tmp_path)
+    cookie = admin_cookie()
+
+    same = client.post("/admin/clients/1/subscription", data={"subscription": SUBSCRIPTION}, headers=cookie)
+    database.add_client("Other Test Ltd", "+447700900111", "+447700900999", "Sorry we missed you")
+    other = database.get_client_by_number("+447700900999")
+    not_live = client.post(f"/admin/clients/{other.id}/subscription", data={"subscription": NEW_SUBSCRIPTION},
+                           headers=cookie)
+
+    assert "already their subscription" in same.text
+    assert "use Go live instead" in not_live.text
+    assert stripe.sent == []
+
+
+def test_turning_back_on_needs_an_admin_login(monkeypatch, tmp_path):
+    stripe = gone_and_back(monkeypatch, tmp_path)
+
+    response = client.post("/admin/clients/1/subscription", data={"subscription": NEW_SUBSCRIPTION})
+
+    assert response.status_code == 401
+    assert stripe.sent == []

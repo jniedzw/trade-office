@@ -32,11 +32,24 @@ def start_free_month(subscription_id, now):
     The first payment is then taken when the trial ends. proration_behavior "none" stops
     Stripe charging or crediting anything for the change itself.
     """
+    return set_trial_end(subscription_id, int((now + timedelta(days=FREE_DAYS)).timestamp()))
+
+
+def end_free_month(subscription_id):
+    """End this subscription's free trial now, so Stripe takes the first payment straight away.
+
+    For a returning customer: they sign up again through the usual payment link, which
+    starts a free month, but they've had theirs. Return None, or what went wrong.
+    """
+    return set_trial_end(subscription_id, "now")
+
+
+def set_trial_end(subscription_id, trial_end):
+    """Move a subscription's trial end to trial_end (a time in seconds, or "now"). Return None, or what went wrong."""
     if not settings.STRIPE_SECRET_KEY:
         return "There's no Stripe key on the server."
     if not good_subscription_id(subscription_id):
         return "That isn't a Stripe subscription ID. They start sub_."
-    trial_end = int((now + timedelta(days=FREE_DAYS)).timestamp())
     try:
         response = requests.post(
             STRIPE_SUBSCRIPTIONS + subscription_id,

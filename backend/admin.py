@@ -48,6 +48,7 @@ from database import (
     remove_skip_number,
     save_business_details,
     set_live,
+    set_active,
     set_owner_name,
     set_subscription,
     skip_numbers,
@@ -416,6 +417,32 @@ def go_live(request: Request, client_id: int, subscription: str = Form("")):
         return client_page(request, client_id, error=problem)
     set_live(client_id, subscription, now)
     return back_to(f"/admin/clients/{client_id}?saved=live")
+
+
+@router.post("/clients/{client_id}/subscription")
+def returning_customer(request: Request, client_id: int, subscription: str = Form("")):
+    """Turn a returning customer back on with the new subscription they signed up with.
+
+    Signing up again starts a new subscription with a free month, but they've had theirs,
+    so it ends straight away and Stripe takes their first payment now. The webhooks then
+    follow the new subscription.
+    """
+    if (blocked := admin_only(request)) is not None:
+        return blocked
+    client = get_client(client_id)
+    if client is None:
+        return back_to("/admin")
+    if client.live_since is None:
+        return client_page(request, client_id, error="They're not live yet: use Go live instead.")
+    subscription = subscription.strip()
+    if subscription == client.stripe_subscription:
+        return client_page(request, client_id, error="That's already their subscription.")
+    problem = billing.end_free_month(subscription)
+    if problem:
+        return client_page(request, client_id, error=problem)
+    set_subscription(client_id, subscription)
+    set_active(client_id, True)
+    return back_to(f"/admin/clients/{client_id}?saved=returned")
 
 
 def from_form(client_id):
