@@ -44,7 +44,7 @@ from followups import ask_about_chasing, send_appointment_reminders
 from quotes import link_is_valid
 from reviews import send_review_requests
 from summary import send_monthly_summaries
-from sms import count_old_twilio_records, send_whatsapp_alert
+from sms import delete_old_twilio_records, send_whatsapp_alert
 from weekly import send_weekly_updates
 from whatsapp import answer as answer_whatsapp, chase_overdue_invoices
 
@@ -65,8 +65,8 @@ def run_cleanup():
     print(f"Cleanup: deleted {delete_old_calls()} old calls", flush=True)
     gone = delete_expired(now_utc())
     print(f"Cleanup: deleted {sum(gone.values())} expired logins, questions and the like", flush=True)
-    messages, calls = count_old_twilio_records(retention_cutoff())
-    print(f"Cleanup dry run: Twilio has {messages} messages, {calls} calls", flush=True)
+    messages, calls = delete_old_twilio_records(retention_cutoff())
+    print(f"Cleanup: deleted {messages} old messages and {calls} old calls from Twilio", flush=True)
 
 
 def send_overdue_alerts():

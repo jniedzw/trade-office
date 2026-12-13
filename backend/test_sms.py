@@ -1,6 +1,8 @@
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
+
+import pytest
 
 import settings
 import sms
@@ -8,26 +10,66 @@ import sms
 CUTOFF = datetime(2025, 10, 30, tzinfo=timezone.utc)
 
 
-def test_count_old_twilio_records_only_counts(monkeypatch):
-    filters = {}
+class FakeRecords:
+    """Stands in for client.messages or client.calls: finds old records and deletes them."""
 
-    def fake_messages(**kwargs):
-        filters.update(kwargs)
-        return ["SM1", "SM2"]
+    def __init__(self, sids, refuse=()):
+        self.sids, self.refuse, self.deleted, self.filters = list(sids), set(refuse), [], {}
 
-    def fake_calls(**kwargs):
-        filters.update(kwargs)
-        return ["CA1"]
+    def stream(self, limit=None, **filters):
+        self.filters = {**filters, "limit": limit}
+        return [SimpleNamespace(sid=sid) for sid in self.sids[:limit]]
 
-    # This fake has no delete, so the test fails if the dry run ever tries one.
-    fake_client = SimpleNamespace(
-        messages=SimpleNamespace(list=fake_messages),
-        calls=SimpleNamespace(list=fake_calls),
-    )
-    monkeypatch.setattr(sms, "client", fake_client)
+    def __call__(self, sid):
+        def delete():
+            if sid in self.refuse:
+                raise RuntimeError("Twilio said no")
+            self.deleted.append(sid)
+            return True
 
-    assert sms.count_old_twilio_records(CUTOFF) == (2, 1)
-    assert filters == {"date_sent_before": CUTOFF, "start_time_before": CUTOFF}
+        return SimpleNamespace(delete=delete)
+
+
+def fake_twilio(monkeypatch, messages, calls):
+    monkeypatch.setattr(sms, "client", SimpleNamespace(messages=messages, calls=calls))
+
+
+def test_delete_old_twilio_records_deletes_messages_and_calls(monkeypatch):
+    messages, calls = FakeRecords(["SM1", "SM2"]), FakeRecords(["CA1"])
+    fake_twilio(monkeypatch, messages, calls)
+
+    assert sms.delete_old_twilio_records(CUTOFF) == (2, 1)
+    assert messages.deleted == ["SM1", "SM2"] and calls.deleted == ["CA1"]
+    # Only records from before the cutoff are asked for.
+    assert messages.filters["date_sent_before"] == CUTOFF
+    assert calls.filters["start_time_before"] == CUTOFF
+
+
+def test_delete_old_twilio_records_refuses_a_recent_cutoff(monkeypatch):
+    messages, calls = FakeRecords(["SM1"]), FakeRecords(["CA1"])
+    fake_twilio(monkeypatch, messages, calls)
+    last_month = datetime.now(timezone.utc) - timedelta(days=30)
+
+    with pytest.raises(ValueError):
+        sms.delete_old_twilio_records(last_month)
+    assert messages.deleted == [] and calls.deleted == []
+
+
+def test_delete_old_twilio_records_stops_at_the_limit(monkeypatch):
+    messages, calls = FakeRecords(["SM1", "SM2", "SM3"]), FakeRecords(["CA1"])
+    fake_twilio(monkeypatch, messages, calls)
+
+    assert sms.delete_old_twilio_records(CUTOFF, limit=2) == (2, 0)
+    # Calls aren't even looked at when the night's limit is used up.
+    assert calls.filters == {}
+
+
+def test_delete_old_twilio_records_carries_on_past_a_refusal(monkeypatch):
+    messages, calls = FakeRecords(["SM1", "SM2"], refuse={"SM1"}), FakeRecords([])
+    fake_twilio(monkeypatch, messages, calls)
+
+    assert sms.delete_old_twilio_records(CUTOFF) == (1, 0)
+    assert messages.deleted == ["SM2"]
 
 
 def test_send_whatsapp_alert_uses_the_template(monkeypatch):

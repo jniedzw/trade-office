@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import time
 
@@ -119,12 +120,36 @@ def download_media(url: str, max_bytes: int = MAX_PHOTO_BYTES) -> bytes | None:
     return response.content
 
 
-def count_old_twilio_records(cutoff) -> tuple[int, int]:
-    """Return how many messages and calls Twilio holds from before cutoff."""
-    # A dry run: this only counts, so we can check the numbers before deleting anything.
-    messages = client.messages.list(date_sent_before=cutoff)
-    calls = client.calls.list(start_time_before=cutoff)
-    return len(messages), len(calls)
+# Twilio keeps its own copy of every text, WhatsApp and call. Our privacy page promises
+# they go after 12 months, so the nightly cleanup deletes them here.
+TWILIO_KEEP_DAYS = 365
+# At most this many deletions a night, so the job stays short; the rest go the next night.
+TWILIO_DELETE_LIMIT = 500
+
+
+def delete_old_twilio_records(cutoff, limit: int = TWILIO_DELETE_LIMIT) -> tuple[int, int]:
+    """Delete Twilio's messages and calls from before cutoff, and return how many of each went."""
+    # A safety rail: deleting is permanent, so a wrong date must never reach recent records.
+    if cutoff > datetime.now(timezone.utc) - timedelta(days=TWILIO_KEEP_DAYS):
+        raise ValueError("Refusing to delete Twilio records less than a year old")
+    messages = _delete_each(client.messages, client.messages.stream(date_sent_before=cutoff, limit=limit))
+    # Twilio reads a limit of 0 as "no limit", so calls are only looked at if there's room left.
+    room = limit - messages
+    calls = _delete_each(client.calls, client.calls.stream(start_time_before=cutoff, limit=room)) if room > 0 else 0
+    return messages, calls
+
+
+def _delete_each(records, found) -> int:
+    """Delete every record in found, and return how many went."""
+    deleted = 0
+    for record in found:
+        # One record Twilio won't delete mustn't stop the rest; it's tried again tomorrow.
+        try:
+            if records(record.sid).delete():
+                deleted += 1
+        except Exception as error:
+            print(f"Cleanup: Twilio kept {record.sid}: {error}", flush=True)
+    return deleted
 
 
 # How long a Twilio balance is remembered, so the admin page doesn't ask Twilio every time.

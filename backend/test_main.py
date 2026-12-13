@@ -93,7 +93,7 @@ def use_fakes(monkeypatch, tmp_path, active=True, failing=()):
     # Voice notes are never really sent to AssemblyAI from a test.
     monkeypatch.setattr(whatsapp, "transcribe", lambda audio, kind: None)
     # The cleanup job must never reach the real Twilio account from a test.
-    monkeypatch.setattr(main, "count_old_twilio_records", lambda cutoff: (0, 0))
+    monkeypatch.setattr(main, "delete_old_twilio_records", lambda cutoff: (0, 0))
 
     engine = create_engine(f"sqlite:///{tmp_path / 'test.db'}")
     monkeypatch.setattr(database, "engine", engine)
