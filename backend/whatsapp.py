@@ -4,6 +4,7 @@ main.py receives each message and hands it to whatsapp_reply here.
 """
 
 import json
+import difflib
 import re
 import time
 from datetime import timedelta
@@ -87,6 +88,7 @@ from database import (
     update_quote,
     active_clients,
     save_misunderstood,
+    set_customer_address,
     set_customer_phone,
 )
 from details_form import check_details
@@ -428,7 +430,7 @@ def is_new_command(command):
         return True
     if words[:1] == ["MENU"]:
         return True
-    if words[:1] in (["QUOTE"], ["LOG"], ["BOOK"], ["PRICES"], ["CALL"], ["PHONE"]):
+    if words[:1] in (["QUOTE"], ["LOG"], ["BOOK"], ["PRICES"], ["CALL"], ["PHONE"], ["ADDRESS"], ["CUSTOMERS"], ["CUSTOMER"]):
         return True
     # FINAL Q6, INVOICE Q6, CHANGE Q6 and PAID INV-0244 need a number straight after.
     # A name ("final price 1300") could be part of an answer, so only numbers count here.
@@ -954,6 +956,32 @@ def chase_overdue_invoices():
                 mark_reminded(invoice["id"])
 
 
+def matching_customers(client_id, name):
+    """Return this client's customers whose name matches what was typed: "Emma" finds Emma Walsh.
+
+    Customers come from jobs as well as quotes, so someone only booked in is found too.
+    """
+    customers = customers_for(client_id)
+    exact = [customer for customer in customers if name_key(customer["name"]) == name_key(name)]
+    return exact or [customer for customer in customers if same_customer(customer["name"], name)]
+
+
+def one_customer(client, name, command):
+    """Return (the one customer called name, None), or (None, a Reply saying what's wrong)."""
+    matches = matching_customers(client.id, name)
+    if not matches:
+        # A typo like "Emma Walsch" gets the name it's closest to, the way a co-worker would guess.
+        names = {name_key(customer["name"]): customer["name"] for customer in customers_for(client.id)}
+        close = difflib.get_close_matches(name_key(name), list(names), n=1, cutoff=0.75)
+        if close:
+            return None, Reply(f"I can't find {name}. Did you mean {names[close[0]]}? Send it again with that name.")
+        return None, Reply(f"I can't find a customer called {name}. Check the name on your Customers page.")
+    if len(matches) > 1:
+        names = ", ".join(customer["name"] for customer in matches[:5])
+        return None, Reply(f"{name} could be {names}. Send {command} with their full name.")
+    return matches[0], None
+
+
 def call_reply(client, details):
     """Give the tradesperson a customer's number to tap and call, by quote number or name."""
     ref = details.strip()
@@ -962,15 +990,104 @@ def call_reply(client, details):
     number = read_number(ref, ("Q",))
     if number is not None:
         quote = get_quote_by_number(client.id, number)
+        if quote is None:
+            return Reply(f"I can't find {quote_label(number)}.")
+        name = quote.customer_name
+        phone = saved_phone(client.id, name) or customer_mobile(quote)
     else:
-        quote = next(iter(quotes_for_customer(client.id, ref)), None)
-    if quote is None:
-        return Reply(f"I can't find a customer for {ref}.")
-    phone = saved_phone(client.id, quote.customer_name) or customer_mobile(quote)
+        customer, problem = one_customer(client, ref, "CALL")
+        if problem:
+            return problem
+        name, phone = customer["name"], customer["phone"]
     if phone is None:
-        return Reply(f"I don't have a number for {quote.customer_name}. Send PAGE, open the customer "
-                     "and fill in Phone and address.")
-    return Reply(f"{quote.customer_name}: {spaced_phone(phone)}\nTap the number to call them.")
+        return Reply(f"I don't have a number for {name}. Send PHONE, their name and number, "
+                     f"like PHONE {name} 07700 900123")
+    return Reply(f"{name}: {spaced_phone(phone)}\nTap the number to call them.")
+
+
+ADDRESS_HELP = ("To change a customer's address, send ADDRESS, their name and the address, like:\n"
+                "ADDRESS Dan Murphy 15 Canal Side, Liverpool L3 7HJ")
+# Words people put between the name and the address: "Dan Murphy's new address is".
+ADDRESS_WORDS = re.compile(r"(?:['’]s)?\s+(?:new\s+)?address\s*(?:is|to)?\s*:?\s+", re.IGNORECASE)
+
+
+def split_name_and_address(client_id, text):
+    """Return (name, address) from "Dan Murphy 15 Canal Side", or (None, None) if it can't tell.
+
+    A colon or "address is" marks where the name ends. Without them, the name must be a
+    customer's full name, so a house name can't be read as part of the customer's.
+    """
+    if ":" in text:
+        name, _, address = text.partition(":")
+        return name.strip(), address.strip()
+    found = ADDRESS_WORDS.search(text)
+    if found:
+        return text[:found.start()].strip(), text[found.end():].strip()
+    lowered = text.lower()
+    names = sorted((customer["name"] for customer in customers_for(client_id)), key=len, reverse=True)
+    for name in names:
+        if lowered.startswith(name_key(name) + " "):
+            return name, text[len(name):].strip(" ,")
+    return None, None
+
+
+def address_reply(client, details):
+    """Change a customer's address, the same as Phone and address on their page."""
+    name, address = split_name_and_address(client.id, details.strip())
+    if not name or not address:
+        return Reply(ADDRESS_HELP)
+    customer, problem = one_customer(client, name, "ADDRESS")
+    if problem:
+        return problem
+    tidy = tidy_address(address)
+    set_customer_address(client.id, customer["id"], tidy)
+    return Reply(f"Saved: {customer['name']}'s address is now {tidy.replace(chr(10), ', ')}.")
+
+
+# How many customers the CUSTOMERS list shows; the rest are on My page.
+CUSTOMERS_SHOWN = 10
+
+
+def customer_card(customer):
+    """Return one customer's details as Jack sends them."""
+    jobs = customer["jobs"]
+    lines = [
+        customer["name"],
+        f"Phone: {spaced_phone(customer['phone'])}" if customer["phone"] else "Phone: not saved yet",
+        f"Address: {customer['address'].replace(chr(10), ', ')}" if customer["address"] else "Address: not saved yet",
+        f"{jobs} job{'' if jobs == 1 else 's'}",
+    ]
+    lines.append(f"\nTo change them: PHONE {customer['name']} and the number, or ADDRESS {customer['name']} and the address.")
+    return "\n".join(lines)
+
+
+def customers_reply(client, details):
+    """One customer's details, by name, or the most recent customers."""
+    name = details.strip()
+    if name:
+        customer, problem = one_customer(client, name, "CUSTOMER")
+        return problem or Reply(customer_card(customer))
+    customers = customers_for(client.id)
+    if not customers:
+        return Reply("You don't have any customers yet. They appear here when you log or quote a job.")
+    lines = [f"{c['name']}: {spaced_phone(c['phone']) if c['phone'] else 'no number yet'}" for c in customers[:CUSTOMERS_SHOWN]]
+    more = len(customers) - CUSTOMERS_SHOWN
+    footer = f"\n...and {more} more. Send PAGE to see them all." if more > 0 else ""
+    return Reply("Your customers, most recent first:\n" + "\n".join(lines) + footer +
+                 "\n\nSend a customer's name to see their details.")
+
+
+def name_card_reply(client, body):
+    """A message that's just a customer's name gets their details, or None if it isn't one."""
+    text = body.strip()
+    if not text or len(text.split()) > 4 or any(ch.isdigit() for ch in text):
+        return None
+    # Only the name, or part of it: "mrs jones has paid" is a message about Mrs Jones, not her name.
+    key = name_key(text)
+    customers = customers_for(client.id)
+    matches = [c for c in customers if name_key(c["name"]) == key] or [
+        c for c in customers if f" {key} " in f" {name_key(c['name'])} "]
+    return Reply(customer_card(matches[0])) if len(matches) == 1 else None
 
 
 def paid_reply(client, details):
@@ -1523,6 +1640,9 @@ COMMANDS = {
     "REMIND": lambda client, rest: remind_reply(client, rest),
     "CALL": lambda client, rest: call_reply(client, rest),
     "PHONE": lambda client, rest: phone_reply(client, rest),
+    "ADDRESS": lambda client, rest: address_reply(client, rest),
+    "CUSTOMERS": lambda client, rest: customers_reply(client, rest),
+    "CUSTOMER": lambda client, rest: customers_reply(client, rest),
     "MENU": lambda client, rest: group_reply(client, rest),
     "MONTH": lambda client, rest: Reply(month_reply_text(client, rest, now_utc())),
     "SETUP": lambda client, rest: setup_reply(client, rest),
@@ -1792,6 +1912,10 @@ def whatsapp_reply(sender, body="", media=(), forwarded=False):
     # "Morning", "hi" and the like get the briefing, without asking the AI.
     if all(word.strip(".,!?") in GREETINGS for word in command.split()):
         return menu_reply(client)
+    # Just a customer's name, like "Jack Copeland", gets their details without asking the AI.
+    card = name_card_reply(client, body)
+    if card:
+        return card
     return plain_message_reply(client, body)
 
 
@@ -1820,8 +1944,8 @@ def plain_message_reply(client, body):
         # Kept for a month, numbers taken out, so James can see what to teach Jack next.
         save_misunderstood(client.id, body)
         return Reply(
-            "Sorry, I didn't catch that. Could you say it another way, like \"Quote Mrs Patel bathroom, "
-            "3 days, 650 materials\"? Or tap a button.",
+            "Sorry, I didn't catch that. You can talk to me like a workmate, like \"Book Mrs Jones Tuesday 9am\", "
+            "\"What's Dan's number?\" or \"Dan has paid\". Or tap a button.",
             None,
             (settings.WHATSAPP_MENU, {}) if settings.WHATSAPP_MENU else None,
         )

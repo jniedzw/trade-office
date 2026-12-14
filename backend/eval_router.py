@@ -29,6 +29,11 @@ CASES = [
     ("call the patels", "CALL", "patel"),
     ("dan murphys new number is 07700 900789", "PHONE", "900789"),
     ("change mrs jones phone to 07700 900123", "PHONE", "jones"),
+    ("dan murphy address is 15 canal side liverpool", "ADDRESS", "canal"),
+    ("mrs jones has moved to 12 test road", "ADDRESS", "test road"),
+    ("whats emmas address", "CUSTOMERS", "emma"),
+    ("show me my customers", "CUSTOMERS", None),
+    ("whats emma walshs number", "CALL", "emma"),
     ("thanks mate that's great", None, None),
     ("what's the weather like", None, None),
 ]

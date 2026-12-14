@@ -2143,7 +2143,7 @@ def test_call_without_a_number_says_where_to_add_one(monkeypatch, tmp_path):
 
     # Quote 1, Mrs Jones, has no phone anywhere.
     assert "I don't have a number for Mrs Jones" in whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "CALL Q1").text
-    assert whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "CALL Q99").text == "I can't find a customer for Q99."
+    assert whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "CALL Q99").text == "I can't find Q99."
     assert "like CALL Q12" in whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "CALL").text
 
 
@@ -2237,3 +2237,49 @@ def test_jack_doesnt_chase_on_pro_at_night_or_after_a_reminder(monkeypatch, tmp_
     monkeypatch.setattr(whatsapp, "daytime", lambda now: True)
     whatsapp.chase_overdue_invoices()
     assert len(texts) == 1
+
+
+def jack_says(message):
+    return whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", message).text
+
+
+def test_call_finds_a_customer_who_only_has_a_job(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_job(1, "Emma Walsh", "Boiler service", "07700 900321", None)
+    database.save_job(1, "Jack Copeland", "Leaking washing machine", None, None)
+
+    # No quote yet, but the job is enough: the bug was CALL only looking at quotes.
+    assert "07700 900321" in jack_says("CALL Emma")
+    assert "PHONE Jack Copeland 07700 900123" in jack_says("CALL Jack Copeland")
+    assert jack_says("CALL Emma Walsch").startswith("I can't find Emma Walsch. Did you mean Emma Walsh?")
+
+
+def test_address_changes_a_customers_address(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_job(1, "Jack Copeland", "Leaking washing machine", None, None)
+
+    text = jack_says("ADDRESS Jack Copeland 11 whitefield lane, Kirkby")
+    assert text == "Saved: Jack Copeland's address is now 11 whitefield lane, Kirkby."
+    # The other ways of saying it work too, and the open job gets the new address for Directions.
+    assert "now 12 Test Road" in jack_says("ADDRESS jack copeland's new address is 12 Test Road")
+    assert "now 14 Test Road" in jack_says("ADDRESS Jack: 14 Test Road")
+    assert database.customers_for(1)[0]["address"] == "14 Test Road"
+    assert "ADDRESS Dan Murphy" in jack_says("Address")
+    assert "can't find a customer called Nobody" in jack_says("ADDRESS Nobody: 1 Test Road")
+
+
+def test_a_customers_name_on_its_own_gets_their_details(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_job(1, "Jack Copeland", "Leaking washing machine", "07700 900322", "11 Test Lane")
+
+    card = jack_says("Jack Copeland")
+    assert card.startswith("Jack Copeland\nPhone: 07700 900322\nAddress: 11 Test Lane\n1 job")
+    assert jack_says("copeland").startswith("Jack Copeland\n")
+    assert "Jack Copeland: 07700 900322" in jack_says("Customers")
+    assert jack_says("CUSTOMER Jack").startswith("Jack Copeland\n")
+
+
+def test_customers_with_none_yet(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+
+    assert "don't have any customers yet" in jack_says("Customers")

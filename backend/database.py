@@ -803,6 +803,22 @@ def save_customer_details(client_id, customer_id, phone, address):
         session.commit()
 
 
+def set_customer_address(client_id, customer_id, address):
+    """Change just a customer's address, on their page and their open jobs. Their phone stays as it was."""
+    with Session(engine) as session:
+        row = session.get(Customer, customer_id)
+        if row is None or row.client_id != client_id:
+            return
+        row.address = address
+        session.add(row)
+        jobs = session.exec(select(Job).where(Job.client_id == client_id, Job.status.in_(OPEN_JOB))).all()
+        for job in jobs:
+            if name_key(job.customer_name) == row.name_key:
+                job.address = address
+                session.add(job)
+        session.commit()
+
+
 def set_customer_phone(client_id, customer_id, phone):
     """Change just a customer's phone, on their page and their open jobs. Their address stays as it was."""
     with Session(engine) as session:
