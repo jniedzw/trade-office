@@ -2051,3 +2051,16 @@ def test_payment_reminders_switch_is_pro_plus_and_starts_off(monkeypatch, tmp_pa
 
     assert database.get_client(1).chase_payments_on is True
     assert "Jack will text one reminder when an invoice is a week overdue." in text
+
+
+def test_a_new_job_with_a_name_already_used_for_someone_else(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+    database.save_job(1, "Mr Green", "Boiler service", "+447700900111", "1 Test Road")
+
+    text = flash_after(client.post("/new/job", data={"customer_name": "Mr Green", "work": "Leaking tap",
+                                                     "phone": "07700 900222"},
+                                   headers=cookie, follow_redirects=False), cookie)
+
+    assert "already have a customer with that name" in text
+    assert database.get_job_by_number(1, 2) is None

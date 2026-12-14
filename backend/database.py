@@ -829,6 +829,55 @@ def recent_customer(client):
     return client.last_customer
 
 
+def first_line(address):
+    """The first line of an address in small letters, for telling two addresses apart."""
+    return (address or "").strip().splitlines()[0].strip().lower() if (address or "").strip() else ""
+
+
+def digits_of(phone):
+    """Just the digits of a phone, with 07... and +447... counted the same."""
+    digits = "".join(c for c in (phone or "") if c.isdigit())
+    return "0" + digits[2:] if digits.startswith("44") else digits
+
+
+def name_clash(client_id, name, phone, address, leave_out_job=None):
+    """Return the customer already called this name if the phone or address is different, or None.
+
+    Two different people with one name would otherwise become one customer, and a text
+    meant for one could go to the other's phone. A blank phone or address isn't a clash.
+    """
+    key = name_key(name)
+    with Session(engine) as session:
+        row = session.exec(select(Customer).where(Customer.client_id == client_id, Customer.name_key == key)).first()
+        jobs = session.exec(select(Job).where(Job.client_id == client_id).order_by(Job.id.desc())).all()
+        quotes = session.exec(select(Quote).where(Quote.client_id == client_id).order_by(Quote.id.desc())).all()
+    others = [job for job in jobs if name_key(job.customer_name) == key and job.id != leave_out_job]
+    their_quotes = [quote for quote in quotes if name_key(quote.customer_name) == key]
+    if not others and not their_quotes:
+        return None
+    # What we have for them now: their page first, then their newest job or quote.
+    phone_now = (row.phone if row else None) or next((job.customer_phone for job in others if job.customer_phone), None) \
+        or next((quote.customer_phone for quote in their_quotes if quote.customer_phone), None)
+    address_now = (row.address if row else None) or next((job.address for job in others if job.address), None)
+    new_phone, old_phone = digits_of(phone), digits_of(phone_now)
+    new_address, old_address = first_line(address), first_line(address_now)
+    if (new_phone and old_phone and new_phone != old_phone) or (new_address and old_address and new_address != old_address):
+        return {"name": others[0].customer_name if others else their_quotes[0].customer_name,
+                "phone": phone_now, "address": address_now, "id": row.id if row else None}
+    return None
+
+
+def set_job_customer_name(client_id, job_id, name):
+    """Give a job a different customer name, for when it turned out to be someone new."""
+    with Session(engine) as session:
+        job = session.get(Job, job_id)
+        if job is None or job.client_id != client_id:
+            return
+        job.customer_name = name
+        session.add(job)
+        session.commit()
+
+
 def set_job_work(client_id, job_id, work):
     """Change what a job is, like "Boiler service", for this client's job."""
     with Session(engine) as session:

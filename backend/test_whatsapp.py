@@ -2362,3 +2362,53 @@ def test_note_and_address_work_with_just_a_first_name(monkeypatch, tmp_path):
     # From the 14 Dec log: "Note for Jack the key is under the mat" got the help text.
     assert jack_says("Note for Jack the key is under the mat").startswith("Noted for Jack Copeland: the key is under the mat")
     assert "now 11 Test Lane" in jack_says("ADDRESS Jack 11 Test Lane")
+
+
+def log_as(monkeypatch, name, phone, address):
+    """Make LOG read the next message as a job for this customer, without the AI."""
+    job = {"customer_name": name, "work": "Leaking tap", "customer_phone": phone, "address": address}
+    monkeypatch.setattr(whatsapp, "parse_job", lambda details: dict(job))
+
+
+def test_a_second_customer_with_the_same_name_is_asked_about(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_job(1, "Mrs Jones", "Boiler service", "+447700900111", "12 Test Road\nKirkby")
+    log_as(monkeypatch, "Mrs Jones", "+447700900222", "4 Other Street\nBootle\nL20 1AA")
+
+    text = jack_says("LOG Mrs Jones, leaking tap, 4 Other Street, Bootle")
+    assert "You already have a Mrs Jones at 12 Test Road. Is this the same person?" in text
+
+    # NEW keeps them apart, named by their town, so texts can't go to the wrong one.
+    assert jack_says("new").startswith("Saved as a new customer: Mrs Jones (Bootle).")
+    names = sorted(customer["name"] for customer in database.customers_for(1))
+    assert names == ["Mrs Jones", "Mrs Jones (Bootle)"]
+    assert "Mrs Jones could be" in jack_says("CALL Mrs Jones")
+    assert "07700 900222" in jack_says("CALL Mrs Jones (Bootle)")
+
+
+def test_yes_means_the_same_customer_with_new_details(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_job(1, "Mrs Jones", "Boiler service", "+447700900111", "12 Test Road")
+    log_as(monkeypatch, "Mrs Jones", "+447700900222", None)
+
+    jack_says("LOG Mrs Jones, leaking tap, 07700 900222")
+    assert jack_says("yes") == "OK, same Mrs Jones. I've updated their details."
+    (customer,) = database.customers_for(1)
+    assert customer["phone"] == "+447700900222" and customer["address"] == "12 Test Road"
+
+
+def test_the_same_details_or_none_are_not_a_clash(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_job(1, "Mrs Jones", "Boiler service", "+447700900111", "12 Test Road")
+
+    log_as(monkeypatch, "Mrs Jones", "07700 900111", "12 test road")
+    assert "already have" not in jack_says("LOG Mrs Jones, leaking tap")
+    log_as(monkeypatch, "Mrs Jones", None, None)
+    assert "already have" not in jack_says("LOG Mrs Jones, leaking tap")
+
+
+def test_a_second_name_with_no_address_gets_a_number(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_job(1, "Mrs Jones", "Boiler service", "+447700900111", None)
+    assert whatsapp.distinct_name(1, "Mrs Jones", None) == "Mrs Jones 2"
+    assert whatsapp.distinct_name(1, "Mrs Jones", "L20 1AA") == "Mrs Jones 2"

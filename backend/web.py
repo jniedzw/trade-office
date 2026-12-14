@@ -18,6 +18,7 @@ from ai import to_penny
 from alerts import try_send, warn_bank_change
 from database import (
     open_quotes,
+    name_clash,
     accept_quote,
     get_client,
     get_quote,
@@ -101,7 +102,7 @@ templates.env.globals["quote_label"] = quote_label
 templates.env.globals["invoice_label"] = invoice_label
 # Messages after a button that say something went wrong. They stay on screen until closed.
 PROBLEM_FLASHES = frozenset({
-    "need_name", "bad_phone", "job_limit", "cost_bad", "no_price", "quote_failed", "quote_limit", "no_mobile",
+    "need_name", "bad_phone", "same_name", "job_limit", "cost_bad", "no_price", "quote_failed", "quote_limit", "no_mobile",
     "not_sent", "invoice_no_mobile", "reminded_recently", "no_address", "no_details", "nothing", "bad_day", "has_invoices", "photo_bad", "photos_full",
 })
 templates.env.globals["PROBLEM_FLASHES"] = PROBLEM_FLASHES
@@ -159,6 +160,9 @@ def flash_for(request):
         "cost_added": "Cost added.",
         "need_name": "Say who it's for and what the job is.",
         "bad_phone": "That doesn't look like a UK phone number, like 07700 900123.",
+        "same_name": "You already have a customer with that name but a different phone or address. If it's someone "
+                     "else, add something to tell them apart, like Mrs Jones (Bootle). If it's the same person, "
+                     "change their details on their page first.",
         "job_limit": "That's the most jobs for one day. Try again tomorrow.",
         "job_added": f"{job_label(number)} saved. Book it in below when you know the day.",
         "job_booked": f"{job_label(number)} saved and booked in.",
@@ -670,6 +674,9 @@ def new_job(request: Request, customer_name: str = Form(""), work: str = Form(""
         return back_to("/new/job", "bad_day")
     if whatsapp.too_many_jobs(client):
         return back_to("/new/job", "job_limit")
+    # Two people with one name would become one customer, and texts could go to the wrong one.
+    if name_clash(client.id, name, number, tidy_address(address)):
+        return back_to("/new/job", "same_name")
     job_id = save_job(client.id, name, work, number or None, tidy_address(address) or None)
     starts_at, ends_on = booking
     if starts_at:

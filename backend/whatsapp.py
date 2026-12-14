@@ -90,6 +90,8 @@ from database import (
     save_misunderstood,
     set_customer_address,
     set_job_work,
+    name_clash,
+    set_job_customer_name,
     latest_open_job,
     remember_customer,
     recent_customer,
@@ -702,6 +704,8 @@ def answer_question(client, question, answer, card_name=""):
         return done_reply(client, answer)
     if asked == "job_work":
         return save_work(client, get_job(quote_id), answer)
+    if asked == "same_customer":
+        return same_customer_answer(client, get_job(quote_id), answer)
     if asked == "customer_mobile":
         return mobile_answer(client, quote_id, answer)
     if asked == "invoice_mobile":
@@ -758,7 +762,10 @@ def log_reply(client, details):
         lines.append("Address: " + job["address"].replace("\n", ", "))
     if job.get("customer_phone"):
         lines.append(f"Phone: {job['customer_phone']}")
-    if job["work"] == NO_WORK:
+    clash = clash_question(client, get_job(job_id))
+    if clash:
+        lines.append(clash)
+    elif job["work"] == NO_WORK:
         ask_question(client.id, "job_work", job_id)
         lines.append(f"What's the job for {job['customer_name']}? Like: boiler service.")
     return Reply("\n".join(lines), None, buttons_for(settings.WHATSAPP_JOB_BUTTONS, number))
@@ -973,7 +980,9 @@ def matching_customers(client_id, name):
     Customers come from jobs as well as quotes, so someone only booked in is found too.
     """
     customers = customers_for(client_id)
-    exact = [customer for customer in customers if name_key(customer["name"]) == name_key(name)]
+    key = name_key(name)
+    # "Mrs Jones" also finds "Mrs Jones (Bootle)", so Jack asks which rather than guessing.
+    exact = [c for c in customers if name_key(c["name"]) == key or name_key(c["name"]).startswith(key + " (")]
     return exact or [customer for customer in customers if same_customer(customer["name"], name)]
 
 
@@ -1153,6 +1162,67 @@ def with_follow_on(client, body):
     return f"{body}\n\n(Their last messages were about {name}, so her, him, his or their means {name}.)"
 
 
+def clash_question(client, job):
+    """If this new job's name is a customer already, with a different phone or address, ask.
+
+    Return the question to add to Jack's reply, or None if there's nothing to ask.
+    """
+    clash = name_clash(client.id, job.customer_name, job.customer_phone, job.address, leave_out_job=job.id)
+    if clash is None:
+        return None
+    ask_question(client.id, "same_customer", job.id)
+    known = clash["address"].splitlines()[0] if clash["address"] else spaced_phone(clash["phone"])
+    return (f"You already have a {clash['name']} at {known}. Is this the same person? "
+            f"Reply YES, or NEW if it's someone else.")
+
+
+def distinct_name(client_id, name, address):
+    """A name to tell a second customer apart: "Mrs Jones (Bootle)", from their town, or "Mrs Jones 2"."""
+    taken = {name_key(customer["name"]) for customer in customers_for(client_id)}
+    lines = [line for line in (address or "").splitlines() if line.strip() and not POSTCODE_ONLY.fullmatch(line.strip())]
+    if lines:
+        candidate = f"{name} ({lines[-1].strip()})"
+        if name_key(candidate) not in taken:
+            return candidate
+    number = 2
+    while name_key(f"{name} {number}") in taken:
+        number += 1
+    return f"{name} {number}"
+
+
+# A line that's only a postcode, like "L3 7HJ", which doesn't tell people apart as well as a town.
+POSTCODE_ONLY = re.compile(r"[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}", re.IGNORECASE)
+
+
+def same_customer_answer(client, job, answer):
+    """YES: it's the same person, so their details are updated. NEW: they're saved apart."""
+    if job is None or job.client_id != client.id:
+        return Reply("Sorry, I lost track of that job. Please check it on your Customers page.")
+    word = answer.strip().upper().rstrip(".!")
+    if word in YES or word in ("SAME", "SAME PERSON"):
+        customer = next((c for c in customers_for(client.id) if name_key(c["name"]) == name_key(job.customer_name)), None)
+        if customer:
+            # The same person with a new number or address: the new one is right from now on.
+            if job.customer_phone:
+                set_customer_phone(client.id, customer["id"], job.customer_phone)
+            if job.address:
+                set_customer_address(client.id, customer["id"], job.address)
+        text = f"OK, same {job.customer_name}. I've updated their details."
+    elif word in ("NEW", "NO", "N", "NOPE", "DIFFERENT", "SOMEONE ELSE"):
+        name = distinct_name(client.id, job.customer_name, job.address)
+        set_job_customer_name(client.id, job.id, name)
+        remember_customer(client.id, name)
+        text = f"Saved as a new customer: {name}. Use that name for them, so nothing goes to the other {job.customer_name}."
+        job = get_job(job.id)
+    else:
+        ask_question(client.id, "same_customer", job.id)
+        return Reply(f"Is this the same {job.customer_name} you already have? Reply YES, or NEW if it's someone else.")
+    if job.work == NO_WORK:
+        ask_question(client.id, "job_work", job.id)
+        text += f"\nWhat's the job for {job.customer_name}? Like: boiler service."
+    return Reply(text)
+
+
 # How many customers the CUSTOMERS list shows; the rest are on My page.
 CUSTOMERS_SHOWN = 10
 
@@ -1196,7 +1266,7 @@ def name_card_reply(client, body):
     # Only the name, or part of it: "mrs jones has paid" is a message about Mrs Jones, not her name.
     key = name_key(text)
     customers = customers_for(client.id)
-    matches = [c for c in customers if name_key(c["name"]) == key] or [
+    matches = [c for c in customers if name_key(c["name"]) == key or name_key(c["name"]).startswith(key + " (")] or [
         c for c in customers if f" {key} " in f" {name_key(c['name'])} "]
     if len(matches) != 1:
         return None
@@ -1333,7 +1403,10 @@ def book_from_answer(client, job_id, answer):
     book_job(job.id, starts_at, ends_on)
     remember_customer(client.id, job.customer_name)
     text = f"{verb}: {job.customer_name}, {job.work}, {when(starts_at, ends_on)}."
-    if job.work == NO_WORK:
+    clash = clash_question(client, job) if verb == "Booked" else None
+    if clash:
+        text += "\n" + clash
+    elif job.work == NO_WORK:
         # "Book Emma Walsh Wednesday" doesn't say what the job is, so ask, like a workmate would.
         ask_question(client.id, "job_work", job.id)
         text += f"\nWhat's the job for {job.customer_name}? Like: boiler service."
