@@ -2376,7 +2376,7 @@ def test_a_second_customer_with_the_same_name_is_asked_about(monkeypatch, tmp_pa
     log_as(monkeypatch, "Mrs Jones", "+447700900222", "4 Other Street\nBootle\nL20 1AA")
 
     text = jack_says("LOG Mrs Jones, leaking tap, 4 Other Street, Bootle")
-    assert "You already have a Mrs Jones at 12 Test Road. Is this the same person?" in text
+    assert "You already have someone called Mrs Jones at 12 Test Road. Is this the same person?" in text
 
     # NEW keeps them apart, named by their town, so texts can't go to the wrong one.
     assert jack_says("new").startswith("Saved as a new customer: Mrs Jones (Bootle).")
@@ -2424,7 +2424,7 @@ def test_sending_a_quote_to_a_new_number_for_a_known_name_asks_first(monkeypatch
     monkeypatch.setattr(whatsapp, "customer_mobile", lambda quote: None)
 
     jack_says(f"SEND Q{number}")
-    assert "You already have a Mrs Jones on 07700 900111" in jack_says("07700 900222")
+    assert "You already have someone called Mrs Jones on 07700 900111" in jack_says("07700 900222")
     assert texted == []
 
     jack_says("new")

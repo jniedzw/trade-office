@@ -1178,7 +1178,7 @@ def clash_question(client, job):
         return None
     ask_question(client.id, "same_customer", job.id)
     known = clash["address"].splitlines()[0] if clash["address"] else spaced_phone(clash["phone"])
-    return (f"You already have a {clash['name']} at {known}. Is this the same person? "
+    return (f"You already have someone called {clash['name']} at {known}. Is this the same person? "
             f"Reply YES, or NEW if it's someone else.")
 
 
@@ -1618,7 +1618,7 @@ def mobile_answer(client, quote_id, answer):
     if clash and clash["phone"]:
         set_quote_customer(client.id, quote.id, phone=phone)
         ask_question(client.id, "quote_same_customer", quote.id)
-        return Reply(f"You already have a {clash['name']} on {spaced_phone(clash['phone'])}. Is this the same person? "
+        return Reply(f"You already have someone called {clash['name']} on {spaced_phone(clash['phone'])}. Is this the same person? "
                      "Reply YES, or NEW if it's someone else, and I'll send the quote.")
     return send_quote_to(client, quote, phone)
 

@@ -157,6 +157,6 @@ def test_a_forwarded_enquiry_from_a_name_already_used_asks_if_its_the_same_perso
 
     text, link, buttons = forward("Hi, my tap is dripping. Sarah 07700 900123")
 
-    assert "You already have a Sarah at 07700 900111. Is this the same person?" in text
+    assert "You already have someone called Sarah at 07700 900111. Is this the same person?" in text
     reply = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "NEW", ())
     assert reply.text.startswith("Saved as a new customer: Sarah (2).")
