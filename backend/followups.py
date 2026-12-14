@@ -21,7 +21,7 @@ from database import (
 )
 from diary import to_uk, uk_now, when
 from plans import plan_includes
-from quotes import customer_quote_link, quote_label
+from quotes import customer_quote_link, quote_label, shown_name
 from sms import send_template
 
 # Only text customers during the day, UK time: from 10am, and not after 7pm.
@@ -31,7 +31,7 @@ FIRST_HOUR, LAST_HOUR = 10, 19
 def nudge_text(business_name, customer_name, title, link):
     """Return the one friendly follow-up a customer gets about a quote."""
     return (
-        f"Hi {customer_name}, just checking you got your quote from {business_name} for {title}: "
+        f"Hi {shown_name(customer_name)}, just checking you got your quote from {business_name} for {title}: "
         f"{link}\nAny questions, just reply. Reply STOP to opt out."
     )
 

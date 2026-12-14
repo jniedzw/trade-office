@@ -2410,5 +2410,26 @@ def test_the_same_details_or_none_are_not_a_clash(monkeypatch, tmp_path):
 def test_a_second_name_with_no_address_gets_a_number(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
     database.save_job(1, "Mrs Jones", "Boiler service", "+447700900111", None)
-    assert whatsapp.distinct_name(1, "Mrs Jones", None) == "Mrs Jones 2"
-    assert whatsapp.distinct_name(1, "Mrs Jones", "L20 1AA") == "Mrs Jones 2"
+    assert whatsapp.distinct_name(1, "Mrs Jones", None) == "Mrs Jones (2)"
+    assert whatsapp.distinct_name(1, "Mrs Jones", "L20 1AA") == "Mrs Jones (2)"
+
+
+def test_sending_a_quote_to_a_new_number_for_a_known_name_asks_first(monkeypatch, tmp_path):
+    texted = use_fakes(monkeypatch, tmp_path)
+    monkeypatch.setattr(settings, "QUOTE_LINK_SECRET", "test-secret")
+    database.save_job(1, "Mrs Jones", "Boiler service", "+447700900111", None)
+    quote_id = add_quote(1, "Mrs Jones")
+    number = database.get_quote(quote_id).number
+    # Her saved number wins for SEND, so make this quote one with no number yet.
+    monkeypatch.setattr(whatsapp, "customer_mobile", lambda quote: None)
+
+    jack_says(f"SEND Q{number}")
+    assert "You already have a Mrs Jones on 07700 900111" in jack_says("07700 900222")
+    assert texted == []
+
+    jack_says("new")
+    assert texted == ["+447700900222"]
+    assert database.get_quote(quote_id).customer_name == "Mrs Jones (2)"
+    # The customer's text and page say just "Mrs Jones": the bracket is for the tradesperson.
+    assert whatsapp.shown_name("Mrs Jones (2)") == "Mrs Jones"
+    assert whatsapp.shown_name("Mrs Jones (Bootle)") == "Mrs Jones"

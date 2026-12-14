@@ -4,7 +4,7 @@
 {% block header %}<strong>{{ business_name }}</strong>{% endblock %}
 {% block content %}
 <div class="card">
-  <p class="muted">Quote {{ label }} for {{ quote.customer_name }}</p>
+  <p class="muted">Quote {{ label }} for {{ quote.customer_name|shown }}</p>
   <h1>{{ quote.title }}</h1>
   {% if lines %}
   <ul>

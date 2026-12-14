@@ -878,6 +878,20 @@ def set_job_customer_name(client_id, job_id, name):
         session.commit()
 
 
+def set_quote_customer(client_id, quote_id, name=None, phone=None):
+    """Change a quote's customer name or phone, for this client's quote."""
+    with Session(engine) as session:
+        quote = session.get(Quote, quote_id)
+        if quote is None or quote.client_id != client_id:
+            return
+        if name:
+            quote.customer_name = name
+        if phone:
+            quote.customer_phone = phone
+        session.add(quote)
+        session.commit()
+
+
 def set_job_work(client_id, job_id, work):
     """Change what a job is, like "Boiler service", for this client's job."""
     with Session(engine) as session:

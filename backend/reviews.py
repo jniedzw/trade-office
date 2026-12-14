@@ -11,6 +11,7 @@ from database import (
 )
 from diary import uk_now
 from plans import plan_includes
+from quotes import shown_name
 
 # Only send during the day, UK time: from 10am, and not after 7pm.
 FIRST_HOUR, LAST_HOUR = 10, 19
@@ -19,7 +20,7 @@ FIRST_HOUR, LAST_HOUR = 10, 19
 def review_text(business_name, customer_name, link):
     """Return the review request. Plain and polite, with no offers, and a way to opt out."""
     return (
-        f"Hi {customer_name}, thanks for choosing {business_name}. If you have a minute, "
+        f"Hi {shown_name(customer_name)}, thanks for choosing {business_name}. If you have a minute, "
         f"a quick review would really help: {link}\nReply STOP to opt out."
     )
 

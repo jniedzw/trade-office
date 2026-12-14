@@ -92,6 +92,7 @@ from database import (
     set_job_work,
     name_clash,
     set_job_customer_name,
+    set_quote_customer,
     latest_open_job,
     remember_customer,
     recent_customer,
@@ -105,6 +106,7 @@ from diary import calendar_days, day_name, uk_now, week_ahead, week_days, when
 from menu import HELP_TEXT, MENU_GROUPS, command_for_title, group_text
 from quotes import (
     CUSTOMER_LINK_DAYS,
+    shown_name,
     QUOTE_FORMAT_HELP,
     QUOTE_HELP,
     customer_quote_link,
@@ -706,6 +708,8 @@ def answer_question(client, question, answer, card_name=""):
         return save_work(client, get_job(quote_id), answer)
     if asked == "same_customer":
         return same_customer_answer(client, get_job(quote_id), answer)
+    if asked == "quote_same_customer":
+        return quote_same_customer_answer(client, get_quote(quote_id), answer)
     if asked == "customer_mobile":
         return mobile_answer(client, quote_id, answer)
     if asked == "invoice_mobile":
@@ -906,7 +910,7 @@ def reminder_text(client, invoice):
     due = due_date(client, invoice)
     when = "is now due" if days_overdue(client, invoice) > 0 else f"is due by {due.day} {due:%b}"
     return (
-        f"Hi {invoice['customer_name']}, a quick reminder from {client.business_name} that invoice "
+        f"Hi {shown_name(invoice['customer_name'])}, a quick reminder from {client.business_name} that invoice "
         f"{invoice_label(invoice['number'])} for {money(invoice['total_pence'])} {when}. "
         f"You can see it here: {link}\nIf you've already paid, thank you, and please ignore this."
     )
@@ -1177,7 +1181,9 @@ def clash_question(client, job):
 
 
 def distinct_name(client_id, name, address):
-    """A name to tell a second customer apart: "Mrs Jones (Bootle)", from their town, or "Mrs Jones 2"."""
+    """A name to tell a second customer apart: "Mrs Jones (Bootle)", from their town, or "Mrs Jones (2)".
+
+    The part in brackets is only for the tradesperson: quotes and texts say "Mrs Jones"."""
     taken = {name_key(customer["name"]) for customer in customers_for(client_id)}
     lines = [line for line in (address or "").splitlines() if line.strip() and not POSTCODE_ONLY.fullmatch(line.strip())]
     if lines:
@@ -1185,9 +1191,9 @@ def distinct_name(client_id, name, address):
         if name_key(candidate) not in taken:
             return candidate
     number = 2
-    while name_key(f"{name} {number}") in taken:
+    while name_key(f"{name} ({number})") in taken:
         number += 1
-    return f"{name} {number}"
+    return f"{name} ({number})"
 
 
 # A line that's only a postcode, like "L3 7HJ", which doesn't tell people apart as well as a town.
@@ -1536,7 +1542,7 @@ def send_quote_to(client, quote, phone):
         )
     link = customer_quote_link(quote.id, now_utc())
     text = (
-        f"Hi {quote.customer_name}, here's your quote from {client.business_name} for "
+        f"Hi {shown_name(quote.customer_name)}, here's your quote from {client.business_name} for "
         f"{quote.title}, {money(quote.total_pence)}: {link}\nAny questions, just reply to this text."
     )
     if not try_send(phone, text, client.twilio_number):
@@ -1569,7 +1575,7 @@ def invoice_text(client, invoice, quote):
     """The text a customer gets with their invoice. Bank details stay on the invoice itself."""
     link = signed_link("invoice", invoice.id, now_utc(), lasts=timedelta(days=CUSTOMER_LINK_DAYS))
     return (
-        f"Hi {quote.customer_name}, here's your invoice from {client.business_name} for {quote.title}, "
+        f"Hi {shown_name(quote.customer_name)}, here's your invoice from {client.business_name} for {quote.title}, "
         f"{money(quote.total_pence)}: {link}\nHow to pay is on the invoice. Any questions, just reply to this text."
     )
 
@@ -1604,7 +1610,35 @@ def mobile_answer(client, quote_id, answer):
     if phone is None:
         ask_question(client.id, "customer_mobile", quote_id)
         return Reply(f"That doesn't look like a UK mobile. What's {quote.customer_name}'s mobile, like 07700 900123?")
+    # A Mrs Jones we already have, with a different number, might be someone else: ask first,
+    # or her invoice and reminders would later go to the other Mrs Jones's phone.
+    clash = name_clash(client.id, quote.customer_name, phone, None)
+    if clash and clash["phone"]:
+        set_quote_customer(client.id, quote.id, phone=phone)
+        ask_question(client.id, "quote_same_customer", quote.id)
+        return Reply(f"You already have a {clash['name']} on {spaced_phone(clash['phone'])}. Is this the same person? "
+                     "Reply YES, or NEW if it's someone else, and I'll send the quote.")
     return send_quote_to(client, quote, phone)
+
+
+def quote_same_customer_answer(client, quote, answer):
+    """YES: the same person with a new number. NEW: someone else, kept apart. Then send the quote."""
+    if quote is None or quote.client_id != client.id or not quote.customer_phone:
+        return Reply("Sorry, I lost track of that quote. Send SEND and its number to try again.")
+    word = answer.strip().upper().rstrip(".!")
+    if word in YES or word in ("SAME", "SAME PERSON"):
+        customer = next((c for c in customers_for(client.id) if name_key(c["name"]) == name_key(quote.customer_name)), None)
+        if customer:
+            set_customer_phone(client.id, customer["id"], quote.customer_phone)
+    elif word in ("NEW", "NO", "N", "NOPE", "DIFFERENT", "SOMEONE ELSE"):
+        name = distinct_name(client.id, quote.customer_name, None)
+        set_quote_customer(client.id, quote.id, name=name)
+        remember_customer(client.id, name)
+    else:
+        ask_question(client.id, "quote_same_customer", quote.id)
+        return Reply(f"Is this the same {quote.customer_name} you already have? Reply YES, or NEW if it's someone else.")
+    quote = get_quote(quote.id)
+    return send_quote_to(client, quote, quote.customer_phone)
 
 
 def undo_reply(client):
@@ -2010,6 +2044,9 @@ def enquiry_reply(client, held):
         lines.append(f"{kept} photo{'s' if kept > 1 else ''} added to the job.")
     # Forwarding never says who sent the message, so Jack asks for what's missing.
     if job["customer_name"] and job["customer_phone"]:
+        clash = clash_question(client, get_job(job_id))
+        if clash:
+            lines.append(clash)
         return Reply("\n".join(lines), None, buttons_for(settings.WHATSAPP_JOB_BUTTONS, number))
     ask_question(client.id, "enquiry_contact", job_id)
     lines.append("\nWho's it from? Share their contact, or type their name and mobile.")
@@ -2034,7 +2071,11 @@ def enquiry_contact_answer(client, job_id, answer):
         ask_question(client.id, "enquiry_contact", job_id)
         missing = "name" if name == NEW_ENQUIRY else "mobile"
         return Reply(f"Thanks. What's their {missing}?")
-    return Reply(f"Done: {label} is for {name}, {phone}.", None, buttons_for(settings.WHATSAPP_JOB_BUTTONS, job.number))
+    text = f"Done: {label} is for {name}, {phone}."
+    clash = clash_question(client, get_job(job_id))
+    if clash:
+        text += "\n" + clash
+    return Reply(text, None, buttons_for(settings.WHATSAPP_JOB_BUTTONS, job.number))
 
 
 VOICE_NOT_YET = "Sorry, I couldn't make out that voice note. Could you send it again, or type it out?"

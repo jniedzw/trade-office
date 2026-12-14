@@ -80,6 +80,7 @@ from plans import plan_includes
 from sms import send_template
 import whatsapp
 from quotes import (
+    shown_name,
     invoice_label, job_label, link_is_valid, money, quote_label, read_number, read_price_line, signed_link,
     uk_phone,
     tidy_address, to_pence,
@@ -98,6 +99,7 @@ def pdf_link(file, name):
 
 
 templates.env.globals["pdf_link"] = pdf_link
+templates.env.filters["shown"] = shown_name
 templates.env.globals["quote_label"] = quote_label
 templates.env.globals["invoice_label"] = invoice_label
 # Messages after a button that say something went wrong. They stay on screen until closed.

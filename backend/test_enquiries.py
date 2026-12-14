@@ -148,3 +148,15 @@ def test_the_webhook_passes_on_that_a_message_was_forwarded(monkeypatch, tmp_pat
     client.post("/whatsapp", data=form, headers={"X-Twilio-Signature": signature})
 
     assert sent_whatsapp[-1][0].startswith("Saved their enquiry as a job: Sarah")
+
+
+def test_a_forwarded_enquiry_from_a_name_already_used_asks_if_its_the_same_person(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_job(1, "Sarah", "Boiler service", "+447700900111", None)
+    ai_reads(monkeypatch, name="Sarah", phone="+447700900123")
+
+    text, link, buttons = forward("Hi, my tap is dripping. Sarah 07700 900123")
+
+    assert "You already have a Sarah at 07700 900111. Is this the same person?" in text
+    reply = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "NEW", ())
+    assert reply.text.startswith("Saved as a new customer: Sarah (2).")

@@ -16,7 +16,7 @@ from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from quotes import CUSTOMER_LINK_DAYS, invoice_label, money, reference, uk_date
+from quotes import CUSTOMER_LINK_DAYS, invoice_label, money, reference, shown_name, uk_date
 
 DARK = colors.HexColor("#1a1a1a")
 GREY = colors.HexColor("#666666")
@@ -300,7 +300,7 @@ def make_quote_pdf(quote, business_name, lines=(), details=None):
     }
 
     content = [Paragraph(escape(quote.title.upper()), TITLE), Spacer(1, 2 * mm)]
-    content += [Paragraph(f"For {escape(quote.customer_name)}", SMALL), Spacer(1, 6 * mm)]
+    content += [Paragraph(f"For {escape(shown_name(quote.customer_name))}", SMALL), Spacer(1, 6 * mm)]
     if lines:
         content += scope("SCOPE OF WORKS", lines, accent)
     if parts := price_parts(quote, details):
@@ -362,7 +362,7 @@ def make_invoice_pdf(invoice, quote, business_name, lines, details):
     }
 
     content = [Paragraph(escape(quote.title.upper()), TITLE), Spacer(1, 4 * mm)]
-    content += section("INVOICE TO", [f"{quote.customer_name}\n{invoice.customer_address}"], accent)
+    content += section("INVOICE TO", [f"{shown_name(quote.customer_name)}\n{invoice.customer_address}"], accent)
     content += section("FROM", [from_text(details)], accent)
     # Invoices must show when the work was done. For now we assume it was finished
     # the day it's invoiced, which is when tradespeople usually send them.

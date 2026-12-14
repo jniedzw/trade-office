@@ -126,6 +126,15 @@ def parse_quote(details):
 POSTCODE_AT_END = re.compile(r"\s*\b([A-Z]{1,2}\d[A-Z\d]?)\s*(\d[A-Z]{2})\s*$", re.IGNORECASE)
 
 
+# "(Bootle)" at the end of a name tells two customers apart for the tradesperson.
+CUSTOMER_TAG = re.compile(r"\s*\([^()]*\)\s*$")
+
+
+def shown_name(name):
+    """A customer's name as they see it: "Mrs Jones (Bootle)" is just "Mrs Jones" on her quote."""
+    return CUSTOMER_TAG.sub("", name or "").strip() or (name or "")
+
+
 def tidy_address(text):
     """Return an address with one part a line, however it was typed.
 
