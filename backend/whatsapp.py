@@ -1040,6 +1040,12 @@ def split_name_and_address(client_id, text):
     for name in names:
         if lowered.startswith(name_key(name) + " "):
             return name, text[len(name):].strip(" ,")
+    # Just part of a name, like "Jack the key is under the mat": the first words that point
+    # to one customer only are the name, and the rest is what to save.
+    words = text.split()
+    for count in (3, 2, 1):
+        if len(words) > count and len(matching_customers(client_id, " ".join(words[:count]))) == 1:
+            return " ".join(words[:count]), " ".join(words[count:]).strip(" ,")
     return None, None
 
 

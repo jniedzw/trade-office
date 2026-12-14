@@ -492,6 +492,15 @@ def uk_mobile(number, message):
     return None
 
 
+def tidy_name(name):
+    """Give a name typed all in small letters capitals, like "test person" to "Test Person".
+
+    A name with any capitals is left as typed, so "McDonald" and "de Souza" stay right.
+    """
+    name = name.strip()
+    return name.title() if name == name.lower() else name
+
+
 def read_job(message):
     """Turn a rough message about a new job into a dict for save_job, or None."""
     draft = safely_ask_claude(message, JOB_INSTRUCTIONS, JobDraft)
@@ -499,7 +508,7 @@ def read_job(message):
         return None
     address = (draft.address or "").strip()
     return {
-        "customer_name": draft.customer_name.strip(),
+        "customer_name": tidy_name(draft.customer_name),
         # "Book Mr Jones Friday 3pm" doesn't say what the work is, which the tradesperson can add later.
         "work": draft.work.strip() or "Job",
         "customer_phone": uk_mobile(draft.customer_phone or "", message),

@@ -428,3 +428,9 @@ def test_a_quantity_on_an_invoice_line_gives_the_price_for_one():
     assert price_for_one("radiator valve x3", 1000) == ("radiator valve x3", 1000)
     assert price_for_one("copper pipe 15mm", 450) == ("copper pipe 15mm", 450)
     assert price_for_one("boiler service x1", 8500) == ("boiler service x1", 8500)
+
+
+def test_a_name_in_small_letters_gets_capitals():
+    assert ai.tidy_name("test person") == "Test Person"
+    assert ai.tidy_name(" mrs jones ") == "Mrs Jones"
+    assert ai.tidy_name("Dan McDonald") == "Dan McDonald"

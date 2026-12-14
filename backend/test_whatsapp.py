@@ -2353,3 +2353,12 @@ def test_her_means_the_last_customer_talked_about(monkeypatch, tmp_path):
     # A message with no "her" or "him" goes to the AI as it was typed.
     jack_says("whats the number")
     assert seen[-1] == "whats the number"
+
+
+def test_note_and_address_work_with_just_a_first_name(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_job(1, "Jack Copeland", "Leaking washing machine", None, None)
+
+    # From the 14 Dec log: "Note for Jack the key is under the mat" got the help text.
+    assert jack_says("Note for Jack the key is under the mat").startswith("Noted for Jack Copeland: the key is under the mat")
+    assert "now 11 Test Lane" in jack_says("ADDRESS Jack 11 Test Lane")
