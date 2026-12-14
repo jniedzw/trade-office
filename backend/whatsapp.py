@@ -15,7 +15,7 @@ import export
 import settings
 from ai import (
     change_quote, read_booking, read_enquiry, read_invoice_details, read_job, read_price_list, read_quote,
-    route_message, uk_mobile,
+    explain_reply, route_message, uk_mobile,
 )
 from alerts import alert_james, try_send, warn_bank_change
 from database import (
@@ -93,6 +93,8 @@ from database import (
     name_clash,
     set_job_customer_name,
     set_quote_customer,
+    remember_exchange,
+    recent_exchange,
     latest_open_job,
     remember_customer,
     recent_customer,
@@ -2100,6 +2102,44 @@ def voice_reply(sender, link, kind):
 
 
 def whatsapp_reply(sender, body="", media=(), forwarded=False):
+    """Handle a WhatsApp message and return our Reply, remembering it so "why?" can be explained."""
+    reply = reply_to(sender, body, media, forwarded)
+    text = body.strip()
+    if text and not forwarded and not is_why(text) and text.upper() != "ADMIN" and reply.text:
+        client = get_client_by_owner(sender.removeprefix("whatsapp:"))
+        if client is not None and client.active:
+            remember_exchange(client.id, text, reply.text)
+    return reply
+
+
+# Ways of asking Jack to explain what he just said.
+WHY_WORDS = {"WHY", "WHY NOT", "HOW COME", "WHAT", "EH", "HUH", "WHAT DO YOU MEAN", "WDYM",
+             "WHAT DOES THAT MEAN", "I DONT UNDERSTAND", "DONT UNDERSTAND", "I DONT GET IT",
+             "WHAT DID YOU DO", "WHY DID YOU DO THAT", "WHY DID YOU SAY THAT", "EXPLAIN"}
+
+
+def is_why(text):
+    """True if the message just asks Jack to explain himself, like "Why?" or "what do you mean"."""
+    words = re.sub(r"[^A-Z ]", "", text.upper().replace("'", "").replace("’", ""))
+    return " ".join(words.split()) in WHY_WORDS
+
+
+def why_reply(client):
+    """Explain Jack's last reply, from their message and what he said."""
+    exchange = recent_exchange(client)
+    if exchange is None:
+        return Reply("Sorry, I'm not sure what you're asking about. Tell me what you'd like to do, or send HELP.")
+    message, said = exchange
+    explanation = explain_reply(message, said)
+    if explanation:
+        return Reply(explanation)
+    if said.startswith("Sorry, I didn't catch that"):
+        return Reply(f"I couldn't work out what \"{message}\" was asking me to do. Try starting with what you want, "
+                     "like \"Book Mrs Jones Tuesday 9am\" or \"What's Dan's number?\", or send HELP.")
+    return Reply(f"That was my answer to \"{message}\". If I got it wrong, send UNDO or say it another way.")
+
+
+def reply_to(sender, body="", media=(), forwarded=False):
     """Handle a WhatsApp message and return our Reply.
 
     media is a list of (link, type) for anything attached, like a photo.
@@ -2162,6 +2202,9 @@ def whatsapp_reply(sender, body="", media=(), forwarded=False):
     # A menu choice may arrive as its title, like "New quote", so use its command.
     body = command_for_title(body) or body.strip()
     command = body.upper()
+    # "Why?" explains his last reply. Any question he asked stays waiting for its answer.
+    if is_why(body):
+        return why_reply(client)
     # Jack's question only gets an answer if this isn't a new command.
     question = pop_question(client.id)
     if question is not None and not is_new_command(command):

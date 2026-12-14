@@ -434,3 +434,7 @@ def test_a_name_in_small_letters_gets_capitals():
     assert ai.tidy_name("test person") == "Test Person"
     assert ai.tidy_name(" mrs jones ") == "Mrs Jones"
     assert ai.tidy_name("Dan McDonald") == "Dan McDonald"
+
+
+def test_why_instructions_list_what_jack_can_do():
+    assert "- BOOK: book a job in." in ai.WHY_INSTRUCTIONS and "Rules:" not in ai.WHY_INSTRUCTIONS

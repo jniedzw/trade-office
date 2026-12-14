@@ -2433,3 +2433,42 @@ def test_sending_a_quote_to_a_new_number_for_a_known_name_asks_first(monkeypatch
     # The customer's text and page say just "Mrs Jones": the bracket is for the tradesperson.
     assert whatsapp.shown_name("Mrs Jones (2)") == "Mrs Jones"
     assert whatsapp.shown_name("Mrs Jones (Bootle)") == "Mrs Jones"
+
+
+def test_why_explains_the_last_reply(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    seen = []
+    monkeypatch.setattr(whatsapp, "explain_reply",
+                        lambda message, reply: seen.append((message, reply)) or "I didn't know who Emma was.")
+
+    jack_says("What's Emma's number")
+    assert jack_says("Why?") == "I didn't know who Emma was."
+    # The AI saw their message and Jack's answer, and asking again still means the same one.
+    assert seen[0][0] == "What's Emma's number" and seen[0][1].startswith("Sorry, I didn")
+    jack_says("what do you mean")
+    assert seen[1][0] == "What's Emma's number"
+
+
+def test_why_without_the_ai_still_helps(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    assert "not sure what you're asking about" in jack_says("why")
+    jack_says("blah blah")
+    assert jack_says("Huh?").startswith('I couldn\'t work out what "blah blah" was asking me to do.')
+
+
+def test_why_leaves_jacks_question_waiting(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_job(1, "Mrs Jones", "Boiler service", "+447700900111", None)
+    log_as(monkeypatch, "Mrs Jones", "+447700900222", None)
+
+    jack_says("LOG Mrs Jones, leaking tap")
+    jack_says("why?")
+    # "why" wasn't taken as the answer: YES still answers "Is this the same person?".
+    assert jack_says("yes") == "OK, same Mrs Jones. I've updated their details."
+
+
+def test_links_in_jacks_reply_are_not_kept(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    jack_says("PAGE")
+    client = database.get_client(1)
+    assert "[link]" in client.last_reply and "/login/" not in client.last_reply

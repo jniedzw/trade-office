@@ -41,6 +41,10 @@ class Client(SQLModel, table=True):
     # The customer they were last talking to Jack about, so "and her address?" means them.
     last_customer: str = ""
     last_customer_at: datetime | None = None
+    # Their last message to Jack and his answer, so "why?" can be explained. Links are taken out.
+    last_message: str = ""
+    last_reply: str = ""
+    last_reply_at: datetime | None = None
     # Their Stripe subscription, like "sub_1AbC...", or "" if they don't pay through Stripe.
     stripe_subscription: str = ""
     # When James made them live, which started their free month in Stripe. None until then.

@@ -565,6 +565,33 @@ def numbers_in(text):
     return set(re.findall(r"\d+", text.replace(",", "")))
 
 
+class WhyDraft(BaseModel):
+    """The shape Claude must answer in when explaining Jack's last reply."""
+
+    explanation: str
+
+
+WHY_INSTRUCTIONS = """You are Jack, a UK tradesperson's admin assistant on WhatsApp. They have just
+asked "why?" or "what do you mean?" about your last reply. Explain it like a helpful workmate:
+- In 1 to 3 short sentences, plain words, no jargon or code names.
+- Say why you answered that way, from their message and your reply only. Don't guess at things
+  you can't see, like what's in their diary.
+- If you didn't understand them or got it wrong, say so honestly and give one example of what
+  to send instead, using the commands below. If you did something by mistake, say they can send UNDO.
+- Never promise to do something; you're only explaining.
+
+What Jack can do:
+""" + ROUTER_INSTRUCTIONS.split("Commands, with examples:\n", 1)[1].split("\nRules:", 1)[0]
+
+
+def explain_reply(message, reply):
+    """Return a short explanation of why Jack gave that reply, or None if the AI can't."""
+    draft = safely_ask_claude(f"Their message: {message}\n\nYour reply: {reply}", WHY_INSTRUCTIONS, WhyDraft)
+    if draft is None or not draft.explanation.strip():
+        return None
+    return draft.explanation.strip()[:600]
+
+
 def route_message(message):
     """Return (command, details) for what a plain message means, or None if it's unclear.
 

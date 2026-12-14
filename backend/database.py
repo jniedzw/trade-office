@@ -116,6 +116,9 @@ NEW_COLUMNS = [
     ("client", "chase_payments_on", "BOOLEAN NOT NULL DEFAULT FALSE"),
     ("client", "last_customer", "VARCHAR NOT NULL DEFAULT ''"),
     ("client", "last_customer_at", "DATETIME"),
+    ("client", "last_message", "VARCHAR NOT NULL DEFAULT ''"),
+    ("client", "last_reply", "VARCHAR NOT NULL DEFAULT ''"),
+    ("client", "last_reply_at", "DATETIME"),
 ]
 
 
@@ -814,6 +817,35 @@ def remember_customer(client_id, name):
         client.last_customer, client.last_customer_at = name, now_utc()
         session.add(client)
         session.commit()
+
+
+# A link in Jack's reply, like a login link, which mustn't be kept.
+A_LINK = re.compile(r"https?://\S+")
+
+
+def remember_exchange(client_id, message, reply):
+    """Keep the client's last message and Jack's answer, so "why?" can be explained.
+
+    Only the latest is kept, and links are taken out so a login link isn't stored.
+    """
+    with Session(engine) as session:
+        client = session.get(Client, client_id)
+        if client is None:
+            return
+        client.last_message = message.strip()[:500]
+        client.last_reply = A_LINK.sub("[link]", reply or "")[:1000]
+        client.last_reply_at = now_utc()
+        session.add(client)
+        session.commit()
+
+
+def recent_exchange(client):
+    """Return (their last message, Jack's answer) from the last half hour, or None."""
+    if not client.last_reply or client.last_reply_at is None:
+        return None
+    if now_utc() - as_utc(client.last_reply_at) > timedelta(minutes=FOLLOW_ON_MINUTES):
+        return None
+    return client.last_message, client.last_reply
 
 
 # How long "her" or "him" still means the last customer: after this it could be anyone.
