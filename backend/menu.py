@@ -67,6 +67,7 @@ HELP_TEXT = (
     "MOVE J4 Thursday 2pm, or MOVE Mrs Jones to Thursday 2pm\n"
     "CANCEL J4, or CANCEL and the customer's name\n"
     "UNDO to undo the last thing I did\n"
+    "WHY? if you're not sure what I meant, and I'll explain\n"
     "OWED to see who owes you\n"
     "REMIND to text overdue customers a polite reminder, or REMIND and a name to chase one\n"
     "CALL Q6, or CALL and the customer's name, for their number\n"
