@@ -2487,3 +2487,13 @@ def test_a_second_customer_can_be_typed_without_brackets(monkeypatch, tmp_path):
     assert whatsapp.with_known_names(1, "Emma Walsh 25 Test Road") == "Emma Walsh 25 Test Road"
     assert "07700 900222" in jack_says("CALL Emma Walsh 2")
     assert "could be" in jack_says("CALL Emma Walsh")
+
+
+def test_the_bracket_is_kept_when_the_ai_drops_it(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_job(1, "Emma Walsh", "Boiler service", "+447700900111", None)
+    database.save_job(1, "Emma Walsh (Bootle)", "Dripping tap", "+447700900222", None)
+    # The real AI read "Emma Walsh (Bootle)" as Emma Walsh, with Bootle as her address.
+    log_as(monkeypatch, "Emma Walsh", None, "Bootle")
+
+    assert "Emma Walsh (Bootle), Leaking tap" in jack_says("LOG Emma Walsh Bootle, leaking tap")

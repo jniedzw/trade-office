@@ -758,6 +758,8 @@ def log_reply(client, details):
     if too_many_jobs(client):
         return Reply(f"That's {MAX_QUOTES_PER_DAY} jobs today, the daily limit. Try again tomorrow.")
     job = parse_job(details) or read_job(details)
+    if job:
+        job["customer_name"] = full_name(client.id, details, job["customer_name"])
     if job is None:
         return Reply(LOG_HELP)
     job_id = save_job(client.id, **job)
@@ -1347,6 +1349,7 @@ def book_reply(client, details):
     job = read_job(details)
     if job is None:
         return Reply(BOOK_HELP)
+    job["customer_name"] = full_name(client.id, details, job["customer_name"])
     return book_from_answer(client, save_job(client.id, **job), details)
 
 
@@ -2154,6 +2157,15 @@ def with_known_names(client_id, body):
         typed = re.compile(rf"(?<!\w){words}\s*\(?\s*{re.escape(tag)}\s*\)?(?!\w)", re.IGNORECASE)
         body = typed.sub(lambda match: name, body)
     return body
+
+
+def full_name(client_id, message, name):
+    """Put back "(Bootle)" if the AI read "Emma Walsh (Bootle)" in the message as just "Emma Walsh"."""
+    for customer in customers_for(client_id):
+        saved = customer["name"]
+        if saved != shown_name(saved) and saved.lower() in message.lower() and name_key(shown_name(saved)) == name_key(name):
+            return saved
+    return name
 
 
 def reply_to(sender, body="", media=(), forwarded=False):
