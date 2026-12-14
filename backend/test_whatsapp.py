@@ -2472,3 +2472,18 @@ def test_links_in_jacks_reply_are_not_kept(monkeypatch, tmp_path):
     jack_says("PAGE")
     client = database.get_client(1)
     assert "[link]" in client.last_reply and "/login/" not in client.last_reply
+
+
+def test_a_second_customer_can_be_typed_without_brackets(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_job(1, "Emma Walsh", "Boiler service", "+447700900111", None)
+    database.save_job(1, "Emma Walsh (2)", "Dripping tap", "+447700900222", None)
+    database.save_job(1, "Mrs Jones (Bootle)", "Leaking tap", "+447700900333", None)
+
+    assert whatsapp.with_known_names(1, "Book Emma Walsh 2 Thursday") == "Book Emma Walsh (2) Thursday"
+    assert whatsapp.with_known_names(1, "book emma walsh (2)") == "book Emma Walsh (2)"
+    assert whatsapp.with_known_names(1, "call mrs jones bootle") == "call Mrs Jones (Bootle)"
+    # The first Emma, and a 2 that's part of something else, are left alone.
+    assert whatsapp.with_known_names(1, "Emma Walsh 25 Test Road") == "Emma Walsh 25 Test Road"
+    assert "07700 900222" in jack_says("CALL Emma Walsh 2")
+    assert "could be" in jack_says("CALL Emma Walsh")

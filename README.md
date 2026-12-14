@@ -15,7 +15,7 @@ Built with Python, FastAPI, SQLModel, Twilio and Stripe, with Claude for reading
 - **AI that's checked, not trusted:** Claude turns "quote mrs jones new tap 120" or a voice note into a draft, never sets a price itself, and anything that texts a customer is confirmed first. Evaluation scripts run it against made-up messages.
 - **Built for real phones:** missed calls are caught through call forwarding, WhatsApp alerts fall back to SMS if they aren't delivered within 2 minutes, and repeat scam calls can't run up costs.
 - **UK GDPR in the code:** records are deleted after 12 months by a nightly job (including Twilio's own copies), job photos have their location removed, and a client can download all their data or be deleted with every record they own.
-- **688 pytest tests**, run on GitHub Actions with every push.
+- **689 pytest tests**, run on GitHub Actions with every push.
 
 ## What it does
 

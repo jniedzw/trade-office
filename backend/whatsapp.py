@@ -2139,6 +2139,23 @@ def why_reply(client):
     return Reply(f"That was my answer to \"{message}\". If I got it wrong, send UNDO or say it another way.")
 
 
+def with_known_names(client_id, body):
+    """Write "Emma Walsh 2" or "emma walsh bootle" as the saved name, "Emma Walsh (2)".
+
+    Nobody types the brackets that keep two customers apart, so without this
+    "Book Emma Walsh 2" would book the other Emma Walsh.
+    """
+    for customer in customers_for(client_id):
+        name = customer["name"]
+        base, tag = shown_name(name), name[len(shown_name(name)):].strip(" ()")
+        if not tag or base == name:
+            continue
+        words = r"\s+".join(re.escape(word) for word in base.split())
+        typed = re.compile(rf"(?<!\w){words}\s*\(?\s*{re.escape(tag)}\s*\)?(?!\w)", re.IGNORECASE)
+        body = typed.sub(lambda match: name, body)
+    return body
+
+
 def reply_to(sender, body="", media=(), forwarded=False):
     """Handle a WhatsApp message and return our Reply.
 
@@ -2200,7 +2217,7 @@ def reply_to(sender, body="", media=(), forwarded=False):
     ai.current_photos.set(tuple(photos))
 
     # A menu choice may arrive as its title, like "New quote", so use its command.
-    body = command_for_title(body) or body.strip()
+    body = with_known_names(client.id, command_for_title(body) or body.strip())
     command = body.upper()
     # "Why?" explains his last reply. Any question he asked stays waiting for its answer.
     if is_why(body):
