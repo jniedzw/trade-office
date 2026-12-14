@@ -38,6 +38,9 @@ class Client(SQLModel, table=True):
     chase_payments_on: bool = False
     # When they last messaged Jack on WhatsApp, so James can see who's gone quiet.
     last_seen_at: datetime | None = None
+    # The customer they were last talking to Jack about, so "and her address?" means them.
+    last_customer: str = ""
+    last_customer_at: datetime | None = None
     # Their Stripe subscription, like "sub_1AbC...", or "" if they don't pay through Stripe.
     stripe_subscription: str = ""
     # When James made them live, which started their free month in Stripe. None until then.

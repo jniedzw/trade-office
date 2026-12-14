@@ -34,6 +34,12 @@ CASES = [
     ("whats emmas address", "CUSTOMERS", "emma"),
     ("show me my customers", "CUSTOMERS", None),
     ("whats emma walshs number", "CALL", "emma"),
+    ("emma walshs job is a boiler service", "JOB", "boiler"),
+    ("note for jack copeland, key is under the mat", "NOTE", "mat"),
+    ("what have i got tomorrow", "WEEK", "tomorrow"),
+    ("anything on thursday", "WEEK", "thursday"),
+    ("whats her number\n\n(Their last messages were about Emma Walsh, so her, him, his or their means Emma Walsh.)", "CALL", "emma"),
+    ("and his address?\n\n(Their last messages were about Jack Copeland, so her, him, his or their means Jack Copeland.)", "CUSTOMERS", "copeland"),
     ("thanks mate that's great", None, None),
     ("what's the weather like", None, None),
 ]

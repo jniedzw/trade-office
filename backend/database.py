@@ -114,6 +114,8 @@ NEW_COLUMNS = [
     ("client", "reviews_on", "BOOLEAN NOT NULL DEFAULT TRUE"),
     # Off to start with: chasing money is the owner's choice.
     ("client", "chase_payments_on", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("client", "last_customer", "VARCHAR NOT NULL DEFAULT ''"),
+    ("client", "last_customer_at", "DATETIME"),
 ]
 
 
@@ -801,6 +803,50 @@ def save_customer_details(client_id, customer_id, phone, address):
                 job.customer_phone, job.address = phone, address
                 session.add(job)
         session.commit()
+
+
+def remember_customer(client_id, name):
+    """Remember who the client was just talking about, so a follow-up can say "her" or "him"."""
+    with Session(engine) as session:
+        client = session.get(Client, client_id)
+        if client is None:
+            return
+        client.last_customer, client.last_customer_at = name, now_utc()
+        session.add(client)
+        session.commit()
+
+
+# How long "her" or "him" still means the last customer: after this it could be anyone.
+FOLLOW_ON_MINUTES = 30
+
+
+def recent_customer(client):
+    """Return the customer this client was talking about in the last half hour, or ""."""
+    if not client.last_customer or client.last_customer_at is None:
+        return ""
+    if now_utc() - as_utc(client.last_customer_at) > timedelta(minutes=FOLLOW_ON_MINUTES):
+        return ""
+    return client.last_customer
+
+
+def set_job_work(client_id, job_id, work):
+    """Change what a job is, like "Boiler service", for this client's job."""
+    with Session(engine) as session:
+        job = session.get(Job, job_id)
+        if job is None or job.client_id != client_id:
+            return
+        job.work = work
+        session.add(job)
+        session.commit()
+
+
+def latest_open_job(client_id, customer_name):
+    """Return this customer's most recent job that isn't finished yet, or None."""
+    key = name_key(customer_name)
+    with Session(engine) as session:
+        jobs = session.exec(select(Job).where(Job.client_id == client_id, Job.status.in_(OPEN_JOB))).all()
+    theirs = [job for job in jobs if name_key(job.customer_name) == key]
+    return max(theirs, key=lambda job: job.id) if theirs else None
 
 
 def set_customer_address(client_id, customer_id, address):

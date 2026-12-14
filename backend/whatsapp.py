@@ -89,12 +89,17 @@ from database import (
     active_clients,
     save_misunderstood,
     set_customer_address,
+    set_job_work,
+    latest_open_job,
+    remember_customer,
+    recent_customer,
+    save_customer_notes,
     set_customer_phone,
 )
 from details_form import check_details
 from photos import clean_photo
 from followups import daytime, send_nudge
-from diary import day_name, uk_now, week_ahead, week_days, when
+from diary import calendar_days, day_name, uk_now, week_ahead, week_days, when
 from menu import HELP_TEXT, MENU_GROUPS, command_for_title, group_text
 from quotes import (
     CUSTOMER_LINK_DAYS,
@@ -430,7 +435,7 @@ def is_new_command(command):
         return True
     if words[:1] == ["MENU"]:
         return True
-    if words[:1] in (["QUOTE"], ["LOG"], ["BOOK"], ["PRICES"], ["CALL"], ["PHONE"], ["ADDRESS"], ["CUSTOMERS"], ["CUSTOMER"]):
+    if words[:1] in (["QUOTE"], ["LOG"], ["BOOK"], ["PRICES"], ["CALL"], ["PHONE"], ["ADDRESS"], ["CUSTOMERS"], ["NOTE"]):
         return True
     # FINAL Q6, INVOICE Q6, CHANGE Q6 and PAID INV-0244 need a number straight after.
     # A name ("final price 1300") could be part of an answer, so only numbers count here.
@@ -695,6 +700,8 @@ def answer_question(client, question, answer, card_name=""):
         return invoice_choice_answer(client, answer)
     if asked == "job_done":
         return done_reply(client, answer)
+    if asked == "job_work":
+        return save_work(client, get_job(quote_id), answer)
     if asked == "customer_mobile":
         return mobile_answer(client, quote_id, answer)
     if asked == "invoice_mobile":
@@ -745,11 +752,15 @@ def log_reply(client, details):
         return Reply(LOG_HELP)
     job_id = save_job(client.id, **job)
     number = get_job(job_id).number
+    remember_customer(client.id, job["customer_name"])
     lines = [f"Job saved: {job['customer_name']}, {job['work']} ({job_label(number)})."]
     if job.get("address"):
         lines.append("Address: " + job["address"].replace("\n", ", "))
     if job.get("customer_phone"):
         lines.append(f"Phone: {job['customer_phone']}")
+    if job["work"] == NO_WORK:
+        ask_question(client.id, "job_work", job_id)
+        lines.append(f"What's the job for {job['customer_name']}? Like: boiler service.")
     return Reply("\n".join(lines), None, buttons_for(settings.WHATSAPP_JOB_BUTTONS, number))
 
 
@@ -979,6 +990,7 @@ def one_customer(client, name, command):
     if len(matches) > 1:
         names = ", ".join(customer["name"] for customer in matches[:5])
         return None, Reply(f"{name} could be {names}. Send {command} with their full name.")
+    remember_customer(client.id, matches[0]["name"])
     return matches[0], None
 
 
@@ -1033,7 +1045,9 @@ def split_name_and_address(client_id, text):
 
 def address_reply(client, details):
     """Change a customer's address, the same as Phone and address on their page."""
-    name, address = split_name_and_address(client.id, details.strip())
+    # "Address for Dan Murphy: 15 Canal Side" reads the same as "ADDRESS Dan Murphy: 15 Canal Side".
+    text = re.sub(r"^(?:for|of)\s+", "", details.strip(), flags=re.IGNORECASE)
+    name, address = split_name_and_address(client.id, text)
     if not name or not address:
         return Reply(ADDRESS_HELP)
     customer, problem = one_customer(client, name, "ADDRESS")
@@ -1042,6 +1056,95 @@ def address_reply(client, details):
     tidy = tidy_address(address)
     set_customer_address(client.id, customer["id"], tidy)
     return Reply(f"Saved: {customer['name']}'s address is now {tidy.replace(chr(10), ', ')}.")
+
+
+# What a job's work is saved as when nobody said: "Book Emma Walsh Wednesday".
+NO_WORK = "Job"
+
+
+def save_work(client, job, answer):
+    """Save what a job is, from the answer to "What's the job?"."""
+    work = answer.strip()
+    if job is None or job.client_id != client.id:
+        return Reply("Sorry, I lost track of that job. Send JOB, their name and the work, like JOB Emma Walsh: boiler service.")
+    if work.upper() in ("SKIP", "NO", "LATER", "DUNNO"):
+        return Reply(f"OK, I'll leave it. Send JOB {job.customer_name}: and the work any time.")
+    work = (work[:1].upper() + work[1:])[:200]
+    set_job_work(client.id, job.id, work)
+    return Reply(f"Got it: {job.customer_name}, {work} ({job_label(job.number)}).")
+
+
+def clearly_job_command(rest):
+    """True for "JOB Emma Walsh: boiler service" or "JOB J4 boiler service", not "job 4 is done"."""
+    first, _, work = rest.strip().partition(" ")
+    return ":" in rest or (read_number(first, ("JOB", "J"), need_prefix=True) is not None and bool(work.strip()))
+
+
+JOB_HELP = "To change what a job is, send JOB, their name and the work, like:\nJOB Emma Walsh: boiler service"
+# "Emma's job is a boiler service" or "the job for Emma is ...": the name, then the work.
+JOB_WORDS = re.compile(r"(?:['’]s)?\s+job\s+(?:is\s+)?(?:(?:an?|the)\s+)?|\s+(?:is|needs)\s+(?:an?\s+)?", re.IGNORECASE)
+
+
+def job_reply(client, details):
+    """Change what a customer's open job is: "JOB Emma Walsh: boiler service" or "JOB J4 boiler service"."""
+    text = details.strip()
+    first, _, rest = text.partition(" ")
+    if read_number(first, ("JOB", "J"), need_prefix=True) is not None:
+        job = get_job_by_number(client.id, read_number(first, ("JOB", "J"), need_prefix=True))
+        if job is None:
+            return Reply(f"There's no job {first.upper()} for {client.business_name}.")
+        return save_work(client, job, rest) if rest.strip() else Reply(JOB_HELP)
+    if ":" in text:
+        name, _, work = text.partition(":")
+    else:
+        found = JOB_WORDS.search(text)
+        if not found:
+            return Reply(JOB_HELP)
+        name, work = text[:found.start()], text[found.end():]
+    name, work = name.strip(), work.strip(" .")
+    if not name or not work:
+        return Reply(JOB_HELP)
+    customer, problem = one_customer(client, name, "JOB")
+    if problem:
+        return problem
+    job = latest_open_job(client.id, customer["name"])
+    if job is None:
+        return Reply(f"{customer['name']} has no open job to change. To add one: LOG {customer['name']}, {work}")
+    return save_work(client, job, work)
+
+
+NOTE_HELP = "To keep a note about a customer, send NOTE, their name and the note, like:\nNOTE Jack Copeland: key under the mat"
+
+
+def note_reply(client, details):
+    """Add a note to a customer's page: "NOTE Jack Copeland: key under the mat"."""
+    text = re.sub(r"^(?:for|on|about|to)\s+", "", details.strip(), flags=re.IGNORECASE)
+    if ":" in text:
+        name, _, note = text.partition(":")
+    else:
+        name, note = split_name_and_address(client.id, text)
+    name, note = (name or "").strip(), (note or "").strip()
+    if not name or not note:
+        return Reply(NOTE_HELP)
+    customer, problem = one_customer(client, name, "NOTE")
+    if problem:
+        return problem
+    # Added under what's there, so an older note is never lost.
+    notes = f"{customer['notes']}\n{note}" if customer.get("notes") else note
+    save_customer_notes(client.id, customer["id"], notes[:2000])
+    return Reply(f"Noted for {customer['name']}: {note}\nIt's on their page too.")
+
+
+# Words that point back at someone: "and her address?", "what's his number".
+FOLLOW_ON_WORDS = re.compile(r"\b(her|him|his|she|he|them|their|they|theirs)\b", re.IGNORECASE)
+
+
+def with_follow_on(client, body):
+    """Tell the AI who "her" or "him" means, if the last half hour was about one customer."""
+    name = recent_customer(client)
+    if not name or not FOLLOW_ON_WORDS.search(body):
+        return body
+    return f"{body}\n\n(Their last messages were about {name}, so her, him, his or their means {name}.)"
 
 
 # How many customers the CUSTOMERS list shows; the rest are on My page.
@@ -1057,6 +1160,8 @@ def customer_card(customer):
         f"Address: {customer['address'].replace(chr(10), ', ')}" if customer["address"] else "Address: not saved yet",
         f"{jobs} job{'' if jobs == 1 else 's'}",
     ]
+    if customer.get("notes"):
+        lines.append("Notes: " + customer["notes"].replace("\n", " / "))
     lines.append(f"\nTo change them: PHONE {customer['name']} and the number, or ADDRESS {customer['name']} and the address.")
     return "\n".join(lines)
 
@@ -1087,7 +1192,10 @@ def name_card_reply(client, body):
     customers = customers_for(client.id)
     matches = [c for c in customers if name_key(c["name"]) == key] or [
         c for c in customers if f" {key} " in f" {name_key(c['name'])} "]
-    return Reply(customer_card(matches[0])) if len(matches) == 1 else None
+    if len(matches) != 1:
+        return None
+    remember_customer(client.id, matches[0]["name"])
+    return Reply(customer_card(matches[0]))
 
 
 def paid_reply(client, details):
@@ -1217,7 +1325,13 @@ def book_from_answer(client, job_id, answer):
         ("job", job.id, ["starts_at", "ends_on", "status"]),
     )
     book_job(job.id, starts_at, ends_on)
-    return Reply(f"{verb}: {job.customer_name}, {job.work}, {when(starts_at, ends_on)}.")
+    remember_customer(client.id, job.customer_name)
+    text = f"{verb}: {job.customer_name}, {job.work}, {when(starts_at, ends_on)}."
+    if job.work == NO_WORK:
+        # "Book Emma Walsh Wednesday" doesn't say what the job is, so ask, like a workmate would.
+        ask_question(client.id, "job_work", job.id)
+        text += f"\nWhat's the job for {job.customer_name}? Like: boiler service."
+    return Reply(text)
 
 
 MOVE_HELP = "Tell me the job and the new time, like:\nMove J4 to Thursday 2pm\nMove Mrs Jones to Thursday 2pm"
@@ -1430,11 +1544,40 @@ def remember(client, description, *rows):
     remember_change(client.id, description, [snapshot(table, row_id, fields) for table, row_id, fields in rows])
 
 
-def week_reply(client):
-    """Return the client's booked jobs for the next 7 days."""
+DAY_NAMES = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"]
+
+
+def day_from_words(text, today):
+    """Return the day a message asks about, like "tomorrow" or "thursday", or None for the whole week."""
+    words = re.sub(r"[^a-z ]", " ", text.lower()).split()
+    if "today" in words or "tonight" in words:
+        return today
+    if any(word in ("tomorrow", "tomorow", "tmrw", "tmw", "tomoz") for word in words):
+        return today + timedelta(days=1)
+    for word in words:
+        for place, name in enumerate(DAY_NAMES):
+            if len(word) >= 3 and name.lower().startswith(word):
+                return today + timedelta(days=(place - today.weekday()) % 7)
+    return None
+
+
+def week_reply(client, details=""):
+    """Return the client's booked jobs for the next 7 days, or for one day if they named it."""
     today = uk_now(now_utc()).date()
-    week = week_ahead(booked_jobs(client.id, now_utc()), today)
-    return Reply(f"Your week:\n{week}" if week else "Nothing booked for the next 7 days.")
+    jobs = booked_jobs(client.id, now_utc())
+    day = day_from_words(details, today)
+    if day is None:
+        week = week_ahead(jobs, today)
+        return Reply(f"Your week:\n{week}" if week else "Nothing booked for the next 7 days.")
+    label = "Today" if day == today else "Tomorrow" if day == today + timedelta(days=1) else day_name(day)
+    (_, todays), = calendar_days(jobs, day, 1)
+    if not todays:
+        return Reply(f"Nothing booked {label.lower() if label in ('Today', 'Tomorrow') else 'on ' + label}.")
+    lines = [f"{label}{'' if label == day_name(day) else ' (' + day_name(day) + ')'}:"]
+    for at, job in todays:
+        where = f" ({job.address.splitlines()[0]})" if job.address else ""
+        lines.append(f"  {at + ' ' if at else ''}{job.customer_name}: {job.work}{where}")
+    return Reply("\n".join(lines))
 
 
 def page_reply(client):
@@ -1628,7 +1771,9 @@ COMMANDS = {
     "PAID": lambda client, rest: paid_reply(client, rest),
     "OWED": lambda client, rest: owed_reply(client),
     "BOOK": lambda client, rest: book_reply(client, rest),
-    "WEEK": lambda client, rest: week_reply(client),
+    "WEEK": lambda client, rest: week_reply(client, rest),
+    "JOB": lambda client, rest: job_reply(client, rest),
+    "NOTE": lambda client, rest: note_reply(client, rest),
     "EXPORT": lambda client, rest: export_reply(client),
     "PAGE": lambda client, rest: page_reply(client),
     "DONE": lambda client, rest: done_reply(client, rest),
@@ -1642,7 +1787,6 @@ COMMANDS = {
     "PHONE": lambda client, rest: phone_reply(client, rest),
     "ADDRESS": lambda client, rest: address_reply(client, rest),
     "CUSTOMERS": lambda client, rest: customers_reply(client, rest),
-    "CUSTOMER": lambda client, rest: customers_reply(client, rest),
     "MENU": lambda client, rest: group_reply(client, rest),
     "MONTH": lambda client, rest: Reply(month_reply_text(client, rest, now_utc())),
     "SETUP": lambda client, rest: setup_reply(client, rest),
@@ -1907,11 +2051,15 @@ def whatsapp_reply(sender, body="", media=(), forwarded=False):
 
     # The first word picks the command, so it can be followed by a space or a new line.
     first_word = command.split()[0] if command else ""
-    if first_word in COMMANDS:
+    # "Job 4 is done" is about finishing a job, so JOB only runs when it's clearly that command.
+    if first_word in COMMANDS and not (first_word == "JOB" and not clearly_job_command(body[len(first_word):])):
         return COMMANDS[first_word](client, body[len(first_word):])
     # "Morning", "hi" and the like get the briefing, without asking the AI.
     if all(word.strip(".,!?") in GREETINGS for word in command.split()):
         return menu_reply(client)
+    # "Tomorrow?" on its own means what's booked, not a booking: there's no question waiting.
+    if command.strip("?!. ") in ("TODAY", "TOMORROW", "TMRW"):
+        return week_reply(client, command)
     # Just a customer's name, like "Jack Copeland", gets their details without asking the AI.
     card = name_card_reply(client, body)
     if card:
@@ -1939,7 +2087,7 @@ def check_first_words(command, details):
 
 def plain_message_reply(client, body):
     """Work out which command a plain message means, and do it (or check first)."""
-    routed = route_message(body)
+    routed = route_message(with_follow_on(client, body))
     if routed is None:
         # Kept for a month, numbers taken out, so James can see what to teach Jack next.
         save_misunderstood(client.id, body)

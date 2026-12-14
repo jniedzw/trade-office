@@ -2276,10 +2276,80 @@ def test_a_customers_name_on_its_own_gets_their_details(monkeypatch, tmp_path):
     assert card.startswith("Jack Copeland\nPhone: 07700 900322\nAddress: 11 Test Lane\n1 job")
     assert jack_says("copeland").startswith("Jack Copeland\n")
     assert "Jack Copeland: 07700 900322" in jack_says("Customers")
-    assert jack_says("CUSTOMER Jack").startswith("Jack Copeland\n")
+    assert jack_says("CUSTOMERS Jack").startswith("Jack Copeland\n")
 
 
 def test_customers_with_none_yet(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
 
     assert "don't have any customers yet" in jack_says("Customers")
+
+
+def test_booking_without_the_work_asks_what_the_job_is(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    job_id = database.save_job(1, "Emma Walsh", whatsapp.NO_WORK, None, None)
+    monkeypatch.setattr(whatsapp, "read_booking", lambda answer, now: (whatsapp.now_utc(), None))
+
+    text = whatsapp.book_from_answer(database.get_client(1), job_id, "23rd December").text
+    assert "What's the job for Emma Walsh?" in text
+    # The next message is the answer, saved as the work with a capital letter.
+    assert jack_says("boiler service").startswith("Got it: Emma Walsh, Boiler service")
+    assert database.get_job(job_id).work == "Boiler service"
+
+
+def test_job_changes_what_a_job_is(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    job_id = database.save_job(1, "Emma Walsh", whatsapp.NO_WORK, None, None)
+    number = database.get_job(job_id).number
+
+    assert "Boiler service" in jack_says("JOB Emma Walsh: boiler service")
+    assert "Leaking tap" in jack_says(f"JOB J{number} leaking tap")
+    assert database.get_job(job_id).work == "Leaking tap"
+    assert "Powerflush" in whatsapp.job_reply(database.get_client(1), "Emma's job is a powerflush").text
+    assert "can't find a customer called Nobody" in jack_says("JOB Nobody: tap")
+
+
+def test_job_4_is_done_is_not_read_as_the_job_command(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    route_as(monkeypatch, "WEEK", "")
+
+    # It goes to the AI, which here is faked to say WEEK: what matters is JOB didn't grab it.
+    assert jack_says("job 4 is done").startswith("Nothing booked")
+
+
+def test_note_adds_to_a_customers_notes(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_job(1, "Jack Copeland", "Leaking washing machine", None, None)
+
+    assert jack_says("NOTE Jack Copeland: key under the mat").startswith("Noted for Jack Copeland: key under the mat")
+    jack_says("NOTE for jack copeland: dog in the garden")
+    # Both kept, the older one first, and shown on the customer's details.
+    assert database.customers_for(1)[0]["notes"] == "key under the mat\ndog in the garden"
+    assert "Notes: key under the mat / dog in the garden" in jack_says("Jack Copeland")
+    assert "NOTE Jack Copeland: key under the mat" in jack_says("NOTE")
+
+
+def test_week_can_show_just_one_day(monkeypatch, tmp_path):
+    from datetime import date
+    today = date(2026, 12, 14)  # a Monday
+    assert whatsapp.day_from_words("what have i got tomorrow", today) == date(2026, 12, 15)
+    assert whatsapp.day_from_words("anything on thurs", today) == date(2026, 12, 17)
+    assert whatsapp.day_from_words("monday", today) == today
+    assert whatsapp.day_from_words("this week", today) is None
+
+    use_fakes(monkeypatch, tmp_path)
+    assert jack_says("Tomorrow?") == "Nothing booked tomorrow."
+
+
+def test_her_means_the_last_customer_talked_about(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_job(1, "Emma Walsh", "Boiler service", "07700 900321", None)
+    seen = []
+    monkeypatch.setattr(whatsapp, "route_message", lambda message: seen.append(message) or ("CALL", "Emma Walsh"))
+
+    jack_says("Emma Walsh")
+    jack_says("whats her number")
+    assert "her, him, his or their means Emma Walsh" in seen[-1]
+    # A message with no "her" or "him" goes to the AI as it was typed.
+    jack_says("whats the number")
+    assert seen[-1] == "whats the number"

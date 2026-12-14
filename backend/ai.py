@@ -106,7 +106,7 @@ Commands, with examples:
 - MOVE: move a booked job. "MOVE J4 Thursday 2pm" or "MOVE Mrs Jones to Thursday 2pm"
 - CANCEL: cancel a job. "CANCEL J4" or "CANCEL Mrs Jones"
 - DONE: a job is finished. "DONE J4" or "DONE Mrs Jones"
-- WEEK: what's booked this week. "WEEK"
+- WEEK: what's booked this week, or on one day if they ask about one. "WEEK", "WEEK tomorrow", "WEEK thursday"
 - OWED: who owes them money. "OWED"
 - PAID: an invoice has been paid. "PAID INV-0244" or "PAID Mrs Jones"
 - REMIND: text a customer who hasn't paid a reminder, or everyone overdue. "REMIND" or "REMIND Mrs Jones"
@@ -115,6 +115,8 @@ Commands, with examples:
 - PHONE: change a customer's phone number. "PHONE Mrs Jones 07700 900123"
 - ADDRESS: change a customer's address. Put a colon after the name: "ADDRESS Mrs Jones: 12 Test Road, Liverpool"
 - CUSTOMERS: show a customer's details, or list customers with no name. "CUSTOMERS Mrs Jones"
+- JOB: change what an existing job is. Put a colon after the name: "JOB Emma Walsh: boiler service"
+- NOTE: keep a note about a customer. Put a colon after the name: "NOTE Jack Copeland: key under the mat"
 - SEND: text a final quote to the customer. "SEND Q12" or "SEND Mrs Jones"
 - FINAL: finish a draft quote. "FINAL Q12" or "FINAL Mrs Jones"
 - INVOICE: invoice a final quote. "INVOICE Q12" or "INVOICE Mrs Jones"
@@ -544,7 +546,7 @@ def read_booking(message, now_uk):
 
 # Commands a plain message can be turned into. Not ALERTS or MENU, which need exact words.
 ROUTABLE = {
-    "LOG", "QUOTE", "BOOK", "MOVE", "CANCEL", "DONE", "WEEK", "OWED", "PAID", "REMIND", "CALL", "PHONE", "ADDRESS", "CUSTOMERS", "SEND",
+    "LOG", "QUOTE", "BOOK", "MOVE", "CANCEL", "DONE", "WEEK", "OWED", "PAID", "REMIND", "CALL", "PHONE", "ADDRESS", "CUSTOMERS", "JOB", "NOTE", "SEND",
     "FINAL", "INVOICE", "CHANGE", "PRICE", "PRICES", "MARKUP", "UNDO", "PAGE", "EXPORT",
 }
 
