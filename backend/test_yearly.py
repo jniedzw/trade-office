@@ -445,3 +445,100 @@ def test_a_routed_yearly_is_checked_first(monkeypatch, tmp_path):
     assert database.yearly_for_job(1, job_id) is None
     say("yes")
     assert database.yearly_for_job(1, job_id).customer_ok is True
+
+
+# On the web: the tick on the customer's quote page, and the job page on My page.
+
+import quotes  # noqa: E402
+from test_web import add_other_client, as_cookie, client as web, log_in  # noqa: E402
+
+
+def gas_quote_link(monkeypatch, plan="plus", title="Gas safety check"):
+    """Save and finish a quote for Mrs Jones's job, and return the path of her quote page."""
+    monkeypatch.setattr(settings, "QUOTE_LINK_SECRET", "test-secret")
+    database.set_plan(1, plan)
+    job_id = database.save_job(1, "Mrs Jones", title, customer_phone=CUSTOMER)
+    quote_id = database.save_quote(1, "Mrs Jones", title, "GS", 6500, ["Check appliances"], job_id=job_id)
+    database.finish_quote(1, quote_id)
+    return quotes.customer_quote_link(quote_id, database.now_utc()).removeprefix(settings.PUBLIC_URL)
+
+
+def test_the_customer_is_asked_about_a_reminder_for_a_yearly_job(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    path = gas_quote_link(monkeypatch)
+
+    page = web.get(path).text
+
+    assert "Remind me when my next gas safety check is due?" in page
+    # Unticked: the customer has to choose it.
+    assert 'name="yearly_ok" value="yes"' in page and "checked" not in page
+
+
+def test_ticking_it_is_consent_and_not_ticking_isnt(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    path = gas_quote_link(monkeypatch)
+
+    web.post(path, data={"yearly_ok": "yes"})
+
+    assert database.get_quote(1).yearly_ok is True
+    database.set_yearly(1, 1, "gas", "gas safety check", date(2027, 12, 14))
+    assert database.yearly_consent(database.yearly_for_job(1, 1)) == "quote"
+
+
+def test_no_reminder_box_for_other_jobs_or_on_pro(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    bathroom = gas_quote_link(monkeypatch, title="Bathroom refit")
+    assert "Remind me" not in web.get(bathroom).text
+    # A tick sent anyway, without the box being shown, doesn't count.
+    web.post(bathroom, data={"yearly_ok": "yes"})
+    assert database.get_quote(1).yearly_ok is False
+
+    database.set_plan(1, "pro")
+    assert "Remind me" not in web.get(gas_quote_link(monkeypatch, plan="pro")).text
+
+
+def test_the_job_page_marks_a_job_yearly_with_the_trades_word(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.set_plan(1, "plus")
+    job_id = done_gas_job()
+    cookie = as_cookie(log_in())
+
+    page = web.get("/jobs/1", headers=cookie).text
+    assert "Yearly reminder" in page and '<option value="gas" selected>' in page
+
+    response = web.post("/jobs/1/yearly", data={"kind": "gas", "agreed": "yes"}, headers=cookie, follow_redirects=False)
+
+    assert response.headers["location"] == "/jobs/1?did=yearly_saved&n=0"
+    check = database.yearly_for_job(1, job_id)
+    assert check.kind == "gas" and database.yearly_consent(check) == "trade"
+    assert "you told Jack on" in web.get("/jobs/1", headers=cookie).text
+
+
+def test_the_job_page_can_turn_it_off_or_use_its_own_words(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.set_plan(1, "plus")
+    job_id = done_gas_job()
+    cookie = as_cookie(log_in())
+
+    web.post("/jobs/1/yearly", data={"kind": "other", "what": "Smoke alarm test"}, headers=cookie)
+    assert database.yearly_for_job(1, job_id).what == "smoke alarm test"
+    web.post("/jobs/1/yearly", data={"kind": ""}, headers=cookie)
+    assert database.yearly_for_job(1, job_id) is None
+
+
+def test_the_job_page_has_no_yearly_part_on_pro_and_never_reaches_another_clients_job(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    done_gas_job()
+    cookie = as_cookie(log_in())
+    database.set_plan(1, "pro")
+    assert "Yearly reminder" not in web.get("/jobs/1", headers=cookie).text
+    web.post("/jobs/1/yearly", data={"kind": "gas"}, headers=cookie)
+    assert database.yearly_for_job(1, 1) is None
+
+    database.set_plan(1, "plus")
+    add_other_client()
+    their_job = database.save_job(2, "Their Customer", "Gas safety check")
+    # Client 2's first job is also J1 to them, but client 1's J1 is their own.
+    web.post("/jobs/1/yearly", data={"kind": "gas"}, headers=cookie)
+    assert database.yearly_for_job(2, their_job) is None
+    assert web.post("/jobs/1/yearly", data={"kind": "gas"}).status_code == 401
