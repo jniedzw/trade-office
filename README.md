@@ -23,7 +23,7 @@ Three plans, each with everything in the one before (`plans.py`):
 
 - **Starter:** missed-call text-back, an alert for every missed call, and customers' replies forwarded to the tradesperson. Family and friends are never texted.
 - **Pro:** Jack on WhatsApp. Jobs and a diary, quotes from a message, voice note or photo, PDF quotes and invoices with the trade's own logo, who owes what, payment reminders, and My page, a private web app for phones.
-- **Pro Plus:** the texts Jack sends by himself: day-before reminders, quote follow-ups, review requests (only with the customer's consent) and an optional payment reminder a week after an invoice is overdue. Plus receipts and expenses for the tax return: a photo of a receipt is read by the AI and saved only after a YES, and TAX adds up each UK tax quarter for their accountant (Jack never files anything with HMRC).
+- **Pro Plus:** the texts Jack sends by himself: day-before reminders, quote follow-ups, review requests (only with the customer's consent) and an optional payment reminder a week after an invoice is overdue. Plus receipts and expenses for the tax return: a photo of a receipt is read by the AI and saved only after a YES, and TAX adds up each UK tax quarter for their accountant (Jack never files anything with HMRC). And yearly reminders: a gas safety check, boiler service or EICR marked as yearly comes back round 11 months later, when Jack asks the trade whether to text the customer (only if the customer agreed, once per due date).
 
 ![A sample quote PDF in the trade's own colours](docs/images/quote.png)
 
@@ -108,6 +108,7 @@ backend/
   expenses.py      # receipts and expenses (Pro Plus): categories, typed EXPENSE, UK tax quarters
   followups.py     # one nudge about an unanswered quote, and day-before booking reminders
   reviews.py       # one review request after a job, only with the customer's consent
+  yearly.py        # yearly checks (Pro Plus): ask the trade, then text the customer, with consent
   voice.py         # voice notes to text, with AssemblyAI's EU service
   ai.py            # read rough messages (quotes, jobs, bookings) with Claude
   eval_quotes.py   # check the AI against 27 made-up quote messages (costs about 25p)
