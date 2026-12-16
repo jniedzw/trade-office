@@ -76,3 +76,54 @@ def test_numbers_are_shown_as_labels():
 
 def test_customer_notes_are_in_the_export():
     assert open_export()["Customers"]["D2"].value == "Side gate"
+
+
+def with_expenses():
+    """The made-up data plus two expenses: one in the same tax quarter as the paid invoice, one later."""
+    from database import Expense
+
+    data = made_up_data()
+    data["expenses"] = [
+        Expense(id=7, client_id=1, spent_on=date(2026, 11, 14), shop="Screwfix", total_pence=4250, vat_pence=708,
+                category="materials"),
+        Expense(id=8, client_id=1, spent_on=date(2027, 1, 6), shop="Shell", total_pence=6000, category="van"),
+    ]
+    data["receipt_ids"] = {7}
+    return data
+
+
+def test_expenses_only_add_sheets_when_there_are_some():
+    assert open_export(with_expenses()).sheetnames == [
+        "Jobs", "Quotes", "Invoices", "Customers", "Expenses", "Tax quarters", "Prices",
+    ]
+
+
+def test_expenses_show_their_receipt_photo_file():
+    rows = list(open_export(with_expenses())["Expenses"].iter_rows(values_only=True))
+
+    assert rows[0] == ("Date", "Shop", "For", "Total", "VAT", "Receipt photo")
+    assert rows[1][1:] == ("Screwfix", "Materials", 42.5, 7.08, "Receipts/2026-11-14 Screwfix 7.jpg")
+    assert rows[2][-1] is None
+
+
+def test_tax_quarters_add_up_money_in_and_out():
+    sheet = open_export(with_expenses())["Tax quarters"]
+    rows = list(sheet.iter_rows(values_only=True))
+
+    assert rows[0][:6] == ("Quarter", "From", "To", "Money in (invoices paid)", "Money out", "VAT on receipts")
+    # The invoice paid 25 Nov and the Screwfix receipt are both in Q3; Shell starts Q4.
+    assert rows[1][0] == "Q3 of the 2026-27 tax year"
+    assert rows[1][3:7] == (1250.5, 42.5, 7.08, 42.5)
+    assert rows[2][0] == "Q4 of the 2026-27 tax year" and rows[2][4] == 60
+    assert "doesn't send anything to HMRC" in rows[-1][0]
+
+
+def test_receipt_photos_go_in_the_zip():
+    from zipfile import ZipFile
+
+    from export import make_bundle
+
+    expense = with_expenses()["expenses"][0]
+    bundle = make_bundle(b"sheet", "data.xlsx", [], [], [(expense, b"jpeg")])
+
+    assert ZipFile(BytesIO(bundle)).read("Receipts/2026-11-14 Screwfix 7.jpg") == b"jpeg"

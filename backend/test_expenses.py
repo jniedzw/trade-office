@@ -457,3 +457,15 @@ def test_the_receipt_eval_draws_receipts_and_spots_mistakes(monkeypatch):
     assert eval_receipts.check(lines, spent_on, total, vat, category) == []
     monkeypatch.setattr(ai, "read_receipt", lambda today: {**right, "total_pence": 1})
     assert eval_receipts.check(lines, spent_on, total, vat, category) == [f"total 1, wanted {total}"]
+
+
+def test_export_reminds_them_to_keep_their_own_copy_of_tax_records(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    monkeypatch.setattr(whatsapp.settings, "QUOTE_LINK_SECRET", "test-secret")
+    database.set_plan(1, "plus")
+
+    assert whatsapp.KEEP_YOUR_RECORDS not in say("EXPORT")
+    say("EXPENSE Screwfix 42.50 materials")
+
+    assert whatsapp.KEEP_YOUR_RECORDS in say("EXPORT")
+    assert "at least 5 years after the 31 January deadline" in whatsapp.KEEP_YOUR_RECORDS

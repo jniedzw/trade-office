@@ -102,6 +102,7 @@ from database import (
     save_customer_notes,
     set_customer_phone,
     get_expense,
+    expenses_for,
     save_expense,
     forget_receipt_photo,
     hold_receipt_photo,
@@ -1725,7 +1726,17 @@ def export_reply(client):
     text = "Here's all your data: jobs, quotes, invoices and prices."
     if photos_for(client.id):
         text += " Your job photos come with Download my data, in Settings on My page."
+    if expenses_for(client.id):
+        text += " " + KEEP_YOUR_RECORDS
     return Reply(text, link)
+
+
+# Jack keeps receipts while they're a client; when they leave, everything is deleted. So it's the
+# tradesperson's own copy that HMRC's time limit applies to.
+KEEP_YOUR_RECORDS = (
+    "Your expenses are in it too, and your receipt photos come with Download my data on My page. "
+    "Keep a copy: HMRC asks you to keep records for at least 5 years after the 31 January deadline for that tax year."
+)
 
 
 # Receipts and expenses (Pro Plus). expenses.py reads them and adds them up.

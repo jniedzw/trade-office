@@ -611,7 +611,7 @@ def ai_calls_since(since):
 
 
 def everything_for(client_id):
-    """Return all of a client's jobs, quotes, invoices and prices, oldest first."""
+    """Return all of a client's jobs, quotes, invoices, prices and expenses, oldest first."""
     with Session(engine) as session:
         jobs = session.exec(select(Job).where(Job.client_id == client_id).order_by(Job.time)).all()
         quotes = session.exec(select(Quote).where(Quote.client_id == client_id).order_by(Quote.time)).all()
@@ -622,9 +622,13 @@ def everything_for(client_id):
         ).all()
         customers = session.exec(select(Customer).where(Customer.client_id == client_id).order_by(Customer.name)).all()
         photo_job_ids = session.exec(select(JobPhoto.job_id).where(JobPhoto.client_id == client_id)).all()
+        receipt_ids = session.exec(
+            select(ReceiptPhoto.expense_id).where(ReceiptPhoto.client_id == client_id, ReceiptPhoto.expense_id != None)  # noqa: E711
+        ).all()
     return {
         "jobs": jobs, "quotes": quotes, "invoices": invoices, "prices": get_prices(client_id),
         "customers": customers, "photo_counts": Counter(photo_job_ids),
+        "expenses": expenses_for(client_id), "receipt_ids": set(receipt_ids),
     }
 
 

@@ -799,6 +799,27 @@ def test_download_brings_job_photos_in_a_zip(monkeypatch, tmp_path):
     assert [row[-1] for row in jobs.iter_rows(values_only=True)] == ["Photos", 2, 1]
 
 
+def test_download_brings_receipt_photos_but_never_another_clients(monkeypatch, tmp_path):
+    from datetime import date
+    from zipfile import ZipFile
+
+    use_fakes(monkeypatch, tmp_path)
+    database.set_plan(1, "plus")
+    database.save_expense(1, date(2026, 12, 14), "Screwfix", 4250, "materials",
+                          photo_id=database.hold_receipt_photo(1, made_up_photo((40, 30))))
+    add_other_client()
+    database.save_expense(2, date(2026, 12, 14), "Their Shop", 31337, "materials",
+                          photo_id=database.hold_receipt_photo(2, made_up_photo((40, 30))))
+
+    response = client.get("/download", headers=as_cookie(log_in()))
+
+    bundle = ZipFile(BytesIO(response.content))
+    assert [name for name in bundle.namelist() if name.endswith(".jpg")] == ["Receipts/2026-12-14 Screwfix 1.jpg"]
+    sheet_name = next(name for name in bundle.namelist() if name.endswith(".xlsx"))
+    expenses = load_workbook(BytesIO(bundle.read(sheet_name)))["Expenses"]
+    assert [row[1] for row in expenses.iter_rows(values_only=True)] == ["Shop", "Screwfix"]
+
+
 def test_no_page_shows_another_clients_data(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
     add_other_client()

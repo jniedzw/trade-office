@@ -10,6 +10,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font
 
 from diary import to_uk
+from expenses import CATEGORIES, NOT_HMRC, quarter_for, quarter_name
 from quotes import invoice_label, job_label, quote_label
 
 # How long the download link works. Twilio fetches the file straight away to send it.
@@ -101,6 +102,18 @@ def make_export(data, markup_percent):
     ]
     add_sheet(book, "Customers", ["Customer", "Phone", "Address", "Notes"], customers)
 
+    expenses = data.get("expenses", [])
+    if expenses:
+        receipt_ids = data.get("receipt_ids", set())
+        add_sheet(
+            book, "Expenses", ["Date", "Shop", "For", "Total", "VAT", "Receipt photo"],
+            [[expense.spent_on, expense.shop, CATEGORIES.get(expense.category, "Other"), pounds(expense.total_pence),
+              pounds(expense.vat_pence), receipt_file(expense) if expense.id in receipt_ids else ""]
+             for expense in expenses],
+            {0: DAY, 3: MONEY, 4: MONEY},
+        )
+        add_quarters_sheet(book, data["invoices"], expenses)
+
     prices = [[name, pounds(pence)] for name, pence in data["prices"]]
     prices.append(["Materials markup", f"{markup_percent}%"])
     add_sheet(book, "Prices", ["Item", "Price"], prices, {1: MONEY})
@@ -111,17 +124,58 @@ def make_export(data, markup_percent):
 
 
 
+def add_quarters_sheet(book, invoices, expenses):
+    """Add a sheet with each UK tax quarter's money in (invoices paid) and out (expenses, by category)."""
+    quarters = {}
+
+    def quarter(day):
+        start = quarter_for(day)[0]
+        return quarters.setdefault(start, {"in": 0, "out": 0, "vat": 0, **{key: 0 for key in CATEGORIES}})
+
+    for invoice, quote in invoices:
+        if invoice.paid_at:
+            quarter(to_uk(invoice.paid_at).date())["in"] += quote.total_pence
+    for expense in expenses:
+        figures = quarter(expense.spent_on)
+        figures["out"] += expense.total_pence
+        figures["vat"] += expense.vat_pence
+        figures[expense.category if expense.category in CATEGORIES else "other"] += expense.total_pence
+    rows = [
+        [quarter_name(start), start, quarter_for(start)[1] - timedelta(days=1), pounds(figures["in"]),
+         pounds(figures["out"]), pounds(figures["vat"]), *(pounds(figures[key]) for key in CATEGORIES)]
+        for start, figures in sorted(quarters.items())
+    ]
+    # Said on the sheet itself, as it may be passed on without Jack's messages.
+    rows += [[], [NOT_HMRC]]
+    money_columns = {column: MONEY for column in range(3, 6 + len(CATEGORIES))}
+    add_sheet(
+        book, "Tax quarters",
+        ["Quarter", "From", "To", "Money in (invoices paid)", "Money out", "VAT on receipts", *CATEGORIES.values()],
+        rows, {1: DAY, 2: DAY, **money_columns},
+    )
+
+
+def safe_name(text):
+    """Return text safe to use in a file or folder name on any computer."""
+    return re.sub(r'[\\/:*?"<>|\s]+', " ", text).strip()
+
+
+def receipt_file(expense):
+    """Return where an expense's receipt photo goes in the zip, like "Receipts/2026-12-14 Screwfix 7.jpg"."""
+    return f"Receipts/{expense.spent_on:%Y-%m-%d} {safe_name(expense.shop) or 'Receipt'} {expense.id}.jpg"
+
+
 def photo_folder(job):
     """Return a folder name for a job's photos, like "J4 Mrs Jones", safe on any computer."""
-    name = re.sub(r'[\\/:*?"<>|\s]+', " ", job.customer_name).strip()
-    return f"{job_label(job.number)} {name}".strip()
+    return f"{job_label(job.number)} {safe_name(job.customer_name)}".strip()
 
 
-def make_bundle(spreadsheet, spreadsheet_name, jobs, photos):
-    """Return a zip of the spreadsheet plus every job photo, in a folder per job.
+def make_bundle(spreadsheet, spreadsheet_name, jobs, photos, receipts=()):
+    """Return a zip of the spreadsheet plus every job photo, in a folder per job, and every receipt photo.
 
-    photos is (job id, JPEG bytes) pairs from photos_for() in database.py. The photos are
-    already squashed JPEGs, so they're stored as they are rather than squashed again.
+    photos is (job id, JPEG bytes) pairs from photos_for() in database.py, and receipts is
+    (expense, JPEG bytes) pairs from receipt_photos_for(). The photos are already squashed
+    JPEGs, so they're stored as they are rather than squashed again.
     """
     folders = {job.id: photo_folder(job) for job in jobs}
     buffer = BytesIO()
@@ -131,4 +185,6 @@ def make_bundle(spreadsheet, spreadsheet_name, jobs, photos):
         for job_id, data in photos:
             counts[job_id] = counts.get(job_id, 0) + 1
             bundle.writestr(f"Job photos/{folders.get(job_id, 'Other')}/{counts[job_id]}.jpg", data)
+        for expense, data in receipts:
+            bundle.writestr(receipt_file(expense), data)
     return buffer.getvalue()

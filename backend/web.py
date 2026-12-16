@@ -1602,9 +1602,11 @@ def download(request: Request):
     spreadsheet = make_export(data, client.markup_percent)
     name = f"ask-jack-{uk_now(now_utc()):%Y-%m-%d}"
     photos = database.photos_for(client.id)
-    if photos:
-        # Job photos are theirs too, so they come in a zip alongside the spreadsheet.
-        content, media_type, filename = make_bundle(spreadsheet, f"{name}.xlsx", data["jobs"], photos), "application/zip", f"{name}.zip"
+    receipts = database.receipt_photos_for(client.id)
+    if photos or receipts:
+        # Job and receipt photos are theirs too, so they come in a zip alongside the spreadsheet.
+        content = make_bundle(spreadsheet, f"{name}.xlsx", data["jobs"], photos, receipts)
+        media_type, filename = "application/zip", f"{name}.zip"
     else:
         content, media_type, filename = spreadsheet, XLSX, f"{name}.xlsx"
     # attachment tells the browser to save the file rather than try to show it.
