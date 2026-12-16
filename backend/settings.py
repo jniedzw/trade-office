@@ -47,6 +47,9 @@ WHATSAPP_OWED_BUTTONS = os.environ.get("WHATSAPP_OWED_BUTTONS")
 # Asks the owner whether to chase a quote nobody's answered. Approved by Meta, since Jack messages first.
 # Without it Jack doesn't ask, but NUDGE Q12 still works.
 WHATSAPP_NUDGE_TEMPLATE = os.environ.get("WHATSAPP_NUDGE_TEMPLATE")
+# Asks the owner whether to remind a customer whose yearly check (like a gas safety check) is due.
+# Approved by Meta, since Jack messages first. Without it Jack doesn't ask, but DUE still works.
+WHATSAPP_YEARLY_TEMPLATE = os.environ.get("WHATSAPP_YEARLY_TEMPLATE")
 # Optional: lets Jack understand voice notes. Without it, he asks for them to be typed.
 ASSEMBLYAI_API_KEY = os.environ.get("ASSEMBLYAI_API_KEY")
 # Optional: the menu's three groups, from create_button_templates.py.

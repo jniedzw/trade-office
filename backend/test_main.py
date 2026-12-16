@@ -84,6 +84,7 @@ def use_fakes(monkeypatch, tmp_path, active=True, failing=()):
     monkeypatch.setattr(settings, "WHATSAPP_ACCEPTED_TEMPLATE", None)
     monkeypatch.setattr(settings, "WHATSAPP_MONTHLY_TEMPLATE", None)
     monkeypatch.setattr(settings, "WHATSAPP_NUDGE_TEMPLATE", None)
+    monkeypatch.setattr(settings, "WHATSAPP_YEARLY_TEMPLATE", None)
     for group in ("JOBS", "MONEY", "MORE"):
         monkeypatch.setattr(settings, f"WHATSAPP_{group}_MENU", None)
     # WhatsApp replies are kept in sent_whatsapp instead of going to Twilio.
