@@ -542,3 +542,11 @@ def test_the_job_page_has_no_yearly_part_on_pro_and_never_reaches_another_client
     web.post("/jobs/1/yearly", data={"kind": "gas"}, headers=cookie)
     assert database.yearly_for_job(2, their_job) is None
     assert web.post("/jobs/1/yearly", data={"kind": "gas"}).status_code == 401
+
+
+def test_done_keeps_eicr_in_capitals(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.set_plan(1, "plus")
+    database.save_job(1, "Mr Ali", "EICR for rental flat", customer_phone=CUSTOMER)
+
+    assert "EICRs come round every year" in say("DONE J1")

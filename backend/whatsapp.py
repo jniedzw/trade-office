@@ -2003,7 +2003,8 @@ def done_reply(client, details):
     # Gas safety checks, boiler services and EICRs come round every year: offer to remember it.
     kind = yearly.kind_for(job.work)
     if kind and plan_includes(client.plan, "plus") and yearly_for_job(client.id, job.id) is None:
-        text += (f" {yearly.KINDS[kind].capitalize()}s come round every year: send YEARLY {job_label(job.number)} "
+        name = yearly.KINDS[kind]
+        text += (f" {name[:1].upper() + name[1:]}s come round every year: send YEARLY {job_label(job.number)} "
                  f"and I'll ask you about reminding {job.customer_name} next time (add OK if they're happy to get a text).")
     details = get_business_details(client.id)
     if details and details.review_link and any(q.review_ok for q in quotes_for_job(job.id)):
