@@ -469,3 +469,77 @@ def test_export_reminds_them_to_keep_their_own_copy_of_tax_records(monkeypatch, 
 
     assert whatsapp.KEEP_YOUR_RECORDS in say("EXPORT")
     assert "at least 5 years after the 31 January deadline" in whatsapp.KEEP_YOUR_RECORDS
+
+
+# The Expenses list on My page's Money tab.
+
+from test_web import add_other_client, as_cookie, client as web, log_in  # noqa: E402
+
+
+def two_clients_with_expenses():
+    """Client 1 (Pro Plus) with a Screwfix receipt and photo; client 2 with one of their own. Returns their IDs."""
+    database.set_plan(1, "plus")
+    mine = database.save_expense(1, TODAY, "Screwfix", 4250, "materials", vat_pence=708,
+                                 photo_id=database.hold_receipt_photo(1, a_jpeg()))
+    add_other_client()
+    database.set_plan(2, "plus")
+    theirs = database.save_expense(2, TODAY, "Their Shop", 31337, "materials",
+                                   photo_id=database.hold_receipt_photo(2, a_jpeg()))
+    return mine, theirs
+
+
+def test_the_expenses_list_is_pro_plus_only(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+
+    assert "show=expenses" not in web.get("/money", headers=cookie).text
+    database.set_plan(1, "plus")
+    assert 'href="/money?show=expenses"' in web.get("/money", headers=cookie).text
+
+
+def test_the_expenses_list_shows_only_the_clients_own(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    mine, theirs = two_clients_with_expenses()
+
+    text = web.get("/money?show=expenses", headers=as_cookie(log_in())).text
+
+    assert "Screwfix" in text and "£42.50" in text and "VAT £7.08" in text
+    assert "Their Shop" not in text and "313.37" not in text
+    assert "doesn&#39;t send anything to HMRC" in text or "doesn't send anything to HMRC" in text
+    # Opened in the viewer, so the address is encoded.
+    assert f"file=%2Fexpenses%2F{mine}%2Fphoto.jpg" in text
+    assert "Download all my data gives you every expense and receipt photo. Keep a copy" in text
+
+
+def test_a_receipt_photo_only_opens_for_its_owner(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    mine, theirs = two_clients_with_expenses()
+    cookie = as_cookie(log_in())
+
+    response = web.get(f"/expenses/{mine}/photo.jpg", headers=cookie)
+    assert response.status_code == 200 and response.headers["content-type"] == "image/jpeg"
+    assert web.get(f"/expenses/{theirs}/photo.jpg", headers=cookie).status_code == 404
+    assert web.get(f"/expenses/{mine}/photo.jpg").status_code == 401
+
+
+def test_an_expense_can_be_deleted_but_never_another_clients(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    mine, theirs = two_clients_with_expenses()
+    cookie = as_cookie(log_in())
+
+    response = web.post(f"/expenses/{mine}/delete", headers=cookie, follow_redirects=False)
+    web.post(f"/expenses/{theirs}/delete", headers=cookie, follow_redirects=False)
+
+    assert response.headers["location"] == "/money?show=expenses&did=expense_deleted&n=0"
+    assert database.expenses_for(1) == []
+    assert len(database.expenses_for(2)) == 1
+    assert web.post(f"/expenses/{mine}/delete").status_code == 401
+
+
+def test_a_receipt_opens_in_the_viewer(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    mine, _ = two_clients_with_expenses()
+
+    response = web.get(f"/view?file=/expenses/{mine}/photo.jpg&name=Receipt", headers=as_cookie(log_in()))
+
+    assert response.status_code == 200

@@ -1731,11 +1731,8 @@ def export_reply(client):
     return Reply(text, link)
 
 
-# Jack keeps receipts while they're a client; when they leave, everything is deleted. So it's the
-# tradesperson's own copy that HMRC's time limit applies to.
 KEEP_YOUR_RECORDS = (
-    "Your expenses are in it too, and your receipt photos come with Download my data on My page. "
-    "Keep a copy: HMRC asks you to keep records for at least 5 years after the 31 January deadline for that tax year."
+    "Your expenses are in it too, and your receipt photos come with Download my data on My page. " + expenses.KEEP_A_COPY
 )
 
 

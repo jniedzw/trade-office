@@ -12,6 +12,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 import database
+import expenses
 import settings
 import ai
 from ai import to_penny
@@ -135,6 +136,7 @@ def flash_for(request):
         "quote_deleted": "Quote deleted.",
         "photos_added": f"{number} photo{'' if number == 1 else 's'} added.",
         "photo_deleted": "Photo deleted.",
+        "expense_deleted": "Expense deleted.",
         "photo_bad": "That photo didn't work. Try a JPG or PNG from your camera.",
         "photos_full": f"A job can have {job_photos.MAX_PER_JOB} photos. Delete one to add another.",
         "customer_deleted": "Customer deleted, with their jobs and quotes.",
@@ -935,7 +937,10 @@ def money_page(request: Request, show: str = "outstanding"):
     client = logged_in_client(request)
     if client is None:
         return logged_out(request)
-    show = show if show in MONEY_VIEWS or show == "overdue" else "outstanding"
+    # Expenses are Pro Plus, so only Pro Plus clients get their list.
+    plus = plan_includes(client.plan, "plus")
+    views = {**MONEY_VIEWS, "expenses": "Expenses"} if plus else MONEY_VIEWS
+    show = show if show in views or show == "overdue" else "outstanding"
     figures = money_figures(client)
     days_to_pay, now = figures["days_to_pay"], now_utc()
     # Overdue is decided once, in money_figures, so the totals and the list always agree.
@@ -972,12 +977,54 @@ def money_page(request: Request, show: str = "outstanding"):
     quotes = [(quote, customer_id(quote.customer_name)) for quote in open_quotes(client.id)]
     lists = {"outstanding": unpaid, "overdue": [row for row in unpaid if row["overdue"]], "paid": paid}
     counts = {"outstanding": len(unpaid), "overdue": len(lists["overdue"]), "paid": len(paid), "quotes": len(quotes)}
+    spending = expense_rows(client) if plus else None
+    if spending:
+        counts["expenses"] = len(spending["rows"])
     return page(
-        request, "money.html", client=client, tab="money", show=show, views=MONEY_VIEWS, counts=counts,
-        rows=lists.get(show, []), quotes=quotes, figures=figures, back=f"/money?show={show}",
+        request, "money.html", client=client, tab="money", show=show, views=views, counts=counts,
+        rows=lists.get(show, []), quotes=quotes, figures=figures, back=f"/money?show={show}", spending=spending,
         money=money, invoice_label=invoice_label, quote_label=quote_label,
         day_name=lambda moment: day_name(to_uk(moment)),
     )
+
+
+def expense_rows(client):
+    """Return the Expenses list for Money, newest first, and this tax quarter's figures."""
+    data = everything_for(client.id)
+    rows = [
+        {"id": expense.id, "day": short_date(expense.spent_on), "shop": expense.shop or "No shop given",
+         "category": expenses.CATEGORIES.get(expense.category, "Other"), "pence": expense.total_pence,
+         "vat_pence": expense.vat_pence, "photo": expense.id in data["receipt_ids"]}
+        for expense in reversed(data["expenses"])
+    ]
+    start, end = expenses.quarter_for(uk_now(now_utc()).date())
+    return {
+        "rows": rows, "quarter": expenses.quarter_name(start), "quarter_dates": f"{short_date(start)} to {short_date(end - timedelta(days=1))}",
+        "figures": expenses.quarter_figures(client.id, start, end), "not_hmrc": expenses.NOT_HMRC,
+        "keep": "Download all my data gives you every expense and receipt photo. " + expenses.KEEP_A_COPY,
+    }
+
+
+@router.get("/expenses/{expense_id}/photo.jpg")
+def receipt_photo(request: Request, expense_id: int):
+    """A receipt photo, only for the tradesperson it belongs to."""
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    photo = database.receipt_photo_for(client.id, expense_id)
+    if photo is None:
+        return Response(status_code=404)
+    return Response(photo, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+
+@router.post("/expenses/{expense_id}/delete")
+def delete_expense(request: Request, expense_id: int):
+    """Delete an expense saved by mistake, with its photo. Only the client's own."""
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    database.delete_expense(client.id, expense_id)
+    return back_to("/money?show=expenses", "expense_deleted")
 
 
 # How the Jobs tab splits jobs up, by their status.
@@ -1460,7 +1507,7 @@ def pdf_response(pdf, filename):
 
 # What the viewer will show: only the logged-in tradesperson's own PDFs and job photos,
 # which check the login themselves.
-VIEWABLE_PDF = re.compile(r"/(my/(quotes|invoices)/\d+|settings/preview)\.pdf|/jobs/\d+/photos/\d+\.jpg")
+VIEWABLE_PDF = re.compile(r"/(my/(quotes|invoices)/\d+|settings/preview)\.pdf|/jobs/\d+/photos/\d+\.jpg|/expenses/\d+/photo\.jpg")
 
 
 @router.get("/view", response_class=HTMLResponse)
@@ -1516,7 +1563,7 @@ def back_to(where, did, number=0):
     if not (
         where in ("/me", "/money", "/jobs", "/customers", "/settings", "/prices", "/new/quote", "/new/job", "/new/invoice")
         or re.fullmatch(r"/(customers|jobs|quote)/\d+", where)
-        or re.fullmatch(r"/money\?show=(outstanding|overdue|paid|quotes)", where)
+        or re.fullmatch(r"/money\?show=(outstanding|overdue|paid|quotes|expenses)", where)
     ):
         where = "/me"
     joiner = "&" if "?" in where else "?"

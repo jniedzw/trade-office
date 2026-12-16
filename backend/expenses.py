@@ -35,6 +35,9 @@ CATEGORY_WORDS = {
 }
 
 NOT_HMRC = "Jack keeps these records for you and your accountant. He doesn't send anything to HMRC."
+# Jack keeps receipts while they're a client; when they leave, everything is deleted. So it's the
+# tradesperson's own copy that HMRC's time limit applies to.
+KEEP_A_COPY = "Keep a copy: HMRC asks you to keep records for at least 5 years after the 31 January deadline for that tax year."
 
 EXPENSE_HELP = (
     "To save a receipt, send a photo of it with the caption RECEIPT. Or type it, like:\n"
