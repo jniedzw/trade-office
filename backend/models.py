@@ -237,6 +237,41 @@ class JobPhoto(SQLModel, table=True):
     time: datetime = Field(default_factory=now_utc)
 
 
+class Expense(SQLModel, table=True):
+    """One receipt or bill a Pro Plus client has saved, for their tax records.
+
+    Only saved once the tradesperson typed it themselves, or said YES to what Jack read off a photo.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    client_id: int = Field(foreign_key="client.id", index=True)
+    # The day on the receipt, which decides which tax quarter it's in.
+    spent_on: date = Field(index=True)
+    # Where it was bought, like "Screwfix".
+    shop: str
+    # Whole pence, like quotes. The total includes any VAT.
+    total_pence: int
+    # The VAT shown on the receipt, or 0 if it doesn't show any.
+    vat_pence: int = 0
+    # One of the keys in expenses.CATEGORIES, like "materials".
+    category: str
+    time: datetime = Field(default_factory=now_utc)
+
+
+class ReceiptPhoto(SQLModel, table=True):
+    """A photo of a receipt, cleaned like job photos by photos.py (smaller, location removed).
+
+    Held with no expense_id while Jack waits for YES, and deleted after a day if YES never comes.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    client_id: int = Field(foreign_key="client.id", index=True)
+    # Not a foreign key, like JobPhoto.job_id, so deleting a client can take tables in any order.
+    expense_id: int | None = Field(default=None, index=True)
+    data: bytes = Field(sa_column=Column(LargeBinary, nullable=False))
+    time: datetime = Field(default_factory=now_utc)
+
+
 class SetupFormId(SQLModel, table=True):
     """A photo of a new customer's ID, sent with their setup form, for registering their Twilio number.
 

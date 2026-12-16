@@ -47,6 +47,7 @@ from models import (  # noqa: F401  (kept here so `from database import Job` sti
     Call,
     Client,
     Customer,
+    Expense,
     HeldForward,
     HeldPhoto,
     Invoice,
@@ -60,6 +61,7 @@ from models import (  # noqa: F401  (kept here so `from database import Job` sti
     PriceItem,
     Quote,
     QuoteLine,
+    ReceiptPhoto,
     SetupForm,
     SkipNumber,
     UndoStep,
@@ -1440,6 +1442,105 @@ def remove_job_photos(session, job_id):
     session.exec(delete(JobPhoto).where(JobPhoto.job_id == job_id))
 
 
+# Receipts and expenses (Pro Plus). expenses.py has the categories and the tax quarters.
+
+
+def hold_receipt_photo(client_id, data):
+    """Keep a cleaned receipt photo while Jack waits for YES, and return its ID."""
+    with Session(engine) as session:
+        row = ReceiptPhoto(client_id=client_id, data=data)
+        session.add(row)
+        session.commit()
+        return row.id
+
+
+def forget_receipt_photo(client_id, photo_id):
+    """Delete a held receipt photo the tradesperson didn't want saved."""
+    with Session(engine) as session:
+        session.exec(
+            delete(ReceiptPhoto).where(
+                ReceiptPhoto.id == photo_id, ReceiptPhoto.client_id == client_id, ReceiptPhoto.expense_id == None  # noqa: E711
+            )
+        )
+        session.commit()
+
+
+def save_expense(client_id, spent_on, shop, total_pence, category, vat_pence=0, photo_id=None):
+    """Save an expense and return its ID. A held photo of this client's is kept with it."""
+    with Session(engine) as session:
+        expense = Expense(
+            client_id=client_id, spent_on=spent_on, shop=shop, total_pence=total_pence,
+            vat_pence=vat_pence, category=category,
+        )
+        session.add(expense)
+        session.flush()
+        photo = session.get(ReceiptPhoto, photo_id) if photo_id else None
+        if photo is not None and photo.client_id == client_id and photo.expense_id is None:
+            photo.expense_id = expense.id
+            session.add(photo)
+        session.commit()
+        return expense.id
+
+
+def expenses_for(client_id, start=None, end=None):
+    """Return a client's expenses, oldest first: those from start up to (not including) end, if given."""
+    with Session(engine) as session:
+        statement = select(Expense).where(Expense.client_id == client_id)
+        if start is not None:
+            statement = statement.where(Expense.spent_on >= start)
+        if end is not None:
+            statement = statement.where(Expense.spent_on < end)
+        return session.exec(statement.order_by(Expense.spent_on, Expense.id)).all()
+
+
+def get_expense(client_id, expense_id):
+    """Return this client's expense, or None."""
+    with Session(engine) as session:
+        expense = session.get(Expense, expense_id)
+        return expense if expense and expense.client_id == client_id else None
+
+
+def delete_expense(client_id, expense_id):
+    """Delete one of this client's expenses and its photo. Return True if it went."""
+    with Session(engine) as session:
+        expense = session.get(Expense, expense_id)
+        if expense is None or expense.client_id != client_id:
+            return False
+        session.exec(delete(ReceiptPhoto).where(ReceiptPhoto.expense_id == expense_id))
+        session.delete(expense)
+        session.commit()
+        return True
+
+
+def receipt_photo_for(client_id, expense_id):
+    """Return the JPEG of this client's receipt for an expense, or None."""
+    with Session(engine) as session:
+        return session.exec(
+            select(ReceiptPhoto.data).where(ReceiptPhoto.client_id == client_id, ReceiptPhoto.expense_id == expense_id)
+        ).first()
+
+
+def receipt_photos_for(client_id):
+    """Return every saved receipt photo of a client as (expense, JPEG bytes), oldest first."""
+    with Session(engine) as session:
+        return session.exec(
+            select(Expense, ReceiptPhoto.data)
+            .where(ReceiptPhoto.expense_id == Expense.id, Expense.client_id == client_id)
+            .order_by(Expense.spent_on, Expense.id)
+        ).all()
+
+
+def paid_invoices_between(client_id, start, end):
+    """Return a client's invoices paid from start up to end (both UTC), as (invoice, quote), oldest first."""
+    with Session(engine) as session:
+        return session.exec(
+            select(Invoice, Quote)
+            .where(Invoice.quote_id == Quote.id, Invoice.client_id == client_id)
+            .where(Invoice.paid_at >= start, Invoice.paid_at < end)
+            .order_by(Invoice.paid_at)
+        ).all()
+
+
 def quotes_for_job(job_id):
     """Return every quote made for a job."""
     with Session(engine) as session:
@@ -1756,6 +1857,8 @@ def delete_expired(now):
         # Normally gone when James adds them as a client; this catches any left behind.
         ("setupformid", SetupFormId, SetupFormId.time < now - timedelta(days=ID_DAYS)),
         ("misunderstood", Misunderstood, Misunderstood.time < now - timedelta(days=MISUNDERSTOOD_DAYS)),
+        # A receipt photo nobody said YES to. Saved ones have an expense_id and stay.
+        ("receiptphoto", ReceiptPhoto, (ReceiptPhoto.expense_id == None) & (ReceiptPhoto.time < now - timedelta(days=1))),  # noqa: E711
     ]
     counts = {}
     with Session(engine) as session:
