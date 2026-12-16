@@ -271,3 +271,177 @@ def test_jack_only_asks_about_each_clients_own_customers(monkeypatch, tmp_path):
 
     assert sorted((to, gaps["1"]) for to, _, gaps in sent) == sorted(
         [(database.get_client(1).owner_mobile, "Mrs Jones"), ("+447700900222", "Mr Smith")])
+
+
+# On WhatsApp: YEARLY, DUE, the hint after DONE and the morning briefing.
+
+import whatsapp  # noqa: E402
+from quotes import uk_date  # noqa: E402
+from test_main import OWNER  # noqa: E402
+
+
+def say(text):
+    """Send Jack a WhatsApp message from the test client and return his words."""
+    return whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", text).text
+
+
+def done_gas_job(name="Mrs Jones", phone=CUSTOMER):
+    """Save and finish a gas safety check for a customer, and return the job's ID."""
+    job_id = database.save_job(1, name, "Gas safety check", customer_phone=phone)
+    database.mark_job_done(job_id)
+    return job_id
+
+
+def test_yearly_and_due_are_pro_plus_only(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.set_plan(1, "pro")
+    done_gas_job()
+
+    assert say("YEARLY J1 gas") == yearly.PLUS_ONLY
+    assert say("DUE") == yearly.PLUS_ONLY
+
+
+def test_yearly_marks_a_done_job_with_the_trades_word_for_consent(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.set_plan(1, "plus")
+    job_id = done_gas_job()
+
+    reply = say("YEARLY J1 gas OK")
+
+    check = database.yearly_for_job(1, job_id)
+    assert check.kind == "gas" and check.customer_ok is True
+    assert reply.startswith(f"Saved: Mrs Jones's gas safety check (J1) is yearly, next due {uk_date(check.due_on)}. ")
+    assert "Mrs Jones has agreed to a reminder text." in reply
+
+
+def test_yearly_by_name_without_ok_says_how_to_record_consent(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.set_plan(1, "plus")
+    done_gas_job()
+
+    reply = say("YEARLY Mrs Jones")
+
+    assert "gas safety check (J1) is yearly" in reply
+    assert "once they have, send YEARLY J1 OK" in reply
+
+
+def test_yearly_off_stops_it(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.set_plan(1, "plus")
+    job_id = done_gas_job()
+    say("YEARLY J1 gas")
+
+    assert say("YEARLY J1 OFF") == "OK, no yearly reminder for Mrs Jones (J1)."
+    assert database.yearly_for_job(1, job_id) is None
+
+
+def test_yearly_without_a_job_gets_help(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.set_plan(1, "plus")
+
+    assert say("YEARLY") == yearly.YEARLY_HELP
+    assert say("YEARLY J9 gas") == "There's no job J9 for Test Plumbing."
+
+
+def test_done_offers_yearly_for_a_gas_safety_check(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.set_plan(1, "plus")
+    database.save_job(1, "Mrs Jones", "Gas safety check", customer_phone=CUSTOMER)
+
+    reply = say("DONE J1")
+
+    assert "Gas safety checks come round every year: send YEARLY J1" in reply
+    database.set_plan(1, "pro")
+    database.save_job(1, "Mr Ali", "Gas safety check", customer_phone=CUSTOMER)
+    assert "YEARLY" not in say("DONE J2")
+
+
+def due_in(days, name="Mrs Jones", ok=True, phone=CUSTOMER):
+    """Mark a done gas job yearly, due this many days from today (UK), and return the check's ID."""
+    job_id = done_gas_job(name, phone)
+    today = whatsapp.uk_now(database.now_utc()).date()
+    return database.set_yearly(1, job_id, "gas", "gas safety check", today + timedelta(days=days), customer_ok=ok)
+
+
+def test_due_lists_whats_coming_and_texts_the_ones_picked(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    texts = catch_texts(monkeypatch)
+    database.set_plan(1, "plus")
+    due_in(20, "Mrs Jones")
+    due_in(25, "Mr Ali", ok=False)
+    due_in(30, "Ms Khan", phone="+447700900555")
+    due_in(200, "Far Away")
+
+    listing = say("DUE")
+
+    assert listing.startswith("Yearly checks due soon:\n1. Mrs Jones, gas safety check, due ")
+    assert "2. Mr Ali, gas safety check" in listing and "hasn't agreed to reminder texts" in listing
+    assert "Far Away" not in listing
+    assert listing.endswith("Reply with the numbers to text a reminder, like 1 3, or ALL.")
+
+    reply = say("1 2")
+
+    assert reply.startswith("Reminder texted to Mrs Jones.\nNot texted:\nMr Ali: hasn't agreed")
+    assert [to for to, _ in texts] == [CUSTOMER]
+
+
+def test_due_all_and_never_twice(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    texts = catch_texts(monkeypatch)
+    database.set_plan(1, "plus")
+    due_in(20, "Mrs Jones")
+    due_in(30, "Ms Khan", phone="+447700900555")
+    say("DUE")
+
+    assert say("all") == "Reminder texted to Mrs Jones, Ms Khan."
+    # Both sent, so they're off the list.
+    assert say("DUE").startswith("Nothing yearly is due")
+    assert len(texts) == 2
+
+
+def test_the_button_sends_one_but_not_another_clients(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    texts = catch_texts(monkeypatch)
+    database.set_plan(1, "plus")
+    mine = due_in(20)
+    other = second_client()
+    theirs = database.set_yearly(other, database.save_job(other, "Mr Smith", "Boiler", customer_phone="+447700900444"),
+                                 "boiler", "boiler service", date(2027, 1, 1), customer_ok=True)
+
+    assert say(f"DUE SEND {theirs}") == "I couldn't find that yearly check. Send DUE to see what's due."
+    assert say(f"DUE SEND {mine}") == "Reminder texted to Mrs Jones."
+    assert say(f"DUE SEND {mine}") == "Not texted:\nMrs Jones: already reminded"
+    assert [to for to, _ in texts] == [CUSTOMER]
+
+
+def test_an_answer_that_isnt_numbers_texts_nobody(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    texts = catch_texts(monkeypatch)
+    database.set_plan(1, "plus")
+    due_in(20)
+    say("DUE")
+
+    assert say("not yet thanks") == "OK, I won't text anyone. Send DUE to see the list again."
+    assert texts == []
+
+
+def test_the_briefing_mentions_yearly_checks_due(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.set_plan(1, "plus")
+    due_in(20)
+
+    assert "1 yearly check due soon, like gas safety checks. Send DUE to see." in say("hi")
+
+
+def test_a_routed_yearly_is_checked_first(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.set_plan(1, "plus")
+    job_id = done_gas_job()
+    monkeypatch.setattr(whatsapp, "route_message", lambda message: ("YEARLY", "Mrs Jones gas OK"))
+
+    question = say("mrs jones gas check is every year, she's happy for a text")
+
+    assert question == "Just to check, you'd like me to set up a yearly reminder: Mrs Jones gas OK? Reply YES and I'll do it."
+    assert database.yearly_for_job(1, job_id) is None
+    say("yes")
+    assert database.yearly_for_job(1, job_id).customer_ok is True

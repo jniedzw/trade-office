@@ -13,6 +13,7 @@ from typing import NamedTuple
 import ai
 import expenses
 import export
+import yearly
 import settings
 from ai import (
     change_quote, read_booking, read_enquiry, read_invoice_details, read_job, read_price_list, read_quote,
@@ -106,6 +107,11 @@ from database import (
     save_expense,
     forget_receipt_photo,
     hold_receipt_photo,
+    remove_yearly,
+    set_yearly,
+    yearly_for_job,
+    get_yearly,
+    yearly_consent,
 )
 from details_form import check_details
 from photos import clean_photo
@@ -185,6 +191,10 @@ def briefing(client):
         late = sum(1 for invoice in invoices if days_overdue(client, invoice) > 0)
         total = money(sum(invoice["total_pence"] for invoice in invoices))
         lines.append(f"{total} owed to you" + (f", {late} overdue." if late else "."))
+    if plan_includes(client.plan, "plus"):
+        due = yearly.due_soon(client.id, now.date())
+        if due:
+            lines.append(f"{len(due)} yearly check{'s' if len(due) > 1 else ''} due soon, like gas safety checks. Send DUE to see.")
     return "\n".join(lines)
 
 
@@ -727,6 +737,8 @@ def answer_question(client, question, answer, card_name=""):
     if asked == "enquiry_contact":
         # And here the job's ID.
         return enquiry_contact_answer(client, quote_id, f"{card_name} {answer}".strip())
+    if asked.startswith("yearly_send:"):
+        return due_answer(client, asked.removeprefix("yearly_send:"), answer)
     if asked.startswith("expense:"):
         return expense_answer(client, asked.removeprefix("expense:"), answer)
     if asked.startswith("setup_details:"):
@@ -1845,6 +1857,115 @@ def tax_reply(client, details):
     return Reply(expenses.quarter_text(client.id, details, uk_now(now_utc()).date()))
 
 
+# Yearly checks (Pro Plus), like gas safety checks. yearly.py has the rules.
+
+# Every job but a cancelled one can be a yearly one: usually it's already done.
+NOT_CANCELLED = ("logged", "quoted", "booked", "done", "invoiced", "paid")
+
+
+def find_yearly_job(client, ref, kind):
+    """Find the job YEARLY means: by number, or the customer's newest job, one of that kind if there is one."""
+    number = read_number(ref, ("JOB", "J"))
+    if number is not None:
+        job = get_job_by_number(client.id, number)
+        return job, (None if job else Reply(f"There's no job {job_label(number)} for {client.business_name}."))
+    jobs = jobs_for_customer(client.id, ref, statuses=NOT_CANCELLED)
+    if not jobs:
+        return None, Reply(f"There's no job for {ref}.")
+    matching = [job for job in jobs if kind and yearly.kind_for(job.work) == kind]
+    return (matching or jobs)[0], None
+
+
+def yearly_reply(client, details):
+    """Mark a job as one that comes round every year, like YEARLY J4 gas OK, or stop it with OFF."""
+    if not plan_includes(client.plan, "plus"):
+        return Reply(yearly.PLUS_ONLY)
+    read = yearly.read_yearly(details)
+    if read is None:
+        return Reply(yearly.YEARLY_HELP)
+    job, problem = find_yearly_job(client, read["ref"], read["kind"])
+    if problem:
+        return problem
+    label = job_label(job.number)
+    if read["off"]:
+        removed = remove_yearly(client.id, job.id)
+        return Reply(f"OK, no yearly reminder for {job.customer_name} ({label})." if removed
+                     else f"{job.customer_name}'s job ({label}) isn't a yearly one.")
+    kind = read["kind"] or yearly.kind_for(job.work) or "other"
+    what = yearly.name_for(kind, read["what"], job)
+    due_on = yearly.due_date(job, uk_now(now_utc()).date())
+    check = get_yearly(client.id, set_yearly(client.id, job.id, kind, what, due_on, customer_ok=read["ok"]))
+    text = (f"Saved: {job.customer_name}'s {what} ({label}) is yearly, next due {uk_date(due_on)}. "
+            f"I'll ask you about texting them a reminder about a month before.")
+    if yearly_consent(check):
+        return Reply(text + f" {job.customer_name} has agreed to a reminder text.")
+    return Reply(text + f" I'll only text {job.customer_name} if they agree: once they have, send YEARLY {label} OK.")
+
+
+def due_line(client, number, check, today):
+    """Return one yearly check for the DUE list, like "1. Mrs Jones, gas safety check, due 14 Jan 2028"."""
+    job = get_job(check.job_id)
+    problem = yearly.why_not(client, check, job) if job else "that job's gone"
+    due = f"{check.due_on.day} {check.due_on:%b %Y}"
+    late = " (overdue)" if check.due_on < today else ""
+    return f"{number}. {job.customer_name if job else 'Unknown'}, {check.what}, due {due}{late}" + (f": {problem}" if problem else "")
+
+
+def due_reply(client, details):
+    """List the yearly checks due soon, to pick which customers to text. DUE SEND 7 texts one (the button)."""
+    if not plan_includes(client.plan, "plus"):
+        return Reply(yearly.PLUS_ONLY)
+    words = details.split()
+    if len(words) == 2 and words[0].upper() == "SEND" and words[1].isdigit():
+        check = get_yearly(client.id, int(words[1]))
+        if check is None:
+            return Reply("I couldn't find that yearly check. Send DUE to see what's due.")
+        return send_yearly_replies(client, [check])
+    today = uk_now(now_utc()).date()
+    checks = yearly.due_soon(client.id, today)
+    if not checks:
+        return Reply("Nothing yearly is due in the next two months. " + yearly.YEARLY_HELP.split("\n")[0])
+    lines = [due_line(client, number, check, today) for number, check in enumerate(checks, start=1)]
+    text = "Yearly checks due soon:\n" + "\n".join(lines)
+    can_text = [check for check in checks if get_job(check.job_id) and not yearly.why_not(client, check, get_job(check.job_id))]
+    if not can_text:
+        return Reply(text)
+    ask_question(client.id, "yearly_send:" + json.dumps([check.id for check in checks]), 0)
+    return Reply(text + "\n\nReply with the numbers to text a reminder, like 1 3, or ALL.")
+
+
+def due_answer(client, payload, answer):
+    """Text reminders to the customers picked from the DUE list, by number or ALL."""
+    checks = [check for check in (get_yearly(client.id, check_id) for check_id in json.loads(payload)) if check]
+    words = answer.upper().replace(",", " ").split()
+    if words == ["ALL"]:
+        picked = checks
+    elif words and all(word.isdigit() and 1 <= int(word) <= len(checks) for word in words):
+        picked = [checks[int(word) - 1] for word in dict.fromkeys(words)]
+    else:
+        return Reply("OK, I won't text anyone. Send DUE to see the list again.")
+    return send_yearly_replies(client, picked)
+
+
+def send_yearly_replies(client, checks):
+    """Text each picked customer their yearly reminder, and say who was and wasn't texted."""
+    sent, not_sent = [], []
+    for check in checks:
+        job = get_job(check.job_id)
+        name = job.customer_name if job else "Unknown"
+        problem = yearly.send_reminder(client, check)
+        if problem:
+            not_sent.append(f"{name}: {problem}")
+        else:
+            sent.append(name)
+    lines = []
+    if sent:
+        lines.append(f"Reminder texted to {', '.join(sent)}.")
+    if not_sent:
+        lines.append("Not texted:\n" + "\n".join(not_sent))
+    return Reply("\n".join(lines))
+
+
 def find_job(client, ref):
     """Find a client's open job from what they typed: a number like J4, or a customer's name.
 
@@ -1879,6 +2000,11 @@ def done_reply(client, details):
     remember(client, f"marking {job.customer_name}'s job done", ("job", job.id, ["status", "done_at"]))
     mark_job_done(job.id)
     text = f"Done: {job.customer_name}, {job.work}. Nice one."
+    # Gas safety checks, boiler services and EICRs come round every year: offer to remember it.
+    kind = yearly.kind_for(job.work)
+    if kind and plan_includes(client.plan, "plus") and yearly_for_job(client.id, job.id) is None:
+        text += (f" {yearly.KINDS[kind].capitalize()}s come round every year: send YEARLY {job_label(job.number)} "
+                 f"and I'll ask you about reminding {job.customer_name} next time (add OK if they're happy to get a text).")
     details = get_business_details(client.id)
     if details and details.review_link and any(q.review_ok for q in quotes_for_job(job.id)):
         text += f" {job.customer_name} said yes to a review request, so I'll text them tomorrow."
@@ -2036,6 +2162,8 @@ COMMANDS = {
     "EXPENSE": lambda client, rest: expense_reply(client, rest),
     "RECEIPT": lambda client, rest: receipt_reply(client, rest),
     "TAX": lambda client, rest: tax_reply(client, rest),
+    "YEARLY": lambda client, rest: yearly_reply(client, rest),
+    "DUE": lambda client, rest: due_reply(client, rest),
 }
 
 
@@ -2392,9 +2520,9 @@ def reply_to(sender, body="", media=(), forwarded=False):
 GREETINGS = {"HI", "HELLO", "HEY", "HIYA", "MORNING", "GOOD", "AFTERNOON", "EVENING", "JACK",
              "MENU", "OPTIONS", "START", "ALRIGHT", "YO", "OK", "OKAY", "THANKS", "CHEERS", "TA"}
 
-# Commands Jack checks before doing from a plain message: ones that text customers, and saving an
-# expense, where the AI may have picked what it's for.
-CHECK_FIRST = {"SEND", "REMIND", "EXPENSE"}
+# Commands Jack checks before doing from a plain message: ones that text customers, saving an
+# expense (the AI may have picked what it's for) and YEARLY (it may say the customer agreed).
+CHECK_FIRST = {"SEND", "REMIND", "EXPENSE", "YEARLY"}
 # Commands that change something UNDO can put back.
 UNDOABLE_COMMANDS = {"PAID", "DONE", "CANCEL", "MOVE", "FINAL", "CHANGE"}
 YES = {"YES", "Y", "YEP", "YEAH", "YUP", "OK", "OKAY", "GO", "SURE", "DO IT"}
@@ -2406,6 +2534,8 @@ def check_first_words(command, details):
         return f"text {details} a reminder to pay" if details else "text everyone overdue a reminder to pay"
     if command == "EXPENSE":
         return f"save this expense: {details}"
+    if command == "YEARLY":
+        return f"set up a yearly reminder: {details}"
     return f"do: {command} {details}".strip()
 
 

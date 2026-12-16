@@ -15,6 +15,7 @@ MENU_GROUPS = {
         ("Book a job", "BOOK", "Put a job in your diary"),
         ("What's on this week", "WEEK", "Your jobs for the next 7 days"),
         ("Job done", "DONE", "Mark a job as finished"),
+        ("Yearly checks due", "DUE", "Gas checks, services and EICRs coming up"),
     ]),
     "MONEY": ("Money", [
         ("Who owes me", "OWED", "Unpaid invoices, oldest first"),
@@ -37,7 +38,7 @@ MENU_CHOICES = [choice for title, choices in MENU_GROUPS.values() for choice in 
 NOT_IN_MENU = [
     "FINAL", "CHANGE", "PRICE", "MARKUP", "ALERTS", "EXPORT",
     "MOVE", "CANCEL", "UNDO", "SEND", "REMIND", "CALL", "PHONE", "ADDRESS", "CUSTOMERS", "JOB", "NOTE", "MENU", "MONTH", "SETUP", "NUDGE", "REMINDERS",
-    "EXPENSE", "TAX",
+    "EXPENSE", "TAX", "YEARLY",
 ]
 
 def group_text(group):
@@ -90,6 +91,8 @@ HELP_TEXT = (
     "RECEIPT with a photo of a receipt, to keep it for your tax records (Pro Plus)\n"
     "EXPENSE Screwfix 42.50 materials, to keep one with no photo\n"
     "TAX for this tax quarter's money in and out, for your accountant (TAX LAST for the one before)\n"
+    "YEARLY J4 gas, YEARLY J4 boiler or YEARLY J4 eicr, for a job that comes round every year. Add OK if the customer's happy to get a reminder text (Pro Plus)\n"
+    "DUE for yearly checks coming up, to text customers a reminder\n"
     "Or just say hi for the menu."
 )
 

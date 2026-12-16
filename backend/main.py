@@ -43,6 +43,7 @@ from export import XLSX, make_export
 from followups import ask_about_chasing, send_appointment_reminders
 from quotes import link_is_valid
 from reviews import send_review_requests
+from yearly import ask_about_yearly
 from summary import send_monthly_summaries
 from sms import delete_old_twilio_records, send_whatsapp_alert
 from weekly import send_weekly_updates
@@ -98,6 +99,8 @@ async def lifespan(app):
     scheduler.add_job(send_appointment_reminders, "interval", hours=1)
     # One reminder about an invoice a week overdue, for those who turned it on.
     scheduler.add_job(chase_overdue_invoices, "interval", hours=1)
+    # About a month before a yearly check is due, ask the owner whether to remind the customer.
+    scheduler.add_job(ask_about_yearly, "interval", hours=1)
     # 9am UK time on the 1st: last month's round-up.
     scheduler.add_job(
         send_monthly_summaries, "cron", day=1, hour=9,
