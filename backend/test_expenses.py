@@ -445,3 +445,15 @@ def test_the_ai_reading_is_checked_in_code(monkeypatch, tmp_path):
     assert answer(category="beer")["category"] == "other"
     future = answer(date="2027-12-14")
     assert future["spent_on"] == today and future["date_read"] is False
+
+
+def test_the_receipt_eval_draws_receipts_and_spots_mistakes(monkeypatch):
+    import eval_receipts
+
+    lines, spent_on, total, vat, category = eval_receipts.CASES[0]
+    assert Image.open(BytesIO(eval_receipts.draw_receipt(lines))).format == "JPEG"
+    right = {"spent_on": spent_on, "shop": "Screwfix", "total_pence": total, "vat_pence": vat, "category": category}
+    monkeypatch.setattr(ai, "read_receipt", lambda today: dict(right))
+    assert eval_receipts.check(lines, spent_on, total, vat, category) == []
+    monkeypatch.setattr(ai, "read_receipt", lambda today: {**right, "total_pence": 1})
+    assert eval_receipts.check(lines, spent_on, total, vat, category) == [f"total 1, wanted {total}"]
