@@ -1563,6 +1563,8 @@ def month_stats(client_id, start, end):
 
         calls = count(Call, Call.time)
         accepted = count(Quote, Quote.accepted_at)
+        # Receipts saved in this time, whatever day is on them.
+        receipts = count(Expense, Expense.time)
         paid = session.exec(
             select(Invoice, Quote).where(Invoice.quote_id == Quote.id, Invoice.client_id == client_id)
             .where(Invoice.paid_at >= start, Invoice.paid_at < end)
@@ -1576,6 +1578,8 @@ def month_stats(client_id, start, end):
             "accepted_pence": sum(quote.total_pence for quote in accepted),
             "paid_pence": sum(quote.total_pence for invoice, quote in paid),
             "reviews": len(count(Job, Job.review_asked_at)),
+            "receipts": len(receipts),
+            "spent_pence": sum(expense.total_pence for expense in receipts),
         }
 
 

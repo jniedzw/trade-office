@@ -142,3 +142,27 @@ def test_starter_clients_can_see_their_month_but_only_calls(monkeypatch, tmp_pat
 
     assert "with Ask Jack:" in text and "Missed calls" in text
     assert "Quotes" not in text
+
+
+def test_pro_plus_round_up_counts_receipts_saved():
+    stats = {"calls": 0, "texted": 0, "jobs": 0, "quotes_sent": 0, "accepted": 0,
+             "accepted_pence": 0, "paid_pence": 0, "reviews": 0, "receipts": 3, "spent_pence": 10250}
+
+    assert summary.summary_line(stats, "plus") == "no missed calls, 3 receipts saved (£102.50)"
+    # Receipts are Pro Plus, so Pro never hears about them.
+    assert summary.summary_line(stats, "pro") == "no missed calls"
+    assert summary.anything_happened(stats)
+
+
+def test_month_counts_this_clients_receipts_only(monkeypatch, tmp_path):
+    from datetime import date
+
+    use_fakes(monkeypatch, tmp_path)
+    database.set_plan(1, "plus")
+    database.save_expense(1, date(2026, 12, 1), "Screwfix", 4250, "materials")
+    other = database.add_client("Other Electrics", "+447700900222", "+447700900333", "Sorry we missed you.", plan="plus")
+    database.save_expense(other, date(2026, 12, 1), "CEF", 9900, "materials")
+
+    text, link, buttons = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "MONTH")
+
+    assert "Receipts saved: 1 (£42.50)" in text
