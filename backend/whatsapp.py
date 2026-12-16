@@ -7,10 +7,11 @@ import json
 import difflib
 import re
 import time
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import NamedTuple
 
 import ai
+import expenses
 import export
 import settings
 from ai import (
@@ -100,6 +101,9 @@ from database import (
     recent_customer,
     save_customer_notes,
     set_customer_phone,
+    get_expense,
+    save_expense,
+    forget_receipt_photo,
 )
 from details_form import check_details
 from photos import clean_photo
@@ -437,11 +441,11 @@ def is_new_command(command):
     to 1300"), so only messages that can't be an answer count as commands.
     """
     words = command.split()
-    if command in ("QUOTES", "INVOICE", "ALERTS ON", "ALERTS OFF", "PRICES", "HELP", "OWED", "PAID", "WEEK", "EXPORT", "PAGE", "DONE", "UNDO", "REMIND", "MONTH", "MONTH LAST", "SETUP"):
+    if command in ("QUOTES", "INVOICE", "ALERTS ON", "ALERTS OFF", "PRICES", "HELP", "OWED", "PAID", "WEEK", "EXPORT", "PAGE", "DONE", "UNDO", "REMIND", "MONTH", "MONTH LAST", "SETUP", "TAX", "TAX LAST"):
         return True
     if words[:1] == ["MENU"]:
         return True
-    if words[:1] in (["QUOTE"], ["LOG"], ["BOOK"], ["PRICES"], ["CALL"], ["PHONE"], ["ADDRESS"], ["CUSTOMERS"], ["NOTE"]):
+    if words[:1] in (["QUOTE"], ["LOG"], ["BOOK"], ["PRICES"], ["CALL"], ["PHONE"], ["ADDRESS"], ["CUSTOMERS"], ["NOTE"], ["EXPENSE"], ["RECEIPT"]):
         return True
     # FINAL Q6, INVOICE Q6, CHANGE Q6 and PAID INV-0244 need a number straight after.
     # A name ("final price 1300") could be part of an answer, so only numbers count here.
@@ -720,6 +724,8 @@ def answer_question(client, question, answer, card_name=""):
     if asked == "enquiry_contact":
         # And here the job's ID.
         return enquiry_contact_answer(client, quote_id, f"{card_name} {answer}".strip())
+    if asked.startswith("expense:"):
+        return expense_answer(client, asked.removeprefix("expense:"), answer)
     if asked.startswith("setup_details:"):
         return save_setup(client, asked.removeprefix("setup_details:"), answer)
     if asked.startswith("confirm:"):
@@ -1720,6 +1726,74 @@ def export_reply(client):
     return Reply(text, link)
 
 
+# Receipts and expenses (Pro Plus). expenses.py reads them and adds them up.
+
+PLUS_ONLY_RECEIPTS = "Saving receipts and tax summaries is part of Pro Plus. To upgrade, email hello@askjack.uk."
+
+
+def expense_reply(client, details):
+    """Save an expense the tradesperson typed, like EXPENSE Screwfix 42.50 materials."""
+    if not plan_includes(client.plan, "plus"):
+        return Reply(PLUS_ONLY_RECEIPTS)
+    read = expenses.read_typed_expense(details, uk_now(now_utc()).date())
+    if isinstance(read, str):
+        return Reply(read)
+    if read["category"] is None:
+        return ask_category(client, read)
+    return save_expense_from(client, read)
+
+
+def expense_payload(read, photo_id=None):
+    """Return an expense waiting for an answer as text, for the question Jack remembers."""
+    return "expense:" + json.dumps({**read, "spent_on": read["spent_on"].isoformat(), "photo_id": photo_id})
+
+
+def ask_category(client, read, photo_id=None):
+    """Ask what an expense was for, remembering it until they answer."""
+    ask_question(client.id, expense_payload(read, photo_id), 0)
+    shop = f" at {read['shop']}" if read["shop"] else ""
+    return Reply(f"What was the {money(read['total_pence'])}{shop} for? Reply with a number:\n" + expenses.category_list())
+
+
+def save_expense_from(client, read, photo_id=None):
+    """Save an expense the tradesperson has typed or said YES to, and say what was saved."""
+    expense_id = save_expense(
+        client.id, read["spent_on"], read["shop"], read["total_pence"], read["category"],
+        vat_pence=read["vat_pence"], photo_id=photo_id,
+    )
+    line = expenses.expense_line(get_expense(client.id, expense_id))
+    return Reply(f"Saved: {line}. Send TAX for this quarter so far. Wrong? Delete it on My page, under Money.")
+
+
+def expense_answer(client, payload, answer):
+    """Handle the answer about an expense: which category it is, or YES to what was read off a photo."""
+    read = json.loads(payload)
+    read["spent_on"] = date.fromisoformat(read["spent_on"])
+    photo_id = read.pop("photo_id")
+    category = expenses.category_from_answer(answer)
+    if read["category"] is None:
+        # Jack asked which category, so only a category will do.
+        if category is None:
+            ask_question(client.id, expense_payload(read, photo_id), 0)
+            return Reply(f"Please reply with a number from 1 to {len(expenses.CATEGORIES)}:\n" + expenses.category_list())
+        return save_expense_from(client, {**read, "category": category}, photo_id)
+    if answer.strip().upper().strip(".!") in YES:
+        return save_expense_from(client, read, photo_id)
+    if category is not None:
+        # A different category counts as YES with that change.
+        return save_expense_from(client, {**read, "category": category}, photo_id)
+    if photo_id:
+        forget_receipt_photo(client.id, photo_id)
+    return Reply("OK, I haven't saved it. You can type it instead, like: EXPENSE Screwfix 42.50 materials")
+
+
+def tax_reply(client, details):
+    """Show this tax quarter's money in and out, or last quarter's with TAX LAST."""
+    if not plan_includes(client.plan, "plus"):
+        return Reply(PLUS_ONLY_RECEIPTS)
+    return Reply(expenses.quarter_text(client.id, details, uk_now(now_utc()).date()))
+
+
 def find_job(client, ref):
     """Find a client's open job from what they typed: a number like J4, or a customer's name.
 
@@ -1908,6 +1982,8 @@ COMMANDS = {
     "MENU": lambda client, rest: group_reply(client, rest),
     "MONTH": lambda client, rest: Reply(month_reply_text(client, rest, now_utc())),
     "SETUP": lambda client, rest: setup_reply(client, rest),
+    "EXPENSE": lambda client, rest: expense_reply(client, rest),
+    "TAX": lambda client, rest: tax_reply(client, rest),
 }
 
 

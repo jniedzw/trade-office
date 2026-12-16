@@ -36,6 +36,7 @@ MENU_CHOICES = [choice for title, choices in MENU_GROUPS.values() for choice in 
 NOT_IN_MENU = [
     "FINAL", "CHANGE", "PRICE", "MARKUP", "ALERTS", "EXPORT",
     "MOVE", "CANCEL", "UNDO", "SEND", "REMIND", "CALL", "PHONE", "ADDRESS", "CUSTOMERS", "JOB", "NOTE", "MENU", "MONTH", "SETUP", "NUDGE", "REMINDERS",
+    "EXPENSE", "TAX",
 ]
 
 def group_text(group):

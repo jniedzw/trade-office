@@ -236,3 +236,69 @@ def test_the_tax_summary_only_counts_the_clients_own_money(monkeypatch, tmp_path
     assert expenses.quarter_figures(other, start, end)["income_pence"] == 300000
     figures = expenses.quarter_figures(1, start, end)
     assert figures["income_pence"] == 0 and figures["spent_pence"] == 0
+
+
+# On WhatsApp: EXPENSE, TAX and Jack's questions about them.
+
+import whatsapp  # noqa: E402
+from test_main import OWNER  # noqa: E402
+
+
+def say(text):
+    """Send Jack a WhatsApp message from the test client and return his words."""
+    return whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", text).text
+
+
+def test_expenses_and_tax_are_pro_plus_only(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.set_plan(1, "pro")
+
+    assert say("EXPENSE Screwfix 42.50 materials") == whatsapp.PLUS_ONLY_RECEIPTS
+    assert say("TAX") == whatsapp.PLUS_ONLY_RECEIPTS
+    assert database.expenses_for(1) == []
+
+
+def test_a_typed_expense_is_saved_straight_away(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.set_plan(1, "plus")
+
+    reply = say("EXPENSE Screwfix 42.50 VAT 7.08 materials")
+
+    assert reply.startswith("Saved: ") and "Screwfix, £42.50 (VAT £7.08), Materials" in reply
+    [expense] = database.expenses_for(1)
+    assert (expense.total_pence, expense.vat_pence, expense.category) == (4250, 708, "materials")
+
+
+def test_jack_asks_the_category_when_it_isnt_typed(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.set_plan(1, "plus")
+
+    question = say("EXPENSE Toolstation 19.99")
+    assert question.startswith("What was the £19.99 at Toolstation for? Reply with a number:")
+    assert database.expenses_for(1) == []
+
+    say("2")
+
+    [expense] = database.expenses_for(1)
+    assert (expense.shop, expense.category) == ("Toolstation", "tools")
+
+
+def test_a_category_answer_that_isnt_one_asks_again(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.set_plan(1, "plus")
+    say("EXPENSE Toolstation 19.99")
+
+    assert say("dunno").startswith("Please reply with a number from 1 to 7")
+    say("van")
+
+    assert database.expenses_for(1)[0].category == "van"
+
+
+def test_tax_shows_the_quarter_on_whatsapp(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.set_plan(1, "plus")
+    say("EXPENSE Screwfix 42.50 materials")
+
+    reply = say("TAX")
+
+    assert "Money out: £42.50 from 1 receipt" in reply and "doesn't send anything to HMRC" in reply
