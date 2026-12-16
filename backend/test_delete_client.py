@@ -1,3 +1,5 @@
+from datetime import date
+
 from sqlmodel import Session, SQLModel, select
 
 import database
@@ -35,6 +37,8 @@ def fill_up(client_id):
     database.link_setup_form(database.all_setup_forms()[0].id, client_id)
     database.save_problem(client_id, "couldn't text a quote to a customer.")
     database.save_misunderstood(client_id, "what's the weather like")
+    database.save_expense(client_id, date(2026, 12, 14), "Screwfix", 4250, "materials",
+                          photo_id=database.hold_receipt_photo(client_id, b"a receipt"))
 
 
 def rows_for(client_id):
