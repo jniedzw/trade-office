@@ -67,6 +67,7 @@ from models import (  # noqa: F401  (kept here so `from database import Job` sti
     UndoStep,
     WebSession,
     WhatsAppAlerts,
+    YearlyCheck,
     now_utc,
 )
 
@@ -121,6 +122,7 @@ NEW_COLUMNS = [
     ("client", "last_message", "VARCHAR NOT NULL DEFAULT ''"),
     ("client", "last_reply", "VARCHAR NOT NULL DEFAULT ''"),
     ("client", "last_reply_at", "DATETIME"),
+    ("quote", "yearly_ok", "BOOLEAN NOT NULL DEFAULT 0"),
 ]
 
 
@@ -1168,8 +1170,9 @@ def mark_quote_sent(quote_id, phone):
         session.commit()
 
 
-def accept_quote(quote_id, review_ok=False):
-    """Record that the customer accepted a quote, and whether they'll be asked for a review.
+def accept_quote(quote_id, review_ok=False, yearly_ok=False):
+    """Record that the customer accepted a quote, and whether they'll be asked for a review
+    and reminded when a yearly job is next due.
 
     Return False if they'd already accepted it.
     """
@@ -1179,6 +1182,7 @@ def accept_quote(quote_id, review_ok=False):
             return False
         quote.accepted_at = now_utc()
         quote.review_ok = review_ok
+        quote.yearly_ok = yearly_ok
         session.add(quote)
         session.commit()
         return True
@@ -1346,7 +1350,7 @@ def delete_job(client_id, job_id):
         job = session.get(Job, job_id)
         if job is None or job.client_id != client_id or not can_delete_job(job_id):
             return False
-        remove_job_photos(session, job_id)
+        remove_job_parts(session, job_id)
         session.delete(job)
         session.commit()
         return True
@@ -1396,7 +1400,7 @@ def delete_customer(client_id, customer_id):
         for quote in customer["quote_list"]:
             remove_quote(session, session.get(Quote, quote.id))
         for job in customer["job_list"]:
-            remove_job_photos(session, job.id)
+            remove_job_parts(session, job.id)
             session.delete(session.get(Job, job.id))
         row = session.get(Customer, customer_id)
         if row is not None:
@@ -1441,9 +1445,10 @@ def delete_job_photo(client_id, job_id, photo_id):
         return True
 
 
-def remove_job_photos(session, job_id):
-    """Delete every photo on a job, inside a session, when the job itself goes."""
+def remove_job_parts(session, job_id):
+    """Delete every photo on a job, and its yearly check, inside a session, when the job itself goes."""
     session.exec(delete(JobPhoto).where(JobPhoto.job_id == job_id))
+    session.exec(delete(YearlyCheck).where(YearlyCheck.job_id == job_id))
 
 
 # Receipts and expenses (Pro Plus). expenses.py has the categories and the tax quarters.
@@ -1543,6 +1548,91 @@ def paid_invoices_between(client_id, start, end):
             .where(Invoice.paid_at >= start, Invoice.paid_at < end)
             .order_by(Invoice.paid_at)
         ).all()
+
+
+# Yearly checks, like gas safety checks (Pro Plus). yearly.py has the rest.
+
+
+def set_yearly(client_id, job_id, kind, what, due_on, customer_ok=False):
+    """Mark this client's job as a yearly one, or change it, and return the check's ID (None if not their job).
+
+    customer_ok records that the tradesperson says the customer agreed to a reminder. It only
+    ever turns consent on: marking the job again without it doesn't take back what was said.
+    """
+    with Session(engine) as session:
+        job = session.get(Job, job_id)
+        if job is None or job.client_id != client_id:
+            return None
+        check = session.exec(select(YearlyCheck).where(YearlyCheck.job_id == job_id)).first()
+        if check is None:
+            check = YearlyCheck(client_id=client_id, job_id=job_id, kind=kind, what=what, due_on=due_on)
+        check.kind, check.what, check.due_on = kind, what, due_on
+        if customer_ok and not check.customer_ok:
+            check.customer_ok, check.consent_at = True, now_utc()
+        session.add(check)
+        session.commit()
+        return check.id
+
+
+def yearly_for_job(client_id, job_id):
+    """Return this client's yearly check on a job, or None."""
+    with Session(engine) as session:
+        return session.exec(
+            select(YearlyCheck).where(YearlyCheck.job_id == job_id, YearlyCheck.client_id == client_id)
+        ).first()
+
+
+def get_yearly(client_id, check_id):
+    """Return this client's yearly check, or None."""
+    with Session(engine) as session:
+        check = session.get(YearlyCheck, check_id)
+        return check if check and check.client_id == client_id else None
+
+
+def remove_yearly(client_id, job_id):
+    """Stop a job being a yearly one. Return True if it was."""
+    with Session(engine) as session:
+        result = session.exec(delete(YearlyCheck).where(YearlyCheck.job_id == job_id, YearlyCheck.client_id == client_id))
+        session.commit()
+        return result.rowcount > 0
+
+
+def yearly_due(client_id, start, end):
+    """Return this client's yearly checks not texted yet, due from start up to end, soonest first."""
+    with Session(engine) as session:
+        return session.exec(
+            select(YearlyCheck)
+            .where(YearlyCheck.client_id == client_id, YearlyCheck.sent_at == None)  # noqa: E711
+            .where(YearlyCheck.due_on >= start, YearlyCheck.due_on < end)
+            .order_by(YearlyCheck.due_on, YearlyCheck.id)
+        ).all()
+
+
+def yearly_to_ask(start, end):
+    """Return every client's yearly checks due from start up to end that Jack hasn't asked about or sent."""
+    with Session(engine) as session:
+        return session.exec(
+            select(YearlyCheck)
+            .where(YearlyCheck.asked_at == None, YearlyCheck.sent_at == None)  # noqa: E711
+            .where(YearlyCheck.due_on >= start, YearlyCheck.due_on < end)
+            .order_by(YearlyCheck.client_id, YearlyCheck.due_on)
+        ).all()
+
+
+def mark_yearly(check_id, field):
+    """Record the time now in a yearly check's asked_at or sent_at, so it's never done twice."""
+    with Session(engine) as session:
+        check = session.get(YearlyCheck, check_id)
+        setattr(check, field, now_utc())
+        session.add(check)
+        session.commit()
+
+
+def yearly_consent(check):
+    """Return how the customer agreed to a yearly reminder: "trade", "quote", or "" if they haven't."""
+    if check.customer_ok:
+        return "trade"
+    return "quote" if any(quote.yearly_ok for quote in quotes_for_job(check.job_id)) else ""
 
 
 def quotes_for_job(job_id):

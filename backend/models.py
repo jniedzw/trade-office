@@ -134,6 +134,8 @@ class Quote(SQLModel, table=True):
     # When Jack asked the owner about chasing it, and when the customer was nudged: once each.
     nudge_asked_at: datetime | None = None
     nudged_at: datetime | None = None
+    # True only if the customer ticked the box saying they'd like a reminder when their next one's due.
+    yearly_ok: bool = False
 
 
 class QuoteLine(SQLModel, table=True):
@@ -269,6 +271,32 @@ class ReceiptPhoto(SQLModel, table=True):
     # Not a foreign key, like JobPhoto.job_id, so deleting a client can take tables in any order.
     expense_id: int | None = Field(default=None, index=True)
     data: bytes = Field(sa_column=Column(LargeBinary, nullable=False))
+    time: datetime = Field(default_factory=now_utc)
+
+
+class YearlyCheck(SQLModel, table=True):
+    """A job that comes round every year, like a gas safety check, so Jack can offer a reminder (Pro Plus).
+
+    Jack texts the customer only after the tradesperson says YES, only if the customer agreed,
+    and only once for each due date. Next year's job gets its own row.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    client_id: int = Field(foreign_key="client.id", index=True)
+    # The job it was done on: one yearly check per job. Not a foreign key, like JobPhoto.job_id.
+    job_id: int = Field(unique=True)
+    # "gas", "boiler", "eicr" or "other": see yearly.KINDS.
+    kind: str
+    # What it's called in messages, like "gas safety check".
+    what: str
+    due_on: date = Field(index=True)
+    # The tradesperson told Jack the customer agreed to a reminder, and when. A tick on the
+    # quote's accept page (Quote.yearly_ok) counts too.
+    customer_ok: bool = False
+    consent_at: datetime | None = None
+    # When Jack asked the tradesperson about it, and when the customer was texted: once each.
+    asked_at: datetime | None = None
+    sent_at: datetime | None = None
     time: datetime = Field(default_factory=now_utc)
 
 

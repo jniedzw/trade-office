@@ -39,6 +39,7 @@ def fill_up(client_id):
     database.save_misunderstood(client_id, "what's the weather like")
     database.save_expense(client_id, date(2026, 12, 14), "Screwfix", 4250, "materials",
                           photo_id=database.hold_receipt_photo(client_id, b"a receipt"))
+    database.set_yearly(client_id, job_id, "gas", "gas safety check", date(2027, 12, 14))
 
 
 def rows_for(client_id):
