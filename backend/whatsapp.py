@@ -16,7 +16,7 @@ import export
 import settings
 from ai import (
     change_quote, read_booking, read_enquiry, read_invoice_details, read_job, read_price_list, read_quote,
-    explain_reply, route_message, uk_mobile,
+    read_receipt, explain_reply, route_message, uk_mobile,
 )
 from alerts import alert_james, try_send, warn_bank_change
 from database import (
@@ -104,6 +104,7 @@ from database import (
     get_expense,
     save_expense,
     forget_receipt_photo,
+    hold_receipt_photo,
 )
 from details_form import check_details
 from photos import clean_photo
@@ -127,6 +128,7 @@ from quotes import (
     signed_link,
     tidy_address,
     to_pence,
+    uk_date,
     uk_phone,
 )
 from plans import plan_includes
@@ -1735,12 +1737,53 @@ def expense_reply(client, details):
     """Save an expense the tradesperson typed, like EXPENSE Screwfix 42.50 materials."""
     if not plan_includes(client.plan, "plus"):
         return Reply(PLUS_ONLY_RECEIPTS)
+    if ai.current_photos.get():
+        # A photo captioned EXPENSE is a receipt to read, like RECEIPT.
+        return receipt_reply(client, details)
     read = expenses.read_typed_expense(details, uk_now(now_utc()).date())
     if isinstance(read, str):
         return Reply(read)
     if read["category"] is None:
         return ask_category(client, read)
     return save_expense_from(client, read)
+
+
+RECEIPT_HELP = (
+    "Send me a photo of the receipt with the caption RECEIPT, one receipt at a time. "
+    "No photo? Type it, like: EXPENSE Screwfix 42.50 materials"
+)
+RECEIPT_UNREADABLE = (
+    "Sorry, I couldn't read that receipt. Try a closer, brighter photo, or type it, like: EXPENSE Screwfix 42.50 materials"
+)
+
+
+def receipt_reply(client, details):
+    """Read a receipt off a photo and show it, saving it only once the tradesperson says YES."""
+    if not plan_includes(client.plan, "plus"):
+        return Reply(PLUS_ONLY_RECEIPTS)
+    photos = ai.current_photos.get()
+    if len(photos) != 1:
+        return Reply(RECEIPT_HELP)
+    read = read_receipt(uk_now(now_utc()).date())
+    if read is None:
+        return Reply(RECEIPT_UNREADABLE)
+    # Kept like job photos: smaller, with hidden details like where it was taken removed.
+    cleaned = clean_photo(photos[0][1])
+    photo_id = hold_receipt_photo(client.id, cleaned) if cleaned else None
+    date_read = read.pop("date_read")
+    ask_question(client.id, expense_payload(read, photo_id), 0)
+    shown = [
+        f"Date: {uk_date(read['spent_on'])}" + ("" if date_read else " (I couldn't read it, so I've put today)"),
+        f"Shop: {read['shop'] or 'not clear'}",
+        f"Total: {money(read['total_pence'])}",
+        f"VAT: {money(read['vat_pence'])}" if read["vat_pence"] else "VAT: none shown",
+        f"For: {expenses.CATEGORIES[read['category']]}",
+    ]
+    return Reply(
+        "I read this receipt:\n" + "\n".join(shown) + "\n\n"
+        "Photos can be misread, so check it. Reply YES to save it, or a number to save it as something else:\n"
+        + expenses.category_list()
+    )
 
 
 def expense_payload(read, photo_id=None):
@@ -1983,6 +2026,7 @@ COMMANDS = {
     "MONTH": lambda client, rest: Reply(month_reply_text(client, rest, now_utc())),
     "SETUP": lambda client, rest: setup_reply(client, rest),
     "EXPENSE": lambda client, rest: expense_reply(client, rest),
+    "RECEIPT": lambda client, rest: receipt_reply(client, rest),
     "TAX": lambda client, rest: tax_reply(client, rest),
 }
 
@@ -2026,7 +2070,7 @@ def mobile_from_card(card):
     return None
 
 # Commands that can use photos sent just before them without a caption.
-USES_HELD_PHOTOS = {"PRICES", "PRICE", "SETUP", "QUOTE", "LOG"}
+USES_HELD_PHOTOS = {"PRICES", "PRICE", "SETUP", "QUOTE", "LOG", "RECEIPT", "EXPENSE"}
 # How long to wait for the rest of a batch of photos, which arrive as separate messages.
 HOLD_WAIT_SECONDS = 4
 
@@ -2043,11 +2087,12 @@ def held_reply(client, held_ids):
         return Reply("")
     count = len(held)
     them = "them" if count > 1 else "it"
+    receipt = "\nRECEIPT to save a receipt for your tax records" if count == 1 and plan_includes(client.plan, "plus") else ""
     return Reply(
         f"Got {count} photo{'s' if count > 1 else ''}. What {'are they' if count > 1 else 'is it'}? Reply:\n"
         f"PRICES to save the prices on {them}\n"
         "SETUP if it's one of your own invoices\n"
-        f"QUOTE and the job, to quote from {them}"
+        f"QUOTE and the job, to quote from {them}{receipt}"
     )
 
 
@@ -2299,7 +2344,7 @@ def reply_to(sender, body="", media=(), forwarded=False):
             sent_photos = [(link, kind) for _, link, kind in held]
             forget_held_photos(client.id)
 
-    # Photos go to the AI with the words. They're never saved.
+    # Photos go to the AI with the words. Only job photos and receipts the trade says YES to are kept.
     photos = [(kind, download_media(link)) for link, kind in sent_photos]
     photos = [(kind, data) for kind, data in photos if data]
     ai.current_photos.set(tuple(photos))

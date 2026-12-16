@@ -302,3 +302,146 @@ def test_tax_shows_the_quarter_on_whatsapp(monkeypatch, tmp_path):
     reply = say("TAX")
 
     assert "Money out: £42.50 from 1 receipt" in reply and "doesn't send anything to HMRC" in reply
+
+
+# RECEIPT: a photo read by the AI, saved only after YES.
+
+from io import BytesIO  # noqa: E402
+
+from PIL import Image  # noqa: E402
+
+import ai  # noqa: E402
+
+PHOTO_LINK = "https://api.twilio.com/media/ME_RECEIPT"
+
+
+def a_jpeg():
+    """Return a tiny real JPEG, so clean_photo has a picture to work on."""
+    out = BytesIO()
+    Image.new("RGB", (40, 60), "white").save(out, "JPEG")
+    return out.getvalue()
+
+
+def send_receipt(monkeypatch, read, caption="RECEIPT"):
+    """Send a receipt photo, with the AI made to read it as read, and return Jack's words."""
+    monkeypatch.setattr(whatsapp, "download_media", lambda link, max_bytes=None: a_jpeg())
+    monkeypatch.setattr(whatsapp, "read_receipt", lambda today: dict(read) if read else None)
+    return whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", caption, [(PHOTO_LINK, "image/jpeg")]).text
+
+
+SCREWFIX = {"spent_on": date(2026, 12, 14), "shop": "Screwfix", "total_pence": 4250, "vat_pence": 708,
+            "category": "materials", "date_read": True}
+
+
+def test_a_receipt_is_shown_and_not_saved_until_yes(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.set_plan(1, "plus")
+
+    reply = send_receipt(monkeypatch, SCREWFIX)
+
+    assert reply.startswith("I read this receipt:\nDate: 14 December 2026\nShop: Screwfix\nTotal: £42.50\nVAT: £7.08\nFor: Materials")
+    assert "Reply YES to save it" in reply
+    # Nothing saved from the AI's reading yet.
+    assert database.expenses_for(1) == []
+
+    assert say("yes").startswith("Saved: 14 Dec: Screwfix, £42.50 (VAT £7.08), Materials")
+
+    [expense] = database.expenses_for(1)
+    photo = database.receipt_photo_for(1, expense.id)
+    # The cleaned copy, not the bytes as sent.
+    assert photo is not None and Image.open(BytesIO(photo)).format == "JPEG"
+
+
+def test_a_number_saves_the_receipt_as_another_category(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.set_plan(1, "plus")
+    send_receipt(monkeypatch, SCREWFIX)
+
+    say("2")
+
+    assert database.expenses_for(1)[0].category == "tools"
+
+
+def test_no_means_nothing_is_kept(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.set_plan(1, "plus")
+    send_receipt(monkeypatch, SCREWFIX)
+
+    assert say("no that's wrong").startswith("OK, I haven't saved it.")
+
+    assert database.expenses_for(1) == []
+    with database.Session(database.engine) as session:
+        assert session.exec(database.select(database.ReceiptPhoto)).all() == []
+
+
+def test_jack_says_when_he_couldnt_read_the_date(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.set_plan(1, "plus")
+
+    reply = send_receipt(monkeypatch, {**SCREWFIX, "date_read": False})
+
+    assert "(I couldn't read it, so I've put today)" in reply
+
+
+def test_an_unreadable_receipt_gets_help(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.set_plan(1, "plus")
+
+    assert send_receipt(monkeypatch, None) == whatsapp.RECEIPT_UNREADABLE
+    assert database.expenses_for(1) == []
+
+
+def test_receipt_with_no_photo_says_how(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.set_plan(1, "plus")
+
+    assert say("RECEIPT") == whatsapp.RECEIPT_HELP
+    # The menu button's title does the same.
+    assert say("Add a receipt") == whatsapp.RECEIPT_HELP
+
+
+def test_a_photo_captioned_expense_is_read_as_a_receipt(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.set_plan(1, "plus")
+
+    assert send_receipt(monkeypatch, SCREWFIX, caption="expense").startswith("I read this receipt:")
+
+
+def test_receipts_are_pro_plus_only(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.set_plan(1, "pro")
+
+    assert send_receipt(monkeypatch, SCREWFIX) == whatsapp.PLUS_ONLY_RECEIPTS
+
+
+def test_a_captionless_photo_then_receipt_works(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.set_plan(1, "plus")
+    monkeypatch.setattr(whatsapp, "download_media", lambda link, max_bytes=None: a_jpeg())
+    monkeypatch.setattr(whatsapp, "read_receipt", lambda today: dict(SCREWFIX))
+
+    held = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "", [(PHOTO_LINK, "image/jpeg")]).text
+    assert "RECEIPT to save a receipt for your tax records" in held
+
+    assert say("receipt").startswith("I read this receipt:")
+
+
+def test_the_ai_reading_is_checked_in_code(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    monkeypatch.setattr(ai.settings, "ANTHROPIC_API_KEY", "test")
+    today = date(2026, 12, 16)
+
+    def answer(**fields):
+        draft = {"is_receipt": True, "date": "2026-12-14", "shop": "Screwfix", "total": "42.50",
+                 "vat": "7.08", "category": "materials", **fields}
+        monkeypatch.setattr(ai, "ask_claude", lambda *args, **kwargs: ai.ReceiptDraft(**draft))
+        return ai.read_receipt(today)
+
+    assert answer() == {**SCREWFIX}
+    assert answer(is_receipt=False) is None
+    assert answer(total=None) is None
+    # VAT as big as the total, a made-up category and a date in the future are all caught.
+    assert answer(vat="42.50")["vat_pence"] == 0
+    assert answer(category="beer")["category"] == "other"
+    future = answer(date="2027-12-14")
+    assert future["spent_on"] == today and future["date_read"] is False

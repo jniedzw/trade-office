@@ -21,6 +21,7 @@ MENU_GROUPS = {
         ("Mark as paid", "PAID", "Record a payment"),
         ("My quotes", "QUOTES", "Drafts, ready to send, and waiting"),
         ("Make an invoice", "INVOICE", "From a final quote"),
+        ("Add a receipt", "RECEIPT", "Save a receipt for your tax records"),
     ]),
     "MORE": ("More", [
         ("My prices", "PRICES", "See your saved prices"),

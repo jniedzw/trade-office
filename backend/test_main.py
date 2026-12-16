@@ -68,6 +68,7 @@ def use_fakes(monkeypatch, tmp_path, active=True, failing=()):
     monkeypatch.setattr(whatsapp, "explain_reply", lambda message, reply: None)
     monkeypatch.setattr(whatsapp, "read_price_list", lambda: None)
     monkeypatch.setattr(whatsapp, "read_invoice_details", lambda: None)
+    monkeypatch.setattr(whatsapp, "read_receipt", lambda today: None)
     # Batches of photos don't need a real wait in tests.
     monkeypatch.setattr(whatsapp, "HOLD_WAIT_SECONDS", 0)
     monkeypatch.setattr(whatsapp, "change_quote", lambda quote, lines, change: None)
