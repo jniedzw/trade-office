@@ -543,3 +543,22 @@ def test_a_receipt_opens_in_the_viewer(monkeypatch, tmp_path):
     response = web.get(f"/view?file=/expenses/{mine}/photo.jpg&name=Receipt", headers=as_cookie(log_in()))
 
     assert response.status_code == 200
+
+
+def test_an_expense_from_a_plain_message_is_checked_before_saving(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.set_plan(1, "plus")
+    monkeypatch.setattr(whatsapp, "route_message", lambda message: ("EXPENSE", "Screwfix 42.50 materials"))
+
+    question = say("spent 42.50 at screwfix on materials")
+
+    assert question == "Just to check, you'd like me to save this expense: Screwfix 42.50 materials? Reply YES and I'll do it."
+    assert database.expenses_for(1) == []
+    say("yes")
+    assert database.expenses_for(1)[0].total_pence == 4250
+
+
+def test_help_lists_the_receipt_commands():
+    from menu import HELP_TEXT
+
+    assert "RECEIPT with a photo of a receipt" in HELP_TEXT and "EXPENSE Screwfix" in HELP_TEXT and "TAX for" in HELP_TEXT

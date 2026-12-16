@@ -438,3 +438,10 @@ def test_a_name_in_small_letters_gets_capitals():
 
 def test_why_instructions_list_what_jack_can_do():
     assert "- BOOK: book a job in." in ai.WHY_INSTRUCTIONS and "Rules:" not in ai.WHY_INSTRUCTIONS
+
+
+def test_route_message_knows_expenses_and_tax(monkeypatch):
+    use_fake_claude(monkeypatch, RouteDraft(command="EXPENSE", details="Screwfix 42.50 materials"))
+    assert ai.route_message("spent 42.50 at screwfix on materials") == ("EXPENSE", "Screwfix 42.50 materials")
+    use_fake_claude(monkeypatch, RouteDraft(command="TAX", details=""))
+    assert ai.route_message("hows my tax looking") == ("TAX", "")

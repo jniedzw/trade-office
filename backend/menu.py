@@ -87,6 +87,9 @@ HELP_TEXT = (
     "PAGE for a link to your web page\n"
     "SETUP with a photo of an old invoice, to fill in your invoice details\n"
     "MONTH for this month so far, or MONTH LAST for last month\n"
+    "RECEIPT with a photo of a receipt, to keep it for your tax records (Pro Plus)\n"
+    "EXPENSE Screwfix 42.50 materials, to keep one with no photo\n"
+    "TAX for this tax quarter's money in and out, for your accountant (TAX LAST for the one before)\n"
     "Or just say hi for the menu."
 )
 

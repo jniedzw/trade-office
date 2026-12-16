@@ -4,6 +4,7 @@ Starter: missed-call text-back only.
 Pro: Jack on WhatsApp, jobs, quotes, invoices, My page and forwarded enquiries.
 Pro Plus: Pro, plus the texts Jack sends customers by himself: day-before reminders,
 quote follow-ups and review requests. Those cost us per text, so they're the dearer plan.
+It also keeps receipts and expenses for the tax return (RECEIPT, EXPENSE and TAX).
 """
 
 # The value saved on each client, and the name people see. In order, cheapest first.

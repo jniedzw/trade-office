@@ -2392,8 +2392,9 @@ def reply_to(sender, body="", media=(), forwarded=False):
 GREETINGS = {"HI", "HELLO", "HEY", "HIYA", "MORNING", "GOOD", "AFTERNOON", "EVENING", "JACK",
              "MENU", "OPTIONS", "START", "ALRIGHT", "YO", "OK", "OKAY", "THANKS", "CHEERS", "TA"}
 
-# Commands that text customers, so Jack checks before doing them from a plain message.
-CHECK_FIRST = {"SEND", "REMIND"}
+# Commands Jack checks before doing from a plain message: ones that text customers, and saving an
+# expense, where the AI may have picked what it's for.
+CHECK_FIRST = {"SEND", "REMIND", "EXPENSE"}
 # Commands that change something UNDO can put back.
 UNDOABLE_COMMANDS = {"PAID", "DONE", "CANCEL", "MOVE", "FINAL", "CHANGE"}
 YES = {"YES", "Y", "YEP", "YEAH", "YUP", "OK", "OKAY", "GO", "SURE", "DO IT"}
@@ -2403,6 +2404,8 @@ def check_first_words(command, details):
     """Say in plain words what a command that texts customers will do."""
     if command == "REMIND":
         return f"text {details} a reminder to pay" if details else "text everyone overdue a reminder to pay"
+    if command == "EXPENSE":
+        return f"save this expense: {details}"
     return f"do: {command} {details}".strip()
 
 

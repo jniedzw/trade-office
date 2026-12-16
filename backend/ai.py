@@ -124,6 +124,9 @@ Commands, with examples:
 - CHANGE: change a quote. "CHANGE Q12 price is 1300"
 - PRICE: save a standard price. "PRICE boiler service 85"
 - PRICES: see saved prices. MARKUP: set materials markup. "MARKUP 15"
+- EXPENSE: save something they bought for the business, with the shop, amount and what it's for.
+  "EXPENSE Screwfix 42.50 materials" ("spent 42.50 at screwfix on materials")
+- TAX: their money in and out for this tax quarter, or the last one. "TAX" or "TAX LAST"
 - UNDO: undo the last thing Jack did. PAGE: link to their web page. EXPORT: all their data.
 Rules:
 - command: the command word, or "NONE" if the message doesn't clearly ask for one of these.
@@ -619,7 +622,7 @@ def read_booking(message, now_uk):
 # Commands a plain message can be turned into. Not ALERTS or MENU, which need exact words.
 ROUTABLE = {
     "LOG", "QUOTE", "BOOK", "MOVE", "CANCEL", "DONE", "WEEK", "OWED", "PAID", "REMIND", "CALL", "PHONE", "ADDRESS", "CUSTOMERS", "JOB", "NOTE", "SEND",
-    "FINAL", "INVOICE", "CHANGE", "PRICE", "PRICES", "MARKUP", "UNDO", "PAGE", "EXPORT",
+    "FINAL", "INVOICE", "CHANGE", "PRICE", "PRICES", "MARKUP", "UNDO", "PAGE", "EXPORT", "EXPENSE", "TAX",
 }
 
 
