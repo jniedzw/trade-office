@@ -127,3 +127,112 @@ def test_deleting_a_client_deletes_their_expenses_and_photos(monkeypatch, tmp_pa
     counts = database.delete_client(1)
 
     assert counts["expense"] == 1 and counts["receiptphoto"] == 1
+
+
+# The typed EXPENSE command, tax quarters and the quarterly summary (expenses.py).
+
+import expenses  # noqa: E402
+
+TODAY = date(2026, 12, 16)
+
+
+def test_a_typed_expense_is_read_from_the_tradespersons_words():
+    read = expenses.read_typed_expense("screwfix 42.50 materials", TODAY)
+
+    assert read == {"spent_on": TODAY, "shop": "Screwfix", "total_pence": 4250, "vat_pence": 0, "category": "materials"}
+
+
+def test_vat_a_day_and_a_trade_word_for_the_category_are_read():
+    read = expenses.read_typed_expense("Shell £60 VAT 10 diesel yesterday", TODAY)
+
+    assert read == {"spent_on": date(2026, 12, 15), "shop": "Shell", "total_pence": 6000, "vat_pence": 1000, "category": "van"}
+
+
+def test_a_day_and_month_means_the_last_time_it_came_round():
+    assert expenses.read_typed_expense("B&Q 12 tools 20/12", TODAY)["spent_on"] == date(2025, 12, 20)
+    assert expenses.read_typed_expense("B&Q 12 tools 1/12", TODAY)["spent_on"] == date(2026, 12, 1)
+    assert expenses.read_typed_expense("B&Q 12 tools 1/12/2026", TODAY)["shop"] == "B&Q"
+
+
+def test_no_category_is_left_for_jack_to_ask():
+    assert expenses.read_typed_expense("toolstation 19.99", TODAY)["category"] is None
+
+
+def test_a_typed_expense_without_an_amount_gets_help():
+    assert expenses.read_typed_expense("screwfix materials", TODAY) == expenses.EXPENSE_HELP
+
+
+def test_vat_bigger_than_the_total_or_a_future_date_is_refused():
+    assert "VAT should be less" in expenses.read_typed_expense("screwfix 10 VAT 12 materials", TODAY)
+    assert "hasn't happened" in expenses.read_typed_expense("screwfix 10 materials 1/1/2027", TODAY)
+
+
+def test_categories_can_be_picked_by_number_or_name():
+    assert expenses.category_from_answer("2") == "tools"
+    assert expenses.category_from_answer("Van and travel") == "van"
+    assert expenses.category_from_answer("diesel") == "van"
+    assert expenses.category_from_answer("9") is None
+    assert expenses.category_from_answer("no idea really") is None
+
+
+def test_tax_quarters_run_from_the_6th_to_the_5th():
+    assert expenses.quarter_for(date(2026, 12, 16)) == (date(2026, 10, 6), date(2027, 1, 6))
+    assert expenses.quarter_for(date(2027, 1, 5)) == (date(2026, 10, 6), date(2027, 1, 6))
+    assert expenses.quarter_for(date(2027, 1, 6)) == (date(2027, 1, 6), date(2027, 4, 6))
+    assert expenses.quarter_for(date(2027, 4, 5)) == (date(2027, 1, 6), date(2027, 4, 6))
+    assert expenses.quarter_for(date(2027, 4, 6)) == (date(2027, 4, 6), date(2027, 7, 6))
+
+
+def test_quarters_are_named_by_the_tax_year():
+    assert expenses.quarter_name(date(2026, 10, 6)) == "Q3 of the 2026-27 tax year"
+    assert expenses.quarter_name(date(2027, 1, 6)) == "Q4 of the 2026-27 tax year"
+    assert expenses.quarter_name(date(2027, 4, 6)) == "Q1 of the 2027-28 tax year"
+
+
+def test_the_quarter_adds_up_money_in_and_out_by_category(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_expense(1, date(2026, 10, 6), "Screwfix", 4250, "materials", vat_pence=708)
+    database.save_expense(1, date(2026, 12, 1), "Shell", 6000, "van")
+    database.save_expense(1, date(2026, 12, 2), "CPS", 1000, "materials")
+    # The day before the quarter, so not in it.
+    database.save_expense(1, date(2026, 10, 5), "Old", 99999, "tools")
+
+    figures = expenses.quarter_figures(1, date(2026, 10, 6), date(2027, 1, 6))
+
+    assert figures["spent_pence"] == 11250 and figures["receipts"] == 3 and figures["vat_pence"] == 708
+    assert figures["by_category"] == [("Materials", 5250), ("Van and travel", 6000)]
+
+
+def test_the_tax_summary_says_jack_doesnt_file_with_hmrc(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_expense(1, date(2026, 12, 1), "Shell", 6000, "van")
+
+    text = expenses.quarter_text(1, "", TODAY)
+
+    assert text.startswith("Q3 of the 2026-27 tax year: 6 October 2026 to 5 January 2027, so far.")
+    assert "Money out: £60.00 from 1 receipt" in text and "- Van and travel: £60.00" in text
+    assert "doesn't send anything to HMRC" in text
+
+
+def test_tax_last_is_the_quarter_before(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+
+    text = expenses.quarter_text(1, "last", TODAY)
+
+    assert text.startswith("Q2 of the 2026-27 tax year: 6 July 2026 to 5 October 2026.")
+
+
+def test_the_tax_summary_only_counts_the_clients_own_money(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    other = second_client()
+    quote_id = database.save_quote(other, "Mr Smith", "Rewire", "RW", 300000)
+    database.finish_quote(other, quote_id)
+    database.mark_paid(other, database.save_invoice(other, quote_id, "2 Test Road").number)
+
+    # The quarter the test runs in, which holds the invoice just paid.
+    start, end = expenses.quarter_for(date.today())
+    database.save_expense(other, start, "CEF", 9900, "materials")
+
+    assert expenses.quarter_figures(other, start, end)["income_pence"] == 300000
+    figures = expenses.quarter_figures(1, start, end)
+    assert figures["income_pence"] == 0 and figures["spent_pence"] == 0
