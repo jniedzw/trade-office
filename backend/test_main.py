@@ -68,6 +68,7 @@ def use_fakes(monkeypatch, tmp_path, active=True, failing=()):
     monkeypatch.setattr(whatsapp, "explain_reply", lambda message, reply: None)
     monkeypatch.setattr(whatsapp, "read_price_list", lambda: None)
     monkeypatch.setattr(whatsapp, "read_invoice_details", lambda: None)
+    monkeypatch.setattr(whatsapp, "read_receipt", lambda today: None)
     # Batches of photos don't need a real wait in tests.
     monkeypatch.setattr(whatsapp, "HOLD_WAIT_SECONDS", 0)
     monkeypatch.setattr(whatsapp, "change_quote", lambda quote, lines, change: None)
@@ -83,6 +84,7 @@ def use_fakes(monkeypatch, tmp_path, active=True, failing=()):
     monkeypatch.setattr(settings, "WHATSAPP_ACCEPTED_TEMPLATE", None)
     monkeypatch.setattr(settings, "WHATSAPP_MONTHLY_TEMPLATE", None)
     monkeypatch.setattr(settings, "WHATSAPP_NUDGE_TEMPLATE", None)
+    monkeypatch.setattr(settings, "WHATSAPP_YEARLY_TEMPLATE", None)
     for group in ("JOBS", "MONEY", "MORE"):
         monkeypatch.setattr(settings, f"WHATSAPP_{group}_MENU", None)
     # WhatsApp replies are kept in sent_whatsapp instead of going to Twilio.

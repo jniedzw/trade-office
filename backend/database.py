@@ -47,6 +47,7 @@ from models import (  # noqa: F401  (kept here so `from database import Job` sti
     Call,
     Client,
     Customer,
+    Expense,
     HeldForward,
     HeldPhoto,
     Invoice,
@@ -60,11 +61,13 @@ from models import (  # noqa: F401  (kept here so `from database import Job` sti
     PriceItem,
     Quote,
     QuoteLine,
+    ReceiptPhoto,
     SetupForm,
     SkipNumber,
     UndoStep,
     WebSession,
     WhatsAppAlerts,
+    YearlyCheck,
     now_utc,
 )
 
@@ -119,6 +122,7 @@ NEW_COLUMNS = [
     ("client", "last_message", "VARCHAR NOT NULL DEFAULT ''"),
     ("client", "last_reply", "VARCHAR NOT NULL DEFAULT ''"),
     ("client", "last_reply_at", "DATETIME"),
+    ("quote", "yearly_ok", "BOOLEAN NOT NULL DEFAULT 0"),
 ]
 
 
@@ -609,7 +613,7 @@ def ai_calls_since(since):
 
 
 def everything_for(client_id):
-    """Return all of a client's jobs, quotes, invoices and prices, oldest first."""
+    """Return all of a client's jobs, quotes, invoices, prices and expenses, oldest first."""
     with Session(engine) as session:
         jobs = session.exec(select(Job).where(Job.client_id == client_id).order_by(Job.time)).all()
         quotes = session.exec(select(Quote).where(Quote.client_id == client_id).order_by(Quote.time)).all()
@@ -620,9 +624,13 @@ def everything_for(client_id):
         ).all()
         customers = session.exec(select(Customer).where(Customer.client_id == client_id).order_by(Customer.name)).all()
         photo_job_ids = session.exec(select(JobPhoto.job_id).where(JobPhoto.client_id == client_id)).all()
+        receipt_ids = session.exec(
+            select(ReceiptPhoto.expense_id).where(ReceiptPhoto.client_id == client_id, ReceiptPhoto.expense_id != None)  # noqa: E711
+        ).all()
     return {
         "jobs": jobs, "quotes": quotes, "invoices": invoices, "prices": get_prices(client_id),
         "customers": customers, "photo_counts": Counter(photo_job_ids),
+        "expenses": expenses_for(client_id), "receipt_ids": set(receipt_ids),
     }
 
 
@@ -1162,8 +1170,9 @@ def mark_quote_sent(quote_id, phone):
         session.commit()
 
 
-def accept_quote(quote_id, review_ok=False):
-    """Record that the customer accepted a quote, and whether they'll be asked for a review.
+def accept_quote(quote_id, review_ok=False, yearly_ok=False):
+    """Record that the customer accepted a quote, and whether they'll be asked for a review
+    and reminded when a yearly job is next due.
 
     Return False if they'd already accepted it.
     """
@@ -1173,6 +1182,7 @@ def accept_quote(quote_id, review_ok=False):
             return False
         quote.accepted_at = now_utc()
         quote.review_ok = review_ok
+        quote.yearly_ok = yearly_ok
         session.add(quote)
         session.commit()
         return True
@@ -1340,7 +1350,7 @@ def delete_job(client_id, job_id):
         job = session.get(Job, job_id)
         if job is None or job.client_id != client_id or not can_delete_job(job_id):
             return False
-        remove_job_photos(session, job_id)
+        remove_job_parts(session, job_id)
         session.delete(job)
         session.commit()
         return True
@@ -1390,7 +1400,7 @@ def delete_customer(client_id, customer_id):
         for quote in customer["quote_list"]:
             remove_quote(session, session.get(Quote, quote.id))
         for job in customer["job_list"]:
-            remove_job_photos(session, job.id)
+            remove_job_parts(session, job.id)
             session.delete(session.get(Job, job.id))
         row = session.get(Customer, customer_id)
         if row is not None:
@@ -1435,9 +1445,194 @@ def delete_job_photo(client_id, job_id, photo_id):
         return True
 
 
-def remove_job_photos(session, job_id):
-    """Delete every photo on a job, inside a session, when the job itself goes."""
+def remove_job_parts(session, job_id):
+    """Delete every photo on a job, and its yearly check, inside a session, when the job itself goes."""
     session.exec(delete(JobPhoto).where(JobPhoto.job_id == job_id))
+    session.exec(delete(YearlyCheck).where(YearlyCheck.job_id == job_id))
+
+
+# Receipts and expenses (Pro Plus). expenses.py has the categories and the tax quarters.
+
+
+def hold_receipt_photo(client_id, data):
+    """Keep a cleaned receipt photo while Jack waits for YES, and return its ID."""
+    with Session(engine) as session:
+        row = ReceiptPhoto(client_id=client_id, data=data)
+        session.add(row)
+        session.commit()
+        return row.id
+
+
+def forget_receipt_photo(client_id, photo_id):
+    """Delete a held receipt photo the tradesperson didn't want saved."""
+    with Session(engine) as session:
+        session.exec(
+            delete(ReceiptPhoto).where(
+                ReceiptPhoto.id == photo_id, ReceiptPhoto.client_id == client_id, ReceiptPhoto.expense_id == None  # noqa: E711
+            )
+        )
+        session.commit()
+
+
+def save_expense(client_id, spent_on, shop, total_pence, category, vat_pence=0, photo_id=None):
+    """Save an expense and return its ID. A held photo of this client's is kept with it."""
+    with Session(engine) as session:
+        expense = Expense(
+            client_id=client_id, spent_on=spent_on, shop=shop, total_pence=total_pence,
+            vat_pence=vat_pence, category=category,
+        )
+        session.add(expense)
+        session.flush()
+        photo = session.get(ReceiptPhoto, photo_id) if photo_id else None
+        if photo is not None and photo.client_id == client_id and photo.expense_id is None:
+            photo.expense_id = expense.id
+            session.add(photo)
+        session.commit()
+        return expense.id
+
+
+def expenses_for(client_id, start=None, end=None):
+    """Return a client's expenses, oldest first: those from start up to (not including) end, if given."""
+    with Session(engine) as session:
+        statement = select(Expense).where(Expense.client_id == client_id)
+        if start is not None:
+            statement = statement.where(Expense.spent_on >= start)
+        if end is not None:
+            statement = statement.where(Expense.spent_on < end)
+        return session.exec(statement.order_by(Expense.spent_on, Expense.id)).all()
+
+
+def get_expense(client_id, expense_id):
+    """Return this client's expense, or None."""
+    with Session(engine) as session:
+        expense = session.get(Expense, expense_id)
+        return expense if expense and expense.client_id == client_id else None
+
+
+def delete_expense(client_id, expense_id):
+    """Delete one of this client's expenses and its photo. Return True if it went."""
+    with Session(engine) as session:
+        expense = session.get(Expense, expense_id)
+        if expense is None or expense.client_id != client_id:
+            return False
+        session.exec(delete(ReceiptPhoto).where(ReceiptPhoto.expense_id == expense_id))
+        session.delete(expense)
+        session.commit()
+        return True
+
+
+def receipt_photo_for(client_id, expense_id):
+    """Return the JPEG of this client's receipt for an expense, or None."""
+    with Session(engine) as session:
+        return session.exec(
+            select(ReceiptPhoto.data).where(ReceiptPhoto.client_id == client_id, ReceiptPhoto.expense_id == expense_id)
+        ).first()
+
+
+def receipt_photos_for(client_id):
+    """Return every saved receipt photo of a client as (expense, JPEG bytes), oldest first."""
+    with Session(engine) as session:
+        return session.exec(
+            select(Expense, ReceiptPhoto.data)
+            .where(ReceiptPhoto.expense_id == Expense.id, Expense.client_id == client_id)
+            .order_by(Expense.spent_on, Expense.id)
+        ).all()
+
+
+def paid_invoices_between(client_id, start, end):
+    """Return a client's invoices paid from start up to end (both UTC), as (invoice, quote), oldest first."""
+    with Session(engine) as session:
+        return session.exec(
+            select(Invoice, Quote)
+            .where(Invoice.quote_id == Quote.id, Invoice.client_id == client_id)
+            .where(Invoice.paid_at >= start, Invoice.paid_at < end)
+            .order_by(Invoice.paid_at)
+        ).all()
+
+
+# Yearly checks, like gas safety checks (Pro Plus). yearly.py has the rest.
+
+
+def set_yearly(client_id, job_id, kind, what, due_on, customer_ok=False):
+    """Mark this client's job as a yearly one, or change it, and return the check's ID (None if not their job).
+
+    customer_ok records that the tradesperson says the customer agreed to a reminder. It only
+    ever turns consent on: marking the job again without it doesn't take back what was said.
+    """
+    with Session(engine) as session:
+        job = session.get(Job, job_id)
+        if job is None or job.client_id != client_id:
+            return None
+        check = session.exec(select(YearlyCheck).where(YearlyCheck.job_id == job_id)).first()
+        if check is None:
+            check = YearlyCheck(client_id=client_id, job_id=job_id, kind=kind, what=what, due_on=due_on)
+        check.kind, check.what, check.due_on = kind, what, due_on
+        if customer_ok and not check.customer_ok:
+            check.customer_ok, check.consent_at = True, now_utc()
+        session.add(check)
+        session.commit()
+        return check.id
+
+
+def yearly_for_job(client_id, job_id):
+    """Return this client's yearly check on a job, or None."""
+    with Session(engine) as session:
+        return session.exec(
+            select(YearlyCheck).where(YearlyCheck.job_id == job_id, YearlyCheck.client_id == client_id)
+        ).first()
+
+
+def get_yearly(client_id, check_id):
+    """Return this client's yearly check, or None."""
+    with Session(engine) as session:
+        check = session.get(YearlyCheck, check_id)
+        return check if check and check.client_id == client_id else None
+
+
+def remove_yearly(client_id, job_id):
+    """Stop a job being a yearly one. Return True if it was."""
+    with Session(engine) as session:
+        result = session.exec(delete(YearlyCheck).where(YearlyCheck.job_id == job_id, YearlyCheck.client_id == client_id))
+        session.commit()
+        return result.rowcount > 0
+
+
+def yearly_due(client_id, start, end):
+    """Return this client's yearly checks not texted yet, due from start up to end, soonest first."""
+    with Session(engine) as session:
+        return session.exec(
+            select(YearlyCheck)
+            .where(YearlyCheck.client_id == client_id, YearlyCheck.sent_at == None)  # noqa: E711
+            .where(YearlyCheck.due_on >= start, YearlyCheck.due_on < end)
+            .order_by(YearlyCheck.due_on, YearlyCheck.id)
+        ).all()
+
+
+def yearly_to_ask(start, end):
+    """Return every client's yearly checks due from start up to end that Jack hasn't asked about or sent."""
+    with Session(engine) as session:
+        return session.exec(
+            select(YearlyCheck)
+            .where(YearlyCheck.asked_at == None, YearlyCheck.sent_at == None)  # noqa: E711
+            .where(YearlyCheck.due_on >= start, YearlyCheck.due_on < end)
+            .order_by(YearlyCheck.client_id, YearlyCheck.due_on)
+        ).all()
+
+
+def mark_yearly(check_id, field):
+    """Record the time now in a yearly check's asked_at or sent_at, so it's never done twice."""
+    with Session(engine) as session:
+        check = session.get(YearlyCheck, check_id)
+        setattr(check, field, now_utc())
+        session.add(check)
+        session.commit()
+
+
+def yearly_consent(check):
+    """Return how the customer agreed to a yearly reminder: "trade", "quote", or "" if they haven't."""
+    if check.customer_ok:
+        return "trade"
+    return "quote" if any(quote.yearly_ok for quote in quotes_for_job(check.job_id)) else ""
 
 
 def quotes_for_job(job_id):
@@ -1458,6 +1653,8 @@ def month_stats(client_id, start, end):
 
         calls = count(Call, Call.time)
         accepted = count(Quote, Quote.accepted_at)
+        # Receipts saved in this time, whatever day is on them.
+        receipts = count(Expense, Expense.time)
         paid = session.exec(
             select(Invoice, Quote).where(Invoice.quote_id == Quote.id, Invoice.client_id == client_id)
             .where(Invoice.paid_at >= start, Invoice.paid_at < end)
@@ -1471,6 +1668,8 @@ def month_stats(client_id, start, end):
             "accepted_pence": sum(quote.total_pence for quote in accepted),
             "paid_pence": sum(quote.total_pence for invoice, quote in paid),
             "reviews": len(count(Job, Job.review_asked_at)),
+            "receipts": len(receipts),
+            "spent_pence": sum(expense.total_pence for expense in receipts),
         }
 
 
@@ -1756,6 +1955,8 @@ def delete_expired(now):
         # Normally gone when James adds them as a client; this catches any left behind.
         ("setupformid", SetupFormId, SetupFormId.time < now - timedelta(days=ID_DAYS)),
         ("misunderstood", Misunderstood, Misunderstood.time < now - timedelta(days=MISUNDERSTOOD_DAYS)),
+        # A receipt photo nobody said YES to. Saved ones have an expense_id and stay.
+        ("receiptphoto", ReceiptPhoto, (ReceiptPhoto.expense_id == None) & (ReceiptPhoto.time < now - timedelta(days=1))),  # noqa: E711
     ]
     counts = {}
     with Session(engine) as session:

@@ -11,9 +11,9 @@ Every route the app serves. The main ones are in the [README](../README.md#key-e
 | GET | `/quotes/{id}.pdf` | Downloads a quote's PDF; only works with a signed link that expires after 7 days |
 | GET | `/invoices/{id}.pdf` | Downloads an invoice's PDF, signed the same way |
 | POST | `/whatsapp-status` | Twilio delivery updates: sends a WhatsApp alert by SMS instead if it fails |
-| GET, POST | `/q/{id}` | The customer's quote page: view and accept a quote (signed link, 30 days) |
+| GET, POST | `/q/{id}` | The customer's quote page: view and accept a quote (signed link, 30 days), with unticked boxes for a review request and, for a yearly job on Pro Plus, a reminder when the next one's due |
 | GET, POST | `/login/{token}` | Logs a tradesperson in from a one-time WhatsApp link |
-| GET | `/me`, `/calendar`, `/customers`, `/customers/{id}`, `/money` | The tradesperson's own pages: Today, Calendar (`?week=1` for the week after), Customers, one customer, Money (`?show=outstanding`, `paid` or `quotes`; `overdue` still works for old links) |
+| GET | `/me`, `/calendar`, `/customers`, `/customers/{id}`, `/money` | The tradesperson's own pages: Today, Calendar (`?week=1` for the week after), Customers, one customer, Money (`?show=outstanding`, `paid`, `quotes`, or `expenses` on Pro Plus; `overdue` still works for old links) |
 | POST | `/customers/{id}/notes`, `/customers/{id}/details` | Save a customer's notes, or correct their phone or address |
 | POST | `/customers/{id}/quote`, `/customers/{id}/quotes/{n}/final`, `.../send`, `.../invoice` | Quote, finish, send and invoice from a customer's page, doing the same as the WhatsApp commands |
 | GET, POST | `/new/quote`, `/new/job` | Start a quote (for anyone, a customer or a logged job) or log a new job from the web, no AI needed for the job; a day and time book it in (`?day=` fills in the date, `?new=customer` heads it New customer) |
@@ -30,6 +30,8 @@ Every route the app serves. The main ones are in the [README](../README.md#key-e
 | GET, POST | `/prices`, `/prices/save`, `/prices/paste`, `/prices/delete`, `/prices/markup` | Their standard prices and materials markup |
 | POST | `/logout` | Logs out on this phone or computer |
 | GET, POST | `/jobs/{number}/photos...` | A job's photos: add, view and delete |
+| GET, POST | `/expenses/{id}/photo.jpg`, `/expenses/{id}/delete` | Pro Plus: a receipt's photo, and deleting an expense saved by mistake (only their own) |
+| POST | `/jobs/{number}/yearly` | Pro Plus: makes a job yearly (gas safety check, boiler service, EICR or something else), or not, and records that the customer agreed to a reminder |
 | POST | `/quote/{number}/delete`, `/customers/{id}/delete` | Deletes an open quote, or a customer with no invoices, after a yes |
 | GET | `/manifest.webmanifest`, `/static/...` | The name, icon and colours a phone needs to put My page on its home screen |
 | GET | `/setup-form/start` | Stripe sends customers here after they pay; the app checks the checkout with Stripe, makes their setup form and sends them to it |

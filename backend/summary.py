@@ -52,6 +52,8 @@ def summary_line(stats, plan):
             parts.append(f"{stats['accepted']} accepted ({money(stats['accepted_pence'])})")
         if stats["paid_pence"]:
             parts.append(f"{money(stats['paid_pence'])} paid to you")
+    if plan_includes(plan, "plus") and stats.get("receipts"):
+        parts.append(f"{plural(stats['receipts'], 'receipt')} saved ({money(stats['spent_pence'])})")
     return ", ".join(parts)
 
 
@@ -67,6 +69,8 @@ def summary_text(title, stats, plan):
             f"Paid to you: {money(stats['paid_pence'])}",
             f"Review requests sent: {stats['reviews']}",
         ]
+    if plan_includes(plan, "plus"):
+        lines.append(f"Receipts saved: {stats.get('receipts', 0)} ({money(stats.get('spent_pence', 0))})")
     return "\n".join(lines)
 
 
@@ -86,7 +90,7 @@ def month_reply_text(client, details, now):
 
 def anything_happened(stats):
     """Return True if there's anything to report: no round-up for an empty month."""
-    return any(stats[key] for key in ("calls", "jobs", "quotes_sent", "accepted", "paid_pence"))
+    return any(stats.get(key) for key in ("calls", "jobs", "quotes_sent", "accepted", "paid_pence", "receipts"))
 
 
 def send_monthly_summaries():

@@ -72,3 +72,13 @@ def test_no_template_meta_approves_starts_or_ends_with_a_gap():
     for made in (WEEKLY, ACCEPTED, MONTHLY, NUDGE):
         body = made["body"].strip()
         assert not body.startswith("{{") and not body.endswith("}}"), body
+
+
+def test_yearly_template_follows_whatsapps_rules():
+    from create_button_templates import NEEDS_APPROVAL, YEARLY, yearly_template
+
+    body = YEARLY["body"]
+    assert not body.startswith("{{") and not body.endswith("}}")
+    assert all(whatsapp.is_new_command(button["id"].replace("{{4}}", "7")) for button in YEARLY["actions"])
+    assert set(yearly_template()["variables"]) == {"1", "2", "3", "4"}
+    assert "WHATSAPP_YEARLY_TEMPLATE" in NEEDS_APPROVAL

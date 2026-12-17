@@ -3,7 +3,7 @@
 Then put the IDs it prints in .env and in Render's Environment.
 
 Most are only sent as replies inside WhatsApp's 24-hour window, which Twilio
-says needs no approval. The weekly, quote-accepted, monthly and nudge ones are the exceptions:
+says needs no approval. The weekly, quote-accepted, monthly, nudge and yearly ones are the exceptions:
 name each on its own (python create_button_templates.py WHATSAPP_ACCEPTED_TEMPLATE)
 to create it and submit it to Meta.
 """
@@ -117,6 +117,24 @@ def nudge_template():
     }
 
 
+# Sent about a month before a yearly check (like a gas safety check) is due. {{4}} is the check's
+# number, so the button sends DUE SEND 7 back to us, and Jack texts that customer.
+YEARLY = {
+    "body": "Hi, it's Jack. {{1}}'s {{2}} is due {{3}}. Want me to text them a reminder?",
+    "actions": [{"title": "Send reminder", "id": "DUE SEND {{4}}"}],
+}
+
+
+def yearly_template():
+    """Return what the Content API needs to create the yearly-check template."""
+    return {
+        "friendly_name": "yearly_due_jack",
+        "language": "en",
+        "variables": {"1": "Mrs Jones", "2": "gas safety check", "3": "on 14 January 2028", "4": "7"},
+        "types": {"twilio/quick-reply": YEARLY},
+    }
+
+
 def monthly_template():
     """Return what the Content API needs to create the monthly round-up template."""
     return {
@@ -154,6 +172,7 @@ NEEDS_APPROVAL = {
     "WHATSAPP_ACCEPTED_TEMPLATE": ("quote_accepted_book_call", accepted_template),
     "WHATSAPP_MONTHLY_TEMPLATE": ("monthly_summary", monthly_template),
     "WHATSAPP_NUDGE_TEMPLATE": ("quote_nudge_jack", nudge_template),
+    "WHATSAPP_YEARLY_TEMPLATE": ("yearly_due_jack", yearly_template),
 }
 
 

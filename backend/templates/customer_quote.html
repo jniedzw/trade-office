@@ -30,6 +30,14 @@
       <span class="muted">We'll text you once, and you can reply STOP.</span></span>
   </label>
   {% endif %}
+  {% if yearly_what %}
+  {# Unticked by default, like the review box: ticking it is the customer's consent to one reminder text a year. #}
+  <label style="display: flex; gap: 10px; align-items: flex-start; margin-bottom: 16px;">
+    <input type="checkbox" name="yearly_ok" value="yes" style="margin-top: 4px;">
+    <span><strong>Remind me when my next {{ yearly_what }} is due?</strong> {{ business_name }} can text you about a month before.
+      <span class="muted">One text each year, and you can reply STOP.</span></span>
+  </label>
+  {% endif %}
   <button type="submit">Accept quote</button>
 </form>
 <p class="muted">Questions first? Just reply to the text{% if contact %}, or contact {{ contact }}{% endif %}.</p>

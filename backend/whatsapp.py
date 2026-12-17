@@ -7,15 +7,17 @@ import json
 import difflib
 import re
 import time
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import NamedTuple
 
 import ai
+import expenses
 import export
+import yearly
 import settings
 from ai import (
     change_quote, read_booking, read_enquiry, read_invoice_details, read_job, read_price_list, read_quote,
-    explain_reply, route_message, uk_mobile,
+    read_receipt, explain_reply, route_message, uk_mobile,
 )
 from alerts import alert_james, try_send, warn_bank_change
 from database import (
@@ -100,6 +102,16 @@ from database import (
     recent_customer,
     save_customer_notes,
     set_customer_phone,
+    get_expense,
+    expenses_for,
+    save_expense,
+    forget_receipt_photo,
+    hold_receipt_photo,
+    remove_yearly,
+    set_yearly,
+    yearly_for_job,
+    get_yearly,
+    yearly_consent,
 )
 from details_form import check_details
 from photos import clean_photo
@@ -123,6 +135,7 @@ from quotes import (
     signed_link,
     tidy_address,
     to_pence,
+    uk_date,
     uk_phone,
 )
 from plans import plan_includes
@@ -178,6 +191,10 @@ def briefing(client):
         late = sum(1 for invoice in invoices if days_overdue(client, invoice) > 0)
         total = money(sum(invoice["total_pence"] for invoice in invoices))
         lines.append(f"{total} owed to you" + (f", {late} overdue." if late else "."))
+    if plan_includes(client.plan, "plus"):
+        due = yearly.due_soon(client.id, now.date())
+        if due:
+            lines.append(f"{len(due)} yearly check{'s' if len(due) > 1 else ''} due soon, like gas safety checks. Send DUE to see.")
     return "\n".join(lines)
 
 
@@ -437,11 +454,11 @@ def is_new_command(command):
     to 1300"), so only messages that can't be an answer count as commands.
     """
     words = command.split()
-    if command in ("QUOTES", "INVOICE", "ALERTS ON", "ALERTS OFF", "PRICES", "HELP", "OWED", "PAID", "WEEK", "EXPORT", "PAGE", "DONE", "UNDO", "REMIND", "MONTH", "MONTH LAST", "SETUP"):
+    if command in ("QUOTES", "INVOICE", "ALERTS ON", "ALERTS OFF", "PRICES", "HELP", "OWED", "PAID", "WEEK", "EXPORT", "PAGE", "DONE", "UNDO", "REMIND", "MONTH", "MONTH LAST", "SETUP", "TAX", "TAX LAST", "DUE"):
         return True
     if words[:1] == ["MENU"]:
         return True
-    if words[:1] in (["QUOTE"], ["LOG"], ["BOOK"], ["PRICES"], ["CALL"], ["PHONE"], ["ADDRESS"], ["CUSTOMERS"], ["NOTE"]):
+    if words[:1] in (["QUOTE"], ["LOG"], ["BOOK"], ["PRICES"], ["CALL"], ["PHONE"], ["ADDRESS"], ["CUSTOMERS"], ["NOTE"], ["EXPENSE"], ["RECEIPT"], ["YEARLY"], ["DUE"]):
         return True
     # FINAL Q6, INVOICE Q6, CHANGE Q6 and PAID INV-0244 need a number straight after.
     # A name ("final price 1300") could be part of an answer, so only numbers count here.
@@ -720,6 +737,10 @@ def answer_question(client, question, answer, card_name=""):
     if asked == "enquiry_contact":
         # And here the job's ID.
         return enquiry_contact_answer(client, quote_id, f"{card_name} {answer}".strip())
+    if asked.startswith("yearly_send:"):
+        return due_answer(client, asked.removeprefix("yearly_send:"), answer)
+    if asked.startswith("expense:"):
+        return expense_answer(client, asked.removeprefix("expense:"), answer)
     if asked.startswith("setup_details:"):
         return save_setup(client, asked.removeprefix("setup_details:"), answer)
     if asked.startswith("confirm:"):
@@ -1717,7 +1738,232 @@ def export_reply(client):
     text = "Here's all your data: jobs, quotes, invoices and prices."
     if photos_for(client.id):
         text += " Your job photos come with Download my data, in Settings on My page."
+    if expenses_for(client.id):
+        text += " " + KEEP_YOUR_RECORDS
     return Reply(text, link)
+
+
+KEEP_YOUR_RECORDS = (
+    "Your expenses are in it too, and your receipt photos come with Download my data on My page. " + expenses.KEEP_A_COPY
+)
+
+
+# Receipts and expenses (Pro Plus). expenses.py reads them and adds them up.
+
+PLUS_ONLY_RECEIPTS = "Saving receipts and tax summaries is part of Pro Plus. To upgrade, email hello@askjack.uk."
+
+
+def expense_reply(client, details):
+    """Save an expense the tradesperson typed, like EXPENSE Screwfix 42.50 materials."""
+    if not plan_includes(client.plan, "plus"):
+        return Reply(PLUS_ONLY_RECEIPTS)
+    if ai.current_photos.get():
+        # A photo captioned EXPENSE is a receipt to read, like RECEIPT.
+        return receipt_reply(client, details)
+    read = expenses.read_typed_expense(details, uk_now(now_utc()).date())
+    if isinstance(read, str):
+        return Reply(read)
+    if read["category"] is None:
+        return ask_category(client, read)
+    return save_expense_from(client, read)
+
+
+RECEIPT_HELP = (
+    "Send me a photo of the receipt with the caption RECEIPT, one receipt at a time. "
+    "No photo? Type it, like: EXPENSE Screwfix 42.50 materials"
+)
+RECEIPT_UNREADABLE = (
+    "Sorry, I couldn't read that receipt. Try a closer, brighter photo, or type it, like: EXPENSE Screwfix 42.50 materials"
+)
+
+
+def receipt_reply(client, details):
+    """Read a receipt off a photo and show it, saving it only once the tradesperson says YES."""
+    if not plan_includes(client.plan, "plus"):
+        return Reply(PLUS_ONLY_RECEIPTS)
+    photos = ai.current_photos.get()
+    if len(photos) != 1:
+        return Reply(RECEIPT_HELP)
+    read = read_receipt(uk_now(now_utc()).date())
+    if read is None:
+        return Reply(RECEIPT_UNREADABLE)
+    # Kept like job photos: smaller, with hidden details like where it was taken removed.
+    cleaned = clean_photo(photos[0][1])
+    photo_id = hold_receipt_photo(client.id, cleaned) if cleaned else None
+    date_read = read.pop("date_read")
+    ask_question(client.id, expense_payload(read, photo_id), 0)
+    shown = [
+        f"Date: {uk_date(read['spent_on'])}" + ("" if date_read else " (I couldn't read it, so I've put today)"),
+        f"Shop: {read['shop'] or 'not clear'}",
+        f"Total: {money(read['total_pence'])}",
+        f"VAT: {money(read['vat_pence'])}" if read["vat_pence"] else "VAT: none shown",
+        f"For: {expenses.CATEGORIES[read['category']]}",
+    ]
+    return Reply(
+        "I read this receipt:\n" + "\n".join(shown) + "\n\n"
+        "Photos can be misread, so check it. Reply YES to save it, or a number to save it as something else:\n"
+        + expenses.category_list()
+    )
+
+
+def expense_payload(read, photo_id=None):
+    """Return an expense waiting for an answer as text, for the question Jack remembers."""
+    return "expense:" + json.dumps({**read, "spent_on": read["spent_on"].isoformat(), "photo_id": photo_id})
+
+
+def ask_category(client, read, photo_id=None):
+    """Ask what an expense was for, remembering it until they answer."""
+    ask_question(client.id, expense_payload(read, photo_id), 0)
+    shop = f" at {read['shop']}" if read["shop"] else ""
+    return Reply(f"What was the {money(read['total_pence'])}{shop} for? Reply with a number:\n" + expenses.category_list())
+
+
+def save_expense_from(client, read, photo_id=None):
+    """Save an expense the tradesperson has typed or said YES to, and say what was saved."""
+    expense_id = save_expense(
+        client.id, read["spent_on"], read["shop"], read["total_pence"], read["category"],
+        vat_pence=read["vat_pence"], photo_id=photo_id,
+    )
+    line = expenses.expense_line(get_expense(client.id, expense_id))
+    return Reply(f"Saved: {line}. Send TAX for this quarter so far. Wrong? Delete it on My page, under Money.")
+
+
+def expense_answer(client, payload, answer):
+    """Handle the answer about an expense: which category it is, or YES to what was read off a photo."""
+    read = json.loads(payload)
+    read["spent_on"] = date.fromisoformat(read["spent_on"])
+    photo_id = read.pop("photo_id")
+    category = expenses.category_from_answer(answer)
+    if read["category"] is None:
+        # Jack asked which category, so only a category will do.
+        if category is None:
+            ask_question(client.id, expense_payload(read, photo_id), 0)
+            return Reply(f"Please reply with a number from 1 to {len(expenses.CATEGORIES)}:\n" + expenses.category_list())
+        return save_expense_from(client, {**read, "category": category}, photo_id)
+    if answer.strip().upper().strip(".!") in YES:
+        return save_expense_from(client, read, photo_id)
+    if category is not None:
+        # A different category counts as YES with that change.
+        return save_expense_from(client, {**read, "category": category}, photo_id)
+    if photo_id:
+        forget_receipt_photo(client.id, photo_id)
+    return Reply("OK, I haven't saved it. You can type it instead, like: EXPENSE Screwfix 42.50 materials")
+
+
+def tax_reply(client, details):
+    """Show this tax quarter's money in and out, or last quarter's with TAX LAST."""
+    if not plan_includes(client.plan, "plus"):
+        return Reply(PLUS_ONLY_RECEIPTS)
+    return Reply(expenses.quarter_text(client.id, details, uk_now(now_utc()).date()))
+
+
+# Yearly checks (Pro Plus), like gas safety checks. yearly.py has the rules.
+
+# Every job but a cancelled one can be a yearly one: usually it's already done.
+NOT_CANCELLED = ("logged", "quoted", "booked", "done", "invoiced", "paid")
+
+
+def find_yearly_job(client, ref, kind):
+    """Find the job YEARLY means: by number, or the customer's newest job, one of that kind if there is one."""
+    number = read_number(ref, ("JOB", "J"))
+    if number is not None:
+        job = get_job_by_number(client.id, number)
+        return job, (None if job else Reply(f"There's no job {job_label(number)} for {client.business_name}."))
+    jobs = jobs_for_customer(client.id, ref, statuses=NOT_CANCELLED)
+    if not jobs:
+        return None, Reply(f"There's no job for {ref}.")
+    matching = [job for job in jobs if kind and yearly.kind_for(job.work) == kind]
+    return (matching or jobs)[0], None
+
+
+def yearly_reply(client, details):
+    """Mark a job as one that comes round every year, like YEARLY J4 gas OK, or stop it with OFF."""
+    if not plan_includes(client.plan, "plus"):
+        return Reply(yearly.PLUS_ONLY)
+    read = yearly.read_yearly(details)
+    if read is None:
+        return Reply(yearly.YEARLY_HELP)
+    job, problem = find_yearly_job(client, read["ref"], read["kind"])
+    if problem:
+        return problem
+    label = job_label(job.number)
+    if read["off"]:
+        removed = remove_yearly(client.id, job.id)
+        return Reply(f"OK, no yearly reminder for {job.customer_name} ({label})." if removed
+                     else f"{job.customer_name}'s job ({label}) isn't a yearly one.")
+    kind = read["kind"] or yearly.kind_for(job.work) or "other"
+    what = yearly.name_for(kind, read["what"], job)
+    due_on = yearly.due_date(job, uk_now(now_utc()).date())
+    check = get_yearly(client.id, set_yearly(client.id, job.id, kind, what, due_on, customer_ok=read["ok"]))
+    text = (f"Saved: {job.customer_name}'s {what} ({label}) is yearly, next due {uk_date(due_on)}. "
+            f"I'll ask you about texting them a reminder about a month before.")
+    if yearly_consent(check):
+        return Reply(text + f" {job.customer_name} has agreed to a reminder text.")
+    return Reply(text + f" I'll only text {job.customer_name} if they agree: once they have, send YEARLY {label} OK.")
+
+
+def due_line(client, number, check, today):
+    """Return one yearly check for the DUE list, like "1. Mrs Jones, gas safety check, due 14 Jan 2028"."""
+    job = get_job(check.job_id)
+    problem = yearly.why_not(client, check, job) if job else "that job's gone"
+    due = f"{check.due_on.day} {check.due_on:%b %Y}"
+    late = " (overdue)" if check.due_on < today else ""
+    return f"{number}. {job.customer_name if job else 'Unknown'}, {check.what}, due {due}{late}" + (f": {problem}" if problem else "")
+
+
+def due_reply(client, details):
+    """List the yearly checks due soon, to pick which customers to text. DUE SEND 7 texts one (the button)."""
+    if not plan_includes(client.plan, "plus"):
+        return Reply(yearly.PLUS_ONLY)
+    words = details.split()
+    if len(words) == 2 and words[0].upper() == "SEND" and words[1].isdigit():
+        check = get_yearly(client.id, int(words[1]))
+        if check is None:
+            return Reply("I couldn't find that yearly check. Send DUE to see what's due.")
+        return send_yearly_replies(client, [check])
+    today = uk_now(now_utc()).date()
+    checks = yearly.due_soon(client.id, today)
+    if not checks:
+        return Reply("Nothing yearly is due in the next two months. " + yearly.YEARLY_HELP.split("\n")[0])
+    lines = [due_line(client, number, check, today) for number, check in enumerate(checks, start=1)]
+    text = "Yearly checks due soon:\n" + "\n".join(lines)
+    can_text = [check for check in checks if get_job(check.job_id) and not yearly.why_not(client, check, get_job(check.job_id))]
+    if not can_text:
+        return Reply(text)
+    ask_question(client.id, "yearly_send:" + json.dumps([check.id for check in checks]), 0)
+    return Reply(text + "\n\nReply with the numbers to text a reminder, like 1 3, or ALL.")
+
+
+def due_answer(client, payload, answer):
+    """Text reminders to the customers picked from the DUE list, by number or ALL."""
+    checks = [check for check in (get_yearly(client.id, check_id) for check_id in json.loads(payload)) if check]
+    words = answer.upper().replace(",", " ").split()
+    if words == ["ALL"]:
+        picked = checks
+    elif words and all(word.isdigit() and 1 <= int(word) <= len(checks) for word in words):
+        picked = [checks[int(word) - 1] for word in dict.fromkeys(words)]
+    else:
+        return Reply("OK, I won't text anyone. Send DUE to see the list again.")
+    return send_yearly_replies(client, picked)
+
+
+def send_yearly_replies(client, checks):
+    """Text each picked customer their yearly reminder, and say who was and wasn't texted."""
+    sent, not_sent = [], []
+    for check in checks:
+        job = get_job(check.job_id)
+        name = job.customer_name if job else "Unknown"
+        problem = yearly.send_reminder(client, check)
+        if problem:
+            not_sent.append(f"{name}: {problem}")
+        else:
+            sent.append(name)
+    lines = []
+    if sent:
+        lines.append(f"Reminder texted to {', '.join(sent)}.")
+    if not_sent:
+        lines.append("Not texted:\n" + "\n".join(not_sent))
+    return Reply("\n".join(lines))
 
 
 def find_job(client, ref):
@@ -1754,6 +2000,12 @@ def done_reply(client, details):
     remember(client, f"marking {job.customer_name}'s job done", ("job", job.id, ["status", "done_at"]))
     mark_job_done(job.id)
     text = f"Done: {job.customer_name}, {job.work}. Nice one."
+    # Gas safety checks, boiler services and EICRs come round every year: offer to remember it.
+    kind = yearly.kind_for(job.work)
+    if kind and plan_includes(client.plan, "plus") and yearly_for_job(client.id, job.id) is None:
+        name = yearly.KINDS[kind]
+        text += (f" {name[:1].upper() + name[1:]}s come round every year: send YEARLY {job_label(job.number)} "
+                 f"and I'll ask you about reminding {job.customer_name} next time (add OK if they're happy to get a text).")
     details = get_business_details(client.id)
     if details and details.review_link and any(q.review_ok for q in quotes_for_job(job.id)):
         text += f" {job.customer_name} said yes to a review request, so I'll text them tomorrow."
@@ -1908,6 +2160,11 @@ COMMANDS = {
     "MENU": lambda client, rest: group_reply(client, rest),
     "MONTH": lambda client, rest: Reply(month_reply_text(client, rest, now_utc())),
     "SETUP": lambda client, rest: setup_reply(client, rest),
+    "EXPENSE": lambda client, rest: expense_reply(client, rest),
+    "RECEIPT": lambda client, rest: receipt_reply(client, rest),
+    "TAX": lambda client, rest: tax_reply(client, rest),
+    "YEARLY": lambda client, rest: yearly_reply(client, rest),
+    "DUE": lambda client, rest: due_reply(client, rest),
 }
 
 
@@ -1950,7 +2207,7 @@ def mobile_from_card(card):
     return None
 
 # Commands that can use photos sent just before them without a caption.
-USES_HELD_PHOTOS = {"PRICES", "PRICE", "SETUP", "QUOTE", "LOG"}
+USES_HELD_PHOTOS = {"PRICES", "PRICE", "SETUP", "QUOTE", "LOG", "RECEIPT", "EXPENSE"}
 # How long to wait for the rest of a batch of photos, which arrive as separate messages.
 HOLD_WAIT_SECONDS = 4
 
@@ -1967,11 +2224,12 @@ def held_reply(client, held_ids):
         return Reply("")
     count = len(held)
     them = "them" if count > 1 else "it"
+    receipt = "\nRECEIPT to save a receipt for your tax records" if count == 1 and plan_includes(client.plan, "plus") else ""
     return Reply(
         f"Got {count} photo{'s' if count > 1 else ''}. What {'are they' if count > 1 else 'is it'}? Reply:\n"
         f"PRICES to save the prices on {them}\n"
         "SETUP if it's one of your own invoices\n"
-        f"QUOTE and the job, to quote from {them}"
+        f"QUOTE and the job, to quote from {them}{receipt}"
     )
 
 
@@ -2223,7 +2481,7 @@ def reply_to(sender, body="", media=(), forwarded=False):
             sent_photos = [(link, kind) for _, link, kind in held]
             forget_held_photos(client.id)
 
-    # Photos go to the AI with the words. They're never saved.
+    # Photos go to the AI with the words. Only job photos and receipts the trade says YES to are kept.
     photos = [(kind, download_media(link)) for link, kind in sent_photos]
     photos = [(kind, data) for kind, data in photos if data]
     ai.current_photos.set(tuple(photos))
@@ -2263,8 +2521,9 @@ def reply_to(sender, body="", media=(), forwarded=False):
 GREETINGS = {"HI", "HELLO", "HEY", "HIYA", "MORNING", "GOOD", "AFTERNOON", "EVENING", "JACK",
              "MENU", "OPTIONS", "START", "ALRIGHT", "YO", "OK", "OKAY", "THANKS", "CHEERS", "TA"}
 
-# Commands that text customers, so Jack checks before doing them from a plain message.
-CHECK_FIRST = {"SEND", "REMIND"}
+# Commands Jack checks before doing from a plain message: ones that text customers, saving an
+# expense (the AI may have picked what it's for) and YEARLY (it may say the customer agreed).
+CHECK_FIRST = {"SEND", "REMIND", "EXPENSE", "YEARLY"}
 # Commands that change something UNDO can put back.
 UNDOABLE_COMMANDS = {"PAID", "DONE", "CANCEL", "MOVE", "FINAL", "CHANGE"}
 YES = {"YES", "Y", "YEP", "YEAH", "YUP", "OK", "OKAY", "GO", "SURE", "DO IT"}
@@ -2274,6 +2533,10 @@ def check_first_words(command, details):
     """Say in plain words what a command that texts customers will do."""
     if command == "REMIND":
         return f"text {details} a reminder to pay" if details else "text everyone overdue a reminder to pay"
+    if command == "EXPENSE":
+        return f"save this expense: {details}"
+    if command == "YEARLY":
+        return f"set up a yearly reminder: {details}"
     return f"do: {command} {details}".strip()
 
 

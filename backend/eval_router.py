@@ -40,6 +40,9 @@ CASES = [
     ("anything on thursday", "WEEK", "thursday"),
     ("whats her number\n\n(Their last messages were about Emma Walsh, so her, him, his or their means Emma Walsh.)", "CALL", "emma"),
     ("and his address?\n\n(Their last messages were about Jack Copeland, so her, him, his or their means Jack Copeland.)", "CUSTOMERS", "copeland"),
+    ("spent 42.50 at screwfix on materials", "EXPENSE", "42.50"),
+    ("filled the van up at shell, 62.17", "EXPENSE", "62.17"),
+    ("hows my tax looking this quarter", "TAX", None),
     ("thanks mate that's great", None, None),
     ("what's the weather like", None, None),
 ]

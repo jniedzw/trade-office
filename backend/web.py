@@ -12,6 +12,8 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 import database
+import expenses
+import yearly
 import settings
 import ai
 from ai import to_penny
@@ -135,6 +137,9 @@ def flash_for(request):
         "quote_deleted": "Quote deleted.",
         "photos_added": f"{number} photo{'' if number == 1 else 's'} added.",
         "photo_deleted": "Photo deleted.",
+        "expense_deleted": "Expense deleted.",
+        "yearly_saved": "Yearly reminder saved. Jack will ask you about a month before it's due.",
+        "yearly_off": "No yearly reminder for this job.",
         "photo_bad": "That photo didn't work. Try a JPG or PNG from your camera.",
         "photos_full": f"A job can have {job_photos.MAX_PER_JOB} photos. Delete one to add another.",
         "customer_deleted": "Customer deleted, with their jobs and quotes.",
@@ -221,7 +226,25 @@ def quote_page(request, quote, client):
         pdf_link=signed_link("quote", quote.id, now_utc()), contact=details.contact if details else "",
         # Only ask about a review if the business has somewhere to leave one.
         asks_for_reviews=bool(details and details.review_link),
+        yearly_what=yearly_question(quote, client),
     )
+
+
+def yearly_question(quote, client):
+    """Return what a quote's yearly job is called, like "gas safety check", if the customer can be
+    asked about a reminder for it, or "" if not.
+
+    Pro Plus only, and only for a job that comes round every year: spotted from the quote's
+    words, or a job the tradesperson already marked as yearly.
+    """
+    if not plan_includes(client.plan, "plus"):
+        return ""
+    check = database.yearly_for_job(client.id, quote.job_id) if quote.job_id else None
+    if check is not None:
+        return check.what
+    words = " ".join([quote.title, *get_quote_lines(quote.id)])
+    kind = yearly.kind_for(words)
+    return yearly.KINDS[kind] if kind else ""
 
 
 def link_gone(request):
@@ -239,13 +262,16 @@ def see_quote(request: Request, quote_id: int, expires: int = 0, sig: str = ""):
 
 
 @router.post("/q/{quote_id}", response_class=HTMLResponse)
-def accept(request: Request, quote_id: int, expires: int = 0, sig: str = "", review_ok: str = Form("")):
+def accept(request: Request, quote_id: int, expires: int = 0, sig: str = "", review_ok: str = Form(""),
+           yearly_ok: str = Form("")):
     found = customer_quote(request, quote_id, expires, sig)
     if not found:
         return link_gone(request)
     quote, client = found
+    # A yearly tick only counts if the box was really shown to them.
+    yearly_ok = yearly_ok == "yes" and bool(yearly_question(quote, client))
     # Only the first press tells the tradesperson, however many times it's pressed.
-    if accept_quote(quote.id, review_ok=review_ok == "yes"):
+    if accept_quote(quote.id, review_ok=review_ok == "yes", yearly_ok=yearly_ok):
         tell_owner_accepted(client, quote)
     return quote_page(request, get_quote(quote.id), client)
 
@@ -935,7 +961,10 @@ def money_page(request: Request, show: str = "outstanding"):
     client = logged_in_client(request)
     if client is None:
         return logged_out(request)
-    show = show if show in MONEY_VIEWS or show == "overdue" else "outstanding"
+    # Expenses are Pro Plus, so only Pro Plus clients get their list.
+    plus = plan_includes(client.plan, "plus")
+    views = {**MONEY_VIEWS, "expenses": "Expenses"} if plus else MONEY_VIEWS
+    show = show if show in views or show == "overdue" else "outstanding"
     figures = money_figures(client)
     days_to_pay, now = figures["days_to_pay"], now_utc()
     # Overdue is decided once, in money_figures, so the totals and the list always agree.
@@ -972,12 +1001,54 @@ def money_page(request: Request, show: str = "outstanding"):
     quotes = [(quote, customer_id(quote.customer_name)) for quote in open_quotes(client.id)]
     lists = {"outstanding": unpaid, "overdue": [row for row in unpaid if row["overdue"]], "paid": paid}
     counts = {"outstanding": len(unpaid), "overdue": len(lists["overdue"]), "paid": len(paid), "quotes": len(quotes)}
+    spending = expense_rows(client) if plus else None
+    if spending:
+        counts["expenses"] = len(spending["rows"])
     return page(
-        request, "money.html", client=client, tab="money", show=show, views=MONEY_VIEWS, counts=counts,
-        rows=lists.get(show, []), quotes=quotes, figures=figures, back=f"/money?show={show}",
+        request, "money.html", client=client, tab="money", show=show, views=views, counts=counts,
+        rows=lists.get(show, []), quotes=quotes, figures=figures, back=f"/money?show={show}", spending=spending,
         money=money, invoice_label=invoice_label, quote_label=quote_label,
         day_name=lambda moment: day_name(to_uk(moment)),
     )
+
+
+def expense_rows(client):
+    """Return the Expenses list for Money, newest first, and this tax quarter's figures."""
+    data = everything_for(client.id)
+    rows = [
+        {"id": expense.id, "day": short_date(expense.spent_on), "shop": expense.shop or "No shop given",
+         "category": expenses.CATEGORIES.get(expense.category, "Other"), "pence": expense.total_pence,
+         "vat_pence": expense.vat_pence, "photo": expense.id in data["receipt_ids"]}
+        for expense in reversed(data["expenses"])
+    ]
+    start, end = expenses.quarter_for(uk_now(now_utc()).date())
+    return {
+        "rows": rows, "quarter": expenses.quarter_name(start), "quarter_dates": f"{short_date(start)} to {short_date(end - timedelta(days=1))}",
+        "figures": expenses.quarter_figures(client.id, start, end), "not_hmrc": expenses.NOT_HMRC,
+        "keep": "Download all my data gives you every expense and receipt photo. " + expenses.KEEP_A_COPY,
+    }
+
+
+@router.get("/expenses/{expense_id}/photo.jpg")
+def receipt_photo(request: Request, expense_id: int):
+    """A receipt photo, only for the tradesperson it belongs to."""
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    photo = database.receipt_photo_for(client.id, expense_id)
+    if photo is None:
+        return Response(status_code=404)
+    return Response(photo, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+
+@router.post("/expenses/{expense_id}/delete")
+def delete_expense(request: Request, expense_id: int):
+    """Delete an expense saved by mistake, with its photo. Only the client's own."""
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    database.delete_expense(client.id, expense_id)
+    return back_to("/money?show=expenses", "expense_deleted")
 
 
 # How the Jobs tab splits jobs up, by their status.
@@ -1022,8 +1093,40 @@ def job_page(request: Request, number: int, problem: str = ""):
         customer_id=customer_id_for(client, job.customer_name),
         booked_day=start.date().isoformat() if start else "",
         booked_time=start.strftime("%H:%M") if start and start.time() != NO_TIME else "",
-        when=when, money=money, quote_label=quote_label,
+        when=when, money=money, quote_label=quote_label, yearly=yearly_for_page(client, job),
     )
+
+
+def yearly_for_page(client, job):
+    """Return what the job page shows about yearly reminders, or None if their plan doesn't have them."""
+    if not plan_includes(client.plan, "plus"):
+        return None
+    check = database.yearly_for_job(client.id, job.id)
+    consent = database.yearly_consent(check) if check else ""
+    return {
+        "check": check, "kinds": yearly.KINDS, "suggested": yearly.kind_for(job.work) or "",
+        "due": short_date(check.due_on) if check else "",
+        "consent": {"trade": f"you told Jack on {short_date(to_uk(check.consent_at))}" if check and check.consent_at else "",
+                    "quote": "they ticked the box when they accepted their quote"}.get(consent, ""),
+        "sent": short_date(to_uk(check.sent_at)) if check and check.sent_at else "",
+    }
+
+
+@router.post("/jobs/{number}/yearly")
+def job_yearly(request: Request, number: int, kind: str = Form(""), what: str = Form(""), agreed: str = Form("")):
+    """Make a job yearly (or not), and record that the customer agreed to a reminder text."""
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    job = get_job_by_number(client.id, number)
+    if job is None or not plan_includes(client.plan, "plus"):
+        return back_to("/jobs", "nothing")
+    if kind not in yearly.KINDS:
+        database.remove_yearly(client.id, job.id)
+        return back_to(f"/jobs/{number}", "yearly_off")
+    due_on = yearly.due_date(job, uk_now(now_utc()).date())
+    database.set_yearly(client.id, job.id, kind, yearly.name_for(kind, what[:60], job), due_on, customer_ok=agreed == "yes")
+    return back_to(f"/jobs/{number}", "yearly_saved")
 
 
 def read_booking_fields(day, at, last_day):
@@ -1460,7 +1563,7 @@ def pdf_response(pdf, filename):
 
 # What the viewer will show: only the logged-in tradesperson's own PDFs and job photos,
 # which check the login themselves.
-VIEWABLE_PDF = re.compile(r"/(my/(quotes|invoices)/\d+|settings/preview)\.pdf|/jobs/\d+/photos/\d+\.jpg")
+VIEWABLE_PDF = re.compile(r"/(my/(quotes|invoices)/\d+|settings/preview)\.pdf|/jobs/\d+/photos/\d+\.jpg|/expenses/\d+/photo\.jpg")
 
 
 @router.get("/view", response_class=HTMLResponse)
@@ -1516,7 +1619,7 @@ def back_to(where, did, number=0):
     if not (
         where in ("/me", "/money", "/jobs", "/customers", "/settings", "/prices", "/new/quote", "/new/job", "/new/invoice")
         or re.fullmatch(r"/(customers|jobs|quote)/\d+", where)
-        or re.fullmatch(r"/money\?show=(outstanding|overdue|paid|quotes)", where)
+        or re.fullmatch(r"/money\?show=(outstanding|overdue|paid|quotes|expenses)", where)
     ):
         where = "/me"
     joiner = "&" if "?" in where else "?"
@@ -1602,9 +1705,11 @@ def download(request: Request):
     spreadsheet = make_export(data, client.markup_percent)
     name = f"ask-jack-{uk_now(now_utc()):%Y-%m-%d}"
     photos = database.photos_for(client.id)
-    if photos:
-        # Job photos are theirs too, so they come in a zip alongside the spreadsheet.
-        content, media_type, filename = make_bundle(spreadsheet, f"{name}.xlsx", data["jobs"], photos), "application/zip", f"{name}.zip"
+    receipts = database.receipt_photos_for(client.id)
+    if photos or receipts:
+        # Job and receipt photos are theirs too, so they come in a zip alongside the spreadsheet.
+        content = make_bundle(spreadsheet, f"{name}.xlsx", data["jobs"], photos, receipts)
+        media_type, filename = "application/zip", f"{name}.zip"
     else:
         content, media_type, filename = spreadsheet, XLSX, f"{name}.xlsx"
     # attachment tells the browser to save the file rather than try to show it.

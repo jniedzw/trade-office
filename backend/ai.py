@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 import database
 import diary
+import expenses
 import settings
 from alerts import alert_james
 from quotes import money, read_number, read_price_line, tidy_address, to_pence
@@ -123,6 +124,12 @@ Commands, with examples:
 - CHANGE: change a quote. "CHANGE Q12 price is 1300"
 - PRICE: save a standard price. "PRICE boiler service 85"
 - PRICES: see saved prices. MARKUP: set materials markup. "MARKUP 15"
+- EXPENSE: save something they bought for the business, with the shop, amount and what it's for.
+  "EXPENSE Screwfix 42.50 materials" ("spent 42.50 at screwfix on materials")
+- TAX: their money in and out for this tax quarter, or the last one. "TAX" or "TAX LAST"
+- YEARLY: a job comes round every year, like a gas safety check, boiler service or EICR.
+  "YEARLY J4 gas" or "YEARLY Mrs Jones boiler". Only add OK if they say the customer agreed to a reminder.
+- DUE: which yearly checks are due soon. "DUE"
 - UNDO: undo the last thing Jack did. PAGE: link to their web page. EXPORT: all their data.
 Rules:
 - command: the command word, or "NONE" if the message doesn't clearly ask for one of these.
@@ -269,6 +276,68 @@ def safely_ask_claude(message, system=INSTRUCTIONS, shape=None, photo_note=True)
         # Only the error's type: the message could include the customer's details.
         print(f"AI quote failed: {type(error).__name__}", flush=True)
         return None
+
+
+RECEIPT_INSTRUCTIONS = """You read a photo of a receipt or bill a UK tradesperson paid for their business.
+{today}
+Pick out:
+- is_receipt: false if the photo isn't a receipt or bill, or is too blurry to read.
+- date: the date printed on it as YYYY-MM-DD, or null if you can't read one. UK receipts put
+  the day first, so 03/04/26 is 3 April 2026.
+- shop: who it's from, kept short, like "Screwfix" or "Shell". Empty string if you can't tell.
+- total: the total paid, copied exactly as printed, like "42.50". Never add up the lines,
+  round or guess it: null if the total isn't clear.
+- vat: the VAT amount printed on it, copied exactly, like "7.08". Never work VAT out
+  yourself: null if no VAT amount is printed.
+- category: what the spending is mostly for, one of: {categories}.
+  Pipes, fittings, cable, timber and other supplies are materials. Fuel, parking, tolls and
+  van repairs are van. Workwear, boots and safety gear are clothing."""
+
+
+class ReceiptDraft(BaseModel):
+    """The shape Claude must answer in when reading a receipt."""
+
+    is_receipt: bool
+    date: str | None
+    shop: str
+    total: str | None
+    vat: str | None
+    category: str
+
+
+def read_receipt(today):
+    """Read a receipt from the photo sent with this message.
+
+    Return a dict like expenses.read_typed_expense's, plus date_read (False if the date
+    couldn't be read, so today was used), or None if it isn't a readable receipt.
+    Nothing is saved until the tradesperson checks it and says YES.
+    """
+    draft = safely_ask_claude(
+        "Read this receipt.",
+        RECEIPT_INSTRUCTIONS.format(today=f"Today is {today:%Y-%m-%d}.", categories=", ".join(expenses.CATEGORIES)),
+        ReceiptDraft,
+        photo_note=False,
+    )
+    if draft is None or not draft.is_receipt:
+        return None
+    total = to_pence(draft.total or "")
+    if total is None:
+        return None
+    vat = to_pence(draft.vat or "")
+    # VAT can't be the whole total or more: leave it out rather than save something wrong.
+    if vat is None or vat >= total:
+        vat = 0
+    spent_on = diary.parse_iso_date(draft.date)
+    # A date in the future, or years back, is a misreading: use today and say so.
+    date_read = spent_on is not None and today - timedelta(days=2 * 366) <= spent_on <= today
+    return {
+        "spent_on": spent_on if date_read else today,
+        "shop": draft.shop.strip()[:60],
+        "total_pence": total,
+        "vat_pence": vat,
+        "category": draft.category if draft.category in expenses.CATEGORIES else "other",
+        "date_read": date_read,
+    }
 
 
 PRICE_LIST_INSTRUCTIONS = """You read a photo of a UK tradesperson's price list, or of a supplier's invoice or receipt.
@@ -556,7 +625,8 @@ def read_booking(message, now_uk):
 # Commands a plain message can be turned into. Not ALERTS or MENU, which need exact words.
 ROUTABLE = {
     "LOG", "QUOTE", "BOOK", "MOVE", "CANCEL", "DONE", "WEEK", "OWED", "PAID", "REMIND", "CALL", "PHONE", "ADDRESS", "CUSTOMERS", "JOB", "NOTE", "SEND",
-    "FINAL", "INVOICE", "CHANGE", "PRICE", "PRICES", "MARKUP", "UNDO", "PAGE", "EXPORT",
+    "FINAL", "INVOICE", "CHANGE", "PRICE", "PRICES", "MARKUP", "UNDO", "PAGE", "EXPORT", "EXPENSE", "TAX",
+    "YEARLY", "DUE",
 }
 
 

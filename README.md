@@ -12,10 +12,10 @@ Built with Python, FastAPI, SQLModel, Twilio and Stripe, with Claude for reading
 
 - **Webhooks done safely:** every Twilio and Stripe request is checked against its signature, and Stripe's are turned away after 5 minutes so they can't be replayed.
 - **Each client only ever sees their own data:** every query is scoped to the logged-in client, and tests try to reach another client's customers, PDFs, jobs and invoices to prove they can't.
-- **AI that's checked, not trusted:** Claude turns "quote mrs jones new tap 120" or a voice note into a draft, never sets a price itself, and anything that texts a customer is confirmed first. Evaluation scripts run it against made-up messages.
+- **AI that's checked, not trusted:** Claude turns "quote mrs jones new tap 120" or a voice note into a draft, never sets a price itself, and anything that texts a customer is confirmed first. A receipt read off a photo is shown back and only saved after a YES. Evaluation scripts run it against made-up messages and receipts.
 - **Built for real phones:** missed calls are caught through call forwarding, WhatsApp alerts fall back to SMS if they aren't delivered within 2 minutes, and repeat scam calls can't run up costs.
 - **UK GDPR in the code:** records are deleted after 12 months by a nightly job (including Twilio's own copies), job photos have their location removed, and a client can download all their data or be deleted with every record they own.
-- **690 pytest tests**, run on GitHub Actions with every push.
+- **740+ pytest tests**, run on GitHub Actions with every push.
 
 ## What it does
 
@@ -23,7 +23,7 @@ Three plans, each with everything in the one before (`plans.py`):
 
 - **Starter:** missed-call text-back, an alert for every missed call, and customers' replies forwarded to the tradesperson. Family and friends are never texted.
 - **Pro:** Jack on WhatsApp. Jobs and a diary, quotes from a message, voice note or photo, PDF quotes and invoices with the trade's own logo, who owes what, payment reminders, and My page, a private web app for phones.
-- **Pro Plus:** the texts Jack sends by himself: day-before reminders, quote follow-ups, review requests (only with the customer's consent) and an optional payment reminder a week after an invoice is overdue.
+- **Pro Plus:** the texts Jack sends by himself: day-before reminders, quote follow-ups, review requests (only with the customer's consent) and an optional payment reminder a week after an invoice is overdue. Plus receipts and expenses for the tax return: a photo of a receipt is read by the AI and saved only after a YES, and TAX adds up each UK tax quarter for their accountant (Jack never files anything with HMRC). And yearly reminders: a gas safety check, boiler service or EICR marked as yearly comes back round 11 months later, when Jack asks the trade whether to text the customer (only if the customer agreed, once per due date).
 
 ![A sample quote PDF in the trade's own colours](docs/images/quote.png)
 
@@ -105,13 +105,16 @@ backend/
   export.py        # a client's data as an Excel spreadsheet
   weekly.py        # the Sunday 6pm week-ahead update
   summary.py       # the monthly round-up on the 1st: missed calls caught, quotes, money
+  expenses.py      # receipts and expenses (Pro Plus): categories, typed EXPENSE, UK tax quarters
   followups.py     # one nudge about an unanswered quote, and day-before booking reminders
   reviews.py       # one review request after a job, only with the customer's consent
+  yearly.py        # yearly checks (Pro Plus): ask the trade, then text the customer, with consent
   voice.py         # voice notes to text, with AssemblyAI's EU service
   ai.py            # read rough messages (quotes, jobs, bookings) with Claude
   eval_quotes.py   # check the AI against 27 made-up quote messages (costs about 25p)
   eval_bookings.py # check the AI's reading of dates and times (costs about 1p)
   eval_router.py   # check the AI turns plain messages into the right command (a few pence)
+  eval_receipts.py # check the AI's reading of made-up receipts, drawn as pictures (a few pence)
   ai_costs.py      # what the AI cost in the last 30 days, per client
   settings.py      # app-wide settings read from .env
   add_client.py    # add a real client by answering questions
@@ -156,6 +159,7 @@ To receive real calls, expose the app with ngrok and set your Twilio number's "A
 - The web pages only ever show the logged-in tradesperson's own data. Every page and button looks things up by that client, and tests try to reach another client's customers, PDFs, jobs and invoices to prove they can't. Customer names never go in web addresses.
 - Logins come from one-time links that work for 15 minutes, and only a hash of each token is stored. My page logins last 30 days from their last use, so a phone that opens it at least once a month stays logged in, and Log out ends one at once. Admin logins last 12 hours.
 - Setup form links hold a random code, and only its hash is stored. Each link is shown once, never put in a web address on my side, and the form is deleted once I've copied the answers in.
+- Receipt photos are cleaned like job photos (made smaller, location removed). One waiting for a YES is deleted after a day if the YES never comes. Saved receipts stay while someone is a client, since HMRC asks for records to be kept for about 5 years; Jack tells them to keep their own copy with Download my data, because leaving still deletes everything.
 - Call records are deleted after 12 months by a background job (APScheduler) that runs nightly and at every start. Opt-outs are kept, so a STOP is never forgotten. The same job deletes Twilio's own copies of texts, WhatsApps and calls once they're a year old, at most 500 a night. It refuses any date less than a year ago, so a bug can't wipe recent records.
 
 ## Setting up a client

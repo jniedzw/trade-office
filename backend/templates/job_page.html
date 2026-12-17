@@ -116,6 +116,43 @@
 </details>
 
 
+{% if yearly %}
+{# Pro Plus: a job that comes round every year, so Jack can offer the customer a reminder text. #}
+<details class="fold">
+<summary>Yearly reminder <span class="peek">{% if yearly.check %}{{ yearly.check.what }}, due {{ yearly.due }}{% else %}off{% endif %}</span></summary>
+<form method="post" action="/jobs/{{ job.number }}/yearly">
+  {% if yearly.check %}
+  <p>Next due <strong>{{ yearly.due }}</strong>. About a month before, Jack asks you whether to text {{ job.customer_name }} a reminder.
+    {% if yearly.sent %}Reminder texted {{ yearly.sent }}.{% endif %}</p>
+  <p class="hint">{% if yearly.consent %}{{ job.customer_name }} agreed to a reminder text: {{ yearly.consent }}.{% else %}{{ job.customer_name }} hasn't agreed to reminder texts, so Jack won't text them.{% endif %}</p>
+  {% else %}
+  <p class="hint">For a job that comes round every year, like a gas safety check. Jack only texts the customer after you say yes, and only if they agreed.</p>
+  {% endif %}
+  {% set current = yearly.check.kind if yearly.check else yearly.suggested %}
+  <div class="fields two">
+    <div class="field">
+      <label for="kind">Comes round every year?</label>
+      <select id="kind" name="kind">
+        <option value="">No</option>
+        {% for key, name in yearly.kinds.items() %}<option value="{{ key }}"{% if key == current %} selected{% endif %}>{{ (name[:1] | upper ~ name[1:]) if name else "Something else" }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="what">If something else, what? <span class="hint">(like smoke alarm test)</span></label>
+      <input id="what" name="what" type="text" maxlength="60" value="{{ yearly.check.what if yearly.check and yearly.check.kind == 'other' else '' }}">
+    </div>
+  </div>
+  {% if not yearly.consent %}
+  <label style="display: flex; gap: 10px; align-items: flex-start; margin: 12px 0;">
+    <input type="checkbox" name="agreed" value="yes" style="margin-top: 4px;">
+    <span>{{ job.customer_name }} told me they're happy to get a reminder text</span>
+  </label>
+  {% endif %}
+  <button type="submit">Save</button>
+</form>
+</details>
+{% endif %}
+
 <details class="fold">
 <summary>Cancel or delete</summary>
 <div>
