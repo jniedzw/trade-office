@@ -122,6 +122,15 @@ def test_switching_plan_in_stripe_changes_it_in_admin(monkeypatch, tmp_path):
     assert texted == [JAMES]
 
 
+def test_the_new_and_old_pro_plus_prices_are_both_pro_plus(monkeypatch, tmp_path):
+    texted, client_id = setup(monkeypatch, tmp_path)
+
+    for pence in (6500, 6900):
+        database.set_plan(client_id, "pro")
+        send(event("customer.subscription.updated", priced(pence), before={"items": {}}))
+        assert database.get_client(client_id).plan == "plus"
+
+
 def test_a_price_we_dont_know_leaves_the_plan_and_tells_james(monkeypatch, tmp_path):
     texted, client_id = setup(monkeypatch, tmp_path)
     database.set_plan(client_id, "pro")
