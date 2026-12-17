@@ -67,6 +67,9 @@ def test_owner_can_save_a_quote_by_whatsapp(monkeypatch, tmp_path):
 
 def test_a_badly_written_quote_gets_help(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
+    # A made-up key, so the test passes with or without a real one (CI has none).
+    # The AI itself is faked, so nothing is sent.
+    monkeypatch.setattr(whatsapp.settings, "ANTHROPIC_API_KEY", "test-key")
 
     reply = whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "QUOTE bathroom about 1250")
 
