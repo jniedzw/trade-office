@@ -18,7 +18,9 @@ STRIPE_SUBSCRIPTIONS = "https://api.stripe.com/v1/subscriptions/"
 FREE_DAYS = 30
 # Which plan each monthly price in pence is, to follow customers who switch plan in Stripe.
 # Change these if the prices in Stripe change. Discount codes don't matter: they're separate.
-PLAN_BY_PRICE = {2900: "starter", 4900: "pro", 6900: "plus"}
+# Pro Plus went from £69 to £65 in December 2026; £69 stays so anyone still on the old
+# price is still followed.
+PLAN_BY_PRICE = {2900: "starter", 4900: "pro", 6500: "plus", 6900: "plus"}
 
 
 def good_subscription_id(text):
