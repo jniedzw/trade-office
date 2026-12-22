@@ -137,7 +137,7 @@ def test_a_request_becomes_a_job_and_the_owner_is_told(page):
     # Only the owner is texted: the number on the form might not be the sender's.
     [(to, body)] = page.texts
     assert to == OWNER
-    assert "Sarah Jones: The kitchen tap won't stop dripping. When: Tue or Thu, mornings. 2 photos on My page." in body
+    assert "Sarah Jones, L1 0AH: The kitchen tap won't stop dripping (2 photos on My page). When: Tue or Thu, mornings." in body
     assert "07700 900111" in body and "BOOK J1" in body
 
 
@@ -147,7 +147,7 @@ def test_the_whatsapp_template_is_used_once_its_set_up(page, monkeypatch):
     monkeypatch.setattr(visit_requests, "send_template", lambda to, template, values: sent.append((to, template, values)) or "SM9")
     database.set_whatsapp_alerts(1, True)
     send(page, days=[], time="", urgent="yes")
-    assert sent == [(OWNER, "HX1", {"1": "Sarah Jones", "2": "The kitchen tap won't stop dripping", "3": "as soon as possible", "4": "J1"})]
+    assert sent == [(OWNER, "HX1", {"1": "Sarah Jones, L1 0AH", "2": "The kitchen tap won't stop dripping", "3": "as soon as possible", "4": "J1"})]
     assert page.texts == []
     # Every blank in the template has an example, which Meta needs.
     assert create_button_templates.request_template()["variables"].keys() == sent[0][2].keys()
@@ -301,7 +301,7 @@ def book(monkeypatch, start=datetime(2027, 1, 12, 9, tzinfo=UTC)):
 def test_requests_lists_whats_waiting(page):
     send(page)
     reply = say("REQUESTS")
-    assert "J1: Sarah Jones, The kitchen tap won't stop dripping. When: Tue or Thu, mornings." in reply and "BOOK J1" in reply
+    assert "J1 Sarah Jones, L1 0AH: The kitchen tap won't stop dripping. When: Tue or Thu, mornings." in reply and "BOOK J1" in reply
     assert "1 new job request waiting" in say("MENU")
     assert "07700 900111" in say("CALL J1") or SARAH in say("CALL J1")
     say("CANCEL J1")
@@ -348,9 +348,45 @@ def test_moving_it_says_moved(page, monkeypatch):
 def test_cancelling_offers_to_let_them_know(page, monkeypatch):
     send(page)
     page.texts.clear()
-    assert "Shall I text Sarah Jones to say you can't do this one?" in say("CANCEL J1")
+    reply = say("CANCEL J1")
+    assert "Shall I text Sarah Jones to say you can't do this one?" in reply
+    # It was never booked, so there's no visit to cancel and nothing to take out of the diary.
+    assert "turned that one down: Sarah Jones" in reply and "diary" not in reply
     say("YES")
     assert "can't take on the job you asked about" in page.texts[0][1]
+
+
+def test_undoing_a_no_says_the_request_is_still_waiting(page):
+    send(page)
+    say("CANCEL J1")
+    assert say("UNDO") == "Undone: Sarah Jones's request is still waiting. Send BOOK J1 to book it in."
+    assert "J1 Sarah Jones, L1 0AH: The kitchen tap" in say("REQUESTS")
+
+
+def test_a_booked_visit_is_cancelled_from_the_diary(page, monkeypatch):
+    send(page)
+    book(monkeypatch)
+    say("BOOK J1 Tuesday 9am")
+    reply = say("CANCEL J1")
+    assert reply.startswith("Cancelled: Sarah Jones") and "It's off your diary." in reply
+
+
+def test_a_page_thats_off_can_be_turned_on_with_yes(page):
+    say("REQUESTS OFF")
+    assert "Reply YES" in say("REQUESTS")
+    assert "is on:" in say("YES")
+    say("REQUESTS OFF")
+    say("REQUESTS")
+    assert say("no") == "OK, I won't."
+    assert not get_client(1).requests_on
+
+
+@pytest.mark.parametrize("typed, tidied", [
+    ("James smith", "James Smith"), ("sarah o'brien-jones", "Sarah O'Brien-Jones"), ("vincent van dyke", "Vincent van Dyke"),
+    ("DJ McDonald", "DJ McDonald"), ("mrs jones", "Mrs Jones"), ("siân élan", "Siân Élan"), ("Dan & sue lee", "Dan & Sue Lee"),
+])
+def test_names_typed_in_a_hurry_get_their_capitals(typed, tidied):
+    assert request_page.tidy_name(typed) == tidied
 
 
 def test_people_who_said_stop_and_landlines_are_never_texted(page, monkeypatch):

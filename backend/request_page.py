@@ -107,10 +107,30 @@ def one_line(text):
     return " ".join(text.split())
 
 
+# Small words that stay small inside a name, like Vincent van Dyke.
+SMALL_NAME_WORDS = {"and", "bin", "da", "de", "del", "della", "der", "di", "du", "la", "le", "van", "von"}
+
+
+def tidy_name(name):
+    """Give a name its capitals, like "sarah o'brien-jones" to "Sarah O'Brien-Jones".
+
+    People type fast on phones, and the name goes in their texts and on their quote. Only
+    words typed all in small letters change, so McDonald and DJ stay exactly as typed.
+    """
+    def capitals(word):
+        # The first letter, one after a hyphen, and the one after O' or D'.
+        return re.sub(r"^\w|(?<=-)\w|(?<=^[od]['’])\w", lambda letter: letter[0].upper(), word)
+
+    return " ".join(
+        word if word != word.lower() or (place and word in SMALL_NAME_WORDS) else capitals(word)
+        for place, word in enumerate(name.split())
+    )
+
+
 def check_form(form):
     """Return (problems, answers): problems is {field: what's wrong}, empty if it can be saved."""
     problems = {}
-    name, address = one_line(form.get("name")), one_line(form.get("address"))
+    name, address = tidy_name(one_line(form.get("name"))), one_line(form.get("address"))
     postcode = POSTCODE.fullmatch(one_line(form.get("postcode")).upper().replace(" ", ""))
     details = "\n".join(filter(None, (one_line(line) for line in str(form.get("details") or "").splitlines())))
     phone = uk_phone(str(form.get("phone") or ""))

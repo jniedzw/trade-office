@@ -139,11 +139,12 @@ validator = RequestValidator(settings.TWILIO_AUTH_TOKEN)
 async def check_twilio_signature(request):
     """Stop the request with a 403 unless it was really sent by Twilio."""
     # Twilio signs our public address, not the 127.0.0.1 one our app sees.
-    url = settings.PUBLIC_URL + request.url.path
+    # The app can have two: its own (PUBLIC_URL) and the one Render gave it.
+    addresses = filter(None, (settings.PUBLIC_URL, settings.RENDER_URL))
     form = await request.form()
     signature = request.headers.get("X-Twilio-Signature", "")
 
-    if not validator.validate(url, dict(form), signature):
+    if not any(validator.validate(address + request.url.path, dict(form), signature) for address in addresses):
         raise HTTPException(status_code=403, detail="Invalid Twilio signature")
 
 

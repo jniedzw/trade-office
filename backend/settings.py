@@ -13,7 +13,11 @@ TWILIO_AUTH_TOKEN = os.environ["TWILIO_AUTH_TOKEN"]
 # Sending uses an API key, which can be revoked on its own if it ever leaks.
 TWILIO_API_KEY_SID = os.environ["TWILIO_API_KEY_SID"]
 TWILIO_API_KEY_SECRET = os.environ["TWILIO_API_KEY_SECRET"]
+# The address links use, like https://app.askjack.uk.
 PUBLIC_URL = os.environ["PUBLIC_URL"]
+# Render sets this to the app's first address, https://trade-office.onrender.com, which still works.
+# Twilio's webhooks point there, so its signatures are checked against this one as well.
+RENDER_URL = os.environ.get("RENDER_EXTERNAL_URL")
 # Optional: the mobile that gets a text when something fails.
 ALERT_MOBILE = os.environ.get("ALERT_MOBILE")
 # Optional: WhatsApp alerts stay off until both of these are set.

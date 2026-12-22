@@ -90,6 +90,7 @@ In the Twilio Console:
 - [ ] Friendly name: the client's business name
 - [ ] Voice → A call comes in: **Webhook**, `https://trade-office.onrender.com/voice`, **HTTP POST**
 - [ ] Voice → Primary handler fails: the **`call-fallback`** TwiML Bin
+  (Customers see `app.askjack.uk`, but Twilio keeps using the `onrender.com` address: both reach the same app.)
 - [ ] Messaging → A message comes in: **Webhook**, `https://trade-office.onrender.com/sms`, **HTTP POST**
 - [ ] Save
 - [ ] Check the Twilio balance has room for the month (auto-recharge is on)
