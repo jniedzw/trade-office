@@ -27,7 +27,7 @@ def week_summary(client_id, now):
     week = {tomorrow + timedelta(days=n) for n in range(7)}
     count = sum(1 for job in booked_jobs(client_id, now) if week & set(days_of(job)))
     jobs = "1 job" if count == 1 else f"{count} jobs"
-    owed = sum(invoice["total_pence"] for invoice in unpaid_invoices(client_id))
+    owed = sum(invoice["owed_pence"] for invoice in unpaid_invoices(client_id))
     return jobs, money(owed)
 
 

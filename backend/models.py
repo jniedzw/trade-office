@@ -142,6 +142,9 @@ class Quote(SQLModel, table=True):
     nudged_at: datetime | None = None
     # True only if the customer ticked the box saying they'd like a reminder when their next one's due.
     yearly_ok: bool = False
+    # The deposit asked for, in pence, or 0. Once it's in, the invoice asks for the rest. See deposits.py.
+    deposit_pence: int = 0
+    deposit_paid_at: datetime | None = None
 
 
 class QuoteLine(SQLModel, table=True):

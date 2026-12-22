@@ -14,6 +14,7 @@ import ai
 import expenses
 import export
 import yearly
+import deposits
 import settings
 import visit_requests
 from ai import (
@@ -98,6 +99,8 @@ from database import (
     update_job,
     new_requests,
     request_for_job,
+    deposits_waiting,
+    set_deposit,
     set_switch,
     name_clash,
     set_job_customer_name,
@@ -126,6 +129,9 @@ from followups import daytime, send_nudge
 from diary import calendar_days, day_name, uk_now, week_ahead, week_days, when
 from menu import HELP_TEXT, MENU_GROUPS, command_for_title, group_text
 from quotes import (
+    deposit_asked,
+    deposit_paid,
+    left_to_pay,
     CUSTOMER_LINK_DAYS,
     shown_name,
     QUOTE_FORMAT_HELP,
@@ -199,8 +205,12 @@ def briefing(client):
     invoices = unpaid_invoices(client.id)
     if invoices:
         late = sum(1 for invoice in invoices if days_overdue(client, invoice) > 0)
-        total = money(sum(invoice["total_pence"] for invoice in invoices))
+        total = money(sum(invoice["owed_pence"] for invoice in invoices))
         lines.append(f"{total} owed to you" + (f", {late} overdue." if late else "."))
+    waiting = deposits_waiting(client.id)
+    if waiting:
+        total = money(sum(quote.deposit_pence for quote in waiting))
+        lines.append(f"{len(waiting)} deposit{'s' if len(waiting) > 1 else ''} still to come in ({total}). Send DEPOSIT to see.")
     if plan_includes(client.plan, "plus"):
         due = yearly.due_soon(client.id, now.date())
         if due:
@@ -254,13 +264,15 @@ def quote_reply(client, details):
     if count_quotes_today(client.id) >= MAX_QUOTES_PER_DAY:
         alert_james(client, "hit the daily quote limit.")
         return Reply(f"That's {MAX_QUOTES_PER_DAY} quotes today, the daily limit. Try again tomorrow.")
+    # A deposit in the same message is taken out first, so the AI can't read it as the price.
+    details, deposit = deposits.take_mention(details)
     # The exact typed format first: it's free and can't be misread. Then the AI.
     quote = parse_quote(details) or read_quote(
         details, prices=get_prices(client.id), markup_percent=client.markup_percent
     )
     if quote is None:
         return Reply(QUOTE_HELP if settings.ANTHROPIC_API_KEY else QUOTE_FORMAT_HELP)
-    return draft_reply(save_quote(client.id, **quote), quote)
+    return draft_reply(save_quote(client.id, **quote), quote, deposit)
 
 
 def quote_job_reply(client, number):
@@ -277,6 +289,7 @@ def quote_from_job(client, job_id, answer):
     if count_quotes_today(client.id) >= MAX_QUOTES_PER_DAY:
         return Reply(f"That's {MAX_QUOTES_PER_DAY} quotes today, the daily limit. Try again tomorrow.")
     job = get_job(job_id)
+    answer, deposit = deposits.take_mention(answer)
     # Start with the job's details, so the tradesperson only has to add the price and the work.
     # Only his answer counts for the price, not numbers in the job like "3 radiators".
     quote = read_quote(
@@ -289,7 +302,7 @@ def quote_from_job(client, job_id, answer):
         return Reply("Sorry, I couldn't make that quote. Make sure it has a price, like: 450, fit new radiator")
     # The customer is the job's customer, whatever the AI read.
     quote["customer_name"] = job.customer_name
-    return draft_reply(save_quote(client.id, **quote, job_id=job.id), quote)
+    return draft_reply(save_quote(client.id, **quote, job_id=job.id), quote, deposit)
 
 
 def no_price_yet(label, name):
@@ -300,21 +313,33 @@ def no_price_yet(label, name):
     )
 
 
-def draft_reply(quote_id, quote):
-    """Return the reply for a newly saved draft quote, with its PDF and buttons."""
-    number = get_quote(quote_id).number
+def draft_reply(quote_id, quote, deposit=""):
+    """Return the reply for a newly saved draft quote, with its PDF and buttons.
+
+    deposit is one they mentioned with the job, like "50" or "20%", or "".
+    """
+    saved = get_quote(quote_id)
+    number = saved.number
+    asked_for = ""
+    if deposit:
+        pence = deposits.amount_from(deposit, saved.total_pence)
+        problem = deposits.problem_with(saved, pence)
+        if not problem:
+            set_deposit(quote_id, pence, paid=False)
+        asked_for = f"I left the {deposit} deposit off: {problem} " if problem else f"It asks for a {money(pence)} deposit. "
     if quote["total_pence"] == 0:
         # Nothing to check yet, so no PDF and no Finish quote button.
         label = quote_label(number)
         return Reply(
             f"Quote for {quote['customer_name']} started ({label}): {quote['title']}, no price yet. "
             + no_price_yet(label, quote["customer_name"]) + "."
+            + (f" Then tell me the deposit, like: DEPOSIT {label} {deposit}" if deposit else "")
         )
     count = len(quote["lines"])
     lines = "1 line" if count == 1 else f"{count} lines"
     text = (
         f"Quote for {quote['customer_name']} ready to check ({quote_label(number)}): {quote['title']}, "
-        f"{money(quote['total_pence'])}, {lines} of work. "
+        f"{money(quote['total_pence'])}, {lines} of work. {asked_for}"
         f"Check it, then tap Finish quote (or send FINAL {quote_label(number)})."
     )
     return with_pdf(text, "quote", quote_id, buttons_for(settings.WHATSAPP_DRAFT_BUTTONS, number))
@@ -450,7 +475,8 @@ def invoice_for(client, quote, address):
     invoice = get_invoice_for_quote(quote.id) or save_invoice(client.id, quote.id, address)
     label = invoice_label(invoice.number)
     text = (
-        f"Invoice {label} saved for {quote.customer_name}, {money(quote.total_pence)}. "
+        f"Invoice {label} saved for {quote.customer_name}, {money(left_to_pay(quote))}"
+        f"{f' after their {money(deposit_paid(quote))} deposit' if deposit_paid(quote) else ''}. "
         f"Reply SEND {label} and I'll text it to them, or forward this PDF yourself."
     )
     return with_pdf(text, "invoice", invoice.id)
@@ -468,7 +494,7 @@ def is_new_command(command):
         return True
     if words[:1] == ["MENU"]:
         return True
-    if words[:1] in (["QUOTE"], ["LOG"], ["BOOK"], ["PRICES"], ["CALL"], ["PHONE"], ["ADDRESS"], ["CUSTOMERS"], ["NOTE"], ["EXPENSE"], ["RECEIPT"], ["YEARLY"], ["DUE"], ["REQUESTS"]):
+    if words[:1] in (["QUOTE"], ["LOG"], ["BOOK"], ["PRICES"], ["CALL"], ["PHONE"], ["ADDRESS"], ["CUSTOMERS"], ["NOTE"], ["EXPENSE"], ["RECEIPT"], ["YEARLY"], ["DUE"], ["REQUESTS"], ["DEPOSIT"]):
         return True
     # FINAL Q6, INVOICE Q6, CHANGE Q6 and PAID INV-0244 need a number straight after.
     # A name ("final price 1300") could be part of an answer, so only numbers count here.
@@ -678,6 +704,11 @@ def change_for(client, quote, change):
         ask_question(client.id, "change", quote.id)
         return Reply(f"What needs changing on {quote.customer_name}'s quote ({label})?")
 
+    # "Add a 50 deposit" isn't a change to the price or the work.
+    rest, deposit = deposits.take_mention(change)
+    if deposit and all(word.upper().strip(".,!") in deposits.FILLER for word in rest.split()):
+        return deposit_for(client, quote, deposit, paid=False)
+
     changed = change_quote(quote, get_quote_lines(quote.id), change)
     if changed is None:
         return Reply(
@@ -713,6 +744,8 @@ def answer_question(client, question, answer, card_name=""):
         return invoice_for(client, get_quote(quote_id), address_from(answer.splitlines()))
     if asked == "change":
         return change_for(client, get_quote(quote_id), answer)
+    if asked in ("deposit", "deposit_paid"):
+        return deposit_answer(client, quote_id, answer, paid=asked == "deposit_paid")
     if asked == "new_quote":
         return quote_reply(client, answer)
     if asked == "new_job":
@@ -837,9 +870,9 @@ def owed_reply(client):
         late = f", {overdue} days overdue" if overdue > 0 else ""
         lines.append(
             f"{invoice_label(invoice['number'])}: {invoice['customer_name']}, "
-            f"{money(invoice['total_pence'])}{late}"
+            f"{money(invoice['owed_pence'])}{late}"
         )
-    total = sum(invoice["total_pence"] for invoice in invoices)
+    total = sum(invoice["owed_pence"] for invoice in invoices)
     text = "Who owes you:\n" + "\n".join(lines) + f"\nTotal: {money(total)}"
     overdue = [invoice for invoice in invoices if days_overdue(client, invoice) > 0]
     if not overdue:
@@ -951,7 +984,7 @@ def reminder_text(client, invoice):
     when = "is now due" if days_overdue(client, invoice) > 0 else f"is due by {due.day} {due:%b}"
     return (
         f"Hi {shown_name(invoice['customer_name'])}, a quick reminder from {client.business_name} that invoice "
-        f"{invoice_label(invoice['number'])} for {money(invoice['total_pence'])} {when}. "
+        f"{invoice_label(invoice['number'])} for {money(invoice['owed_pence'])} {when}. "
         f"You can see it here: {link}\nIf you've already paid, thank you, and please ignore this."
     )
 
@@ -1331,12 +1364,123 @@ def name_card_reply(client, body):
     return Reply(customer_card(matches[0]))
 
 
+DEPOSIT_HELP = (
+    "To ask for a deposit on a quote: DEPOSIT Q3 50, or DEPOSIT Q3 20%\n"
+    "When it arrives: DEPOSIT Q3 PAID\nTo take it off: DEPOSIT Q3 OFF"
+)
+
+
+def deposit_reply(client, details):
+    """Ask for a deposit on a quote, record one that's arrived, or take one off."""
+    who, amount, paid, off = deposits.read_command(details)
+    if who == "":
+        waiting = deposits_waiting(client.id)
+        lines = [f"{quote_label(quote.number)} {quote.customer_name}: {money(quote.deposit_pence)}" for quote in waiting[:MAX_LISTED]]
+        heading = "Deposits still to come in:\n" + "\n".join(lines) + "\n\n" if lines else ""
+        return Reply(("Which quote is that deposit for?\n\n" if amount or paid or off else "") + heading + DEPOSIT_HELP)
+    quote, problem = quote_for_deposit(client, who, paid, " ".join(filter(None, [amount, "PAID" if paid else "OFF" if off else ""])))
+    if problem:
+        return problem
+    if off:
+        return deposit_off(client, quote)
+    return deposit_for(client, quote, amount, paid)
+
+
+def quote_for_deposit(client, who, paid, rest):
+    """Find the quote a deposit is for, from its number, its invoice's number or a customer's name."""
+    invoice_number = read_number(who, ("INVOICE", "INV"), need_prefix=True)
+    if invoice_number is not None:
+        invoice = get_invoice_by_number(client.id, invoice_number)
+        if invoice is None:
+            return None, Reply(f"There's no invoice {invoice_label(invoice_number)} for {client.business_name}.")
+        return get_quote(invoice.quote_id), None
+    if read_number(who, ("Q",)) is not None:
+        return find_quote(client, who, "final")
+
+    def is_settled(quote):
+        invoice = get_invoice_for_quote(quote.id)
+        return invoice is not None and invoice.paid_at is not None
+
+    quotes = [quote for quote in quotes_for_customer(client.id, who) if quote.total_pence and not is_settled(quote)]
+    if not quotes:
+        return None, Reply(f"There's no open quote for {who}. A deposit goes on a quote, so send QUOTE and the job first.")
+    # The likeliest first: when it's arrived, one that asked for a deposit. Then ones they've accepted.
+    for likely in ([lambda q: deposit_asked(q) > 0] if paid else []) + [lambda q: q.deposit_paid_at is None, lambda q: q.accepted_at is not None]:
+        quotes = [quote for quote in quotes if likely(quote)] or quotes
+    if len(quotes) > 1:
+        choices = "\n".join(quote_line(quote) for quote in quotes[:MAX_LISTED])
+        return None, Reply(f"{who} has more than one quote:\n{choices}\nWhich one? Send it like: "
+                           f"DEPOSIT {quote_label(quotes[0].number)} {rest}".rstrip())
+    return quotes[0], None
+
+
+def deposit_off(client, quote):
+    """Take a deposit off a quote, whether it was asked for or paid."""
+    label = quote_label(quote.number)
+    if not quote.deposit_pence:
+        return Reply(f"There's no deposit on {quote.customer_name}'s quote ({label}).")
+    was_paid = quote.deposit_paid_at is not None
+    deposits.save(client.id, quote, 0, paid=False)
+    return Reply(f"Taken off: the {money(quote.deposit_pence)} deposit {'paid ' if was_paid else ''}on {quote.customer_name}'s quote ({label}). "
+                 "Send UNDO if that was a mistake.")
+
+
+def deposit_for(client, quote, amount, paid):
+    """Save a deposit on a quote: asked for, or arrived if paid is True. Asks how much if they didn't say."""
+    label, name = quote_label(quote.number), quote.customer_name
+    invoice = get_invoice_for_quote(quote.id)
+    if invoice is not None and invoice.paid_at is not None:
+        return Reply(f"{name}'s invoice ({invoice_label(invoice.number)}) is already paid, so there's no deposit to add.")
+    if quote.deposit_paid_at is not None:
+        return Reply(f"{name} already paid a {money(quote.deposit_pence)} deposit on {label}. "
+                     f"To change it, send DEPOSIT {label} OFF first.")
+    if invoice is not None and not paid:
+        return Reply(f"{name}'s quote has been invoiced ({invoice_label(invoice.number)}), so it's too late to ask for a deposit. "
+                     f"If they've paid part of it, send DEPOSIT {label} and the amount, then PAID.")
+    if amount == "" and not (paid and deposit_asked(quote)):
+        ask_question(client.id, "deposit_paid" if paid else "deposit", quote.id)
+        return Reply(f"How much {'did they pay' if paid else 'deposit'} for {name}'s quote ({label}, {money(quote.total_pence)})? "
+                     + ("Like 50." if paid else "Like 50, or 20%."))
+    pence = deposits.amount_from(amount, quote.total_pence) if amount else quote.deposit_pence
+    problem = deposits.problem_with(quote, pence)
+    if problem:
+        return Reply(problem)
+    deposits.save(client.id, quote, pence, paid)
+    quote = get_quote(quote.id)
+    if not paid:
+        next_step = (f"Send it with SEND {label}." if quote.status == "final" and quote.sent_at is None
+                     else f"Send FINAL {label} once you've checked it." if quote.status == "draft"
+                     else "It shows on the quote they already have.")
+        pay = "" if get_business_details(client.id) else " Your bank details aren't set up yet, so tell them how to pay it."
+        return Reply(f"{name}'s quote ({label}) now asks for a {money(pence)} deposit. {next_step}{pay} "
+                     f"When it arrives, send DEPOSIT {label} PAID.")
+    text = f"Got it: {money(pence)} deposit from {name} ({label}). {deposits.left_words(quote)}"
+    if invoice is not None:
+        return with_pdf(f"{text}, and I've taken it off invoice {invoice_label(invoice.number)}. Here's the new one.", "invoice", invoice.id)
+    text += ", and I'll take it off the invoice."
+    if any(waiting.id == quote.id for waiting in quotes_to_book(client.id)):
+        text += f" Send BOOK {label} to book it in."
+    return Reply(text)
+
+
+def deposit_answer(client, quote_id, answer, paid):
+    """Use the amount Jack asked for, like "50" or "£50 please"."""
+    quote = get_quote(quote_id)
+    _, amount, _, _ = deposits.read_command(answer)
+    if amount == "":
+        return Reply("I couldn't read an amount in that. " + DEPOSIT_HELP.replace("Q3", quote_label(quote.number)))
+    return deposit_for(client, quote, amount, paid)
+
+
 def paid_reply(client, details):
     """Mark an invoice as paid, by its number or the customer's name.
 
     With neither, list what's owed and ask which.
     """
     ref = details.strip()
+    # "PAID Mrs Hale 50 deposit" is a deposit: marking the whole invoice paid would be wrong.
+    if re.search(r"\bdeposit\b", ref, re.IGNORECASE):
+        return deposit_reply(client, f"{ref} PAID")
     if ref == "":
         owed = owed_reply(client)
         if not unpaid_invoices(client.id):
@@ -1351,7 +1495,7 @@ def paid_reply(client, details):
             return Reply(f"There's no unpaid invoice for {ref}.")
         if len(theirs) > 1:
             choices = ", ".join(
-                f"{invoice_label(invoice['number'])} ({money(invoice['total_pence'])})" for invoice in theirs
+                f"{invoice_label(invoice['number'])} ({money(invoice['owed_pence'])})" for invoice in theirs
             )
             return Reply(f"{ref} has more than one unpaid invoice: {choices}. Which one? Send PAID and its number.")
         number = theirs[0]["number"]
@@ -1814,7 +1958,7 @@ def invoice_text(client, invoice, quote):
     link = signed_link("invoice", invoice.id, now_utc(), lasts=timedelta(days=CUSTOMER_LINK_DAYS))
     return (
         f"Hi {shown_name(quote.customer_name)}, here's your invoice from {client.business_name} for {quote.title}, "
-        f"{money(quote.total_pence)}: {link}\nHow to pay is on the invoice. Any questions, just reply to this text."
+        f"{money(left_to_pay(quote))}{' after your deposit' if deposit_paid(quote) else ''}: {link}\nHow to pay is on the invoice. Any questions, just reply to this text."
     )
 
 
@@ -2399,6 +2543,7 @@ COMMANDS = {
     "YEARLY": lambda client, rest: yearly_reply(client, rest),
     "DUE": lambda client, rest: due_reply(client, rest),
     "REQUESTS": lambda client, rest: requests_reply(client, rest),
+    "DEPOSIT": lambda client, rest: deposit_reply(client, rest),
 }
 
 
@@ -2826,7 +2971,7 @@ GREETINGS = {"HI", "HELLO", "HEY", "HIYA", "MORNING", "GOOD", "AFTERNOON", "EVEN
 # expense (the AI may have picked what it's for) and YEARLY (it may say the customer agreed).
 CHECK_FIRST = {"SEND", "REMIND", "EXPENSE", "YEARLY"}
 # Commands that change something UNDO can put back.
-UNDOABLE_COMMANDS = {"PAID", "DONE", "CANCEL", "MOVE", "FINAL", "CHANGE"}
+UNDOABLE_COMMANDS = {"PAID", "DEPOSIT", "DONE", "CANCEL", "MOVE", "FINAL", "CHANGE"}
 YES = {"YES", "Y", "YEP", "YEAH", "YUP", "OK", "OKAY", "GO", "SURE", "DO IT"}
 
 

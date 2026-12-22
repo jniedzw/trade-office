@@ -97,6 +97,37 @@
   </div>
 </details>
 
+{% if quote.total_pence %}
+{% set asked, got = deposit_asked(quote), deposit_paid(quote) %}
+<details class="fold"{% if did.startswith("deposit") or asked %} open{% endif %}>
+  <summary>Deposit <span class="peek">{% if got %}{{ money(got) }} paid{% elif asked %}{{ money(asked) }} asked for{% else %}none{% endif %}</span></summary>
+  <div>
+    {% if got %}
+    <p style="margin:0"><strong>{{ money(got) }} paid.</strong> The invoice will ask for the other {{ money(left_to_pay(quote)) }}.</p>
+    <form method="post" action="/quote/{{ quote.number }}/deposit" style="margin-top:10px" data-confirm="Take the {{ money(got) }} deposit off? Only do this if it was recorded by mistake or you've paid it back.">
+      <input type="hidden" name="action" value="off"><button type="submit" class="light auto">Take it off</button></form>
+    {% elif asked %}
+    <p style="margin:0">The quote asks for a <strong>{{ money(asked) }}</strong> deposit, paid to your bank.</p>
+    <div class="button-row">
+      <form method="post" action="/quote/{{ quote.number }}/deposit"><input type="hidden" name="action" value="paid">
+        <button type="submit" class="auto">{{ icon("check", 18) }}It's arrived</button></form>
+      <form method="post" action="/quote/{{ quote.number }}/deposit"><input type="hidden" name="action" value="off">
+        <button type="submit" class="light auto">Take it off</button></form>
+    </div>
+    {% else %}
+    <form method="post" action="/quote/{{ quote.number }}/deposit">
+      <div class="field"><label for="deposit">How much? <span class="hint">(like 50, or 20%)</span></label>
+        <input id="deposit" name="amount" maxlength="12" required placeholder="50"></div>
+      <div class="button-row">
+        <button type="submit" name="action" value="ask" class="auto">Ask for it</button>
+        <button type="submit" name="action" value="paid" class="light auto">They've paid it</button>
+      </div>
+    </form>
+    {% endif %}
+  </div>
+</details>
+{% endif %}
+
 <details class="fold">
   <summary>The work <span class="peek">{% if lines %}{{ lines | length }} line{{ "s" if lines | length != 1 }}{% else %}nothing listed{% endif %}</span></summary>
   <form method="post" action="/quote/{{ quote.number }}/work">

@@ -114,6 +114,9 @@ Commands, with examples:
 - WEEK: what's booked this week, or on one day if they ask about one. "WEEK", "WEEK tomorrow", "WEEK thursday"
 - OWED: who owes them money. "OWED"
 - PAID: an invoice has been paid. "PAID INV-0244" or "PAID Mrs Jones"
+- DEPOSIT: ask for a deposit on a quote, or a deposit (or part payment) has arrived, with PAID on the end.
+  "DEPOSIT Q3 50", "DEPOSIT Mrs Jones 20%", "DEPOSIT Mrs Jones 50 PAID" ("Mrs Jones paid her 50 deposit"),
+  or "DEPOSIT Mrs Jones OFF" to take it off. "DEPOSIT" on its own shows deposits still to come in.
 - REMIND: text a customer who hasn't paid a reminder, or everyone overdue. "REMIND" or "REMIND Mrs Jones"
   ("Mrs Jones hasn't paid", "chase Mrs Jones for the money")
 - CALL: get a customer's phone number to ring them. "CALL Q12" or "CALL Mrs Jones"
@@ -659,7 +662,7 @@ def read_booking(message, now_uk):
 ROUTABLE = {
     "LOG", "QUOTE", "BOOK", "MOVE", "CANCEL", "DONE", "WEEK", "OWED", "PAID", "REMIND", "CALL", "PHONE", "ADDRESS", "CUSTOMERS", "JOB", "NOTE", "SEND",
     "FINAL", "INVOICE", "CHANGE", "PRICE", "PRICES", "MARKUP", "UNDO", "PAGE", "EXPORT", "EXPENSE", "TAX",
-    "YEARLY", "DUE", "REQUESTS",
+    "YEARLY", "DUE", "REQUESTS", "DEPOSIT",
 }
 
 

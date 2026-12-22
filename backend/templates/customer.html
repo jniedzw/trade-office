@@ -74,6 +74,7 @@
             {% elif quote.sent_at %}<span class="badge awaiting">{{ icon("clock", 14) }}Sent {{ day_name(quote.sent_at) }}</span><span>Waiting for an answer</span>
             {% elif quote.status == "final" %}<span class="badge draft">Ready to send</span>
             {% else %}<span class="badge draft">Not finished</span>{% endif %}
+            {% if quote.id not in invoiced %}{% if deposit_paid(quote) %}<span>{{ money(deposit_paid(quote)) }} deposit paid</span>{% elif deposit_asked(quote) %}<span>{{ money(deposit_asked(quote)) }} deposit to come</span>{% endif %}{% endif %}
           </div>
           {% if quote.status == "draft" and not quote.total_pence %}
           <div class="acts"><a class="btn small" href="/quote/{{ quote.number }}">{{ icon("plus", 16) }}Add costs</a></div>
@@ -102,8 +103,9 @@
         {% set label = invoice_label(invoice.number) %}
         <div class="item">
           <a class="title" href="{{ pdf_link('/my/invoices/%d.pdf' % invoice.id, label) }}">{{ label }}</a>
-          <span class="amount num">{{ money(quote.total_pence) }}</span>
+          <span class="amount num">{{ money(left_to_pay(quote)) }}</span>
           <div class="meta">
+            {% if deposit_paid(quote) %}<span>After {{ money(deposit_paid(quote)) }} deposit</span>{% endif %}
             {% if invoice.paid_at %}<span class="badge paid">{{ icon("check", 14) }}Paid</span><span>{{ short_date(invoice.paid_at) }}</span>
             {% elif invoice.id in late %}<span class="badge overdue">{{ icon("alert", 14) }}Overdue</span>
               <span class="late">{{ late[invoice.id] }} day{{ "s" if late[invoice.id] != 1 }} overdue</span>
@@ -114,7 +116,7 @@
           <div class="acts">
             {% if not invoice.sent_at %}<form method="post" action="/invoices/{{ invoice.number }}/send"><input type="hidden" name="back" value="{{ here }}">
               <button class="small" type="submit">{{ icon("send", 16) }}Send invoice</button></form>{% endif %}
-            <form method="post" action="/invoices/{{ invoice.number }}/paid" data-confirm="Mark {{ label }} as paid? That's {{ money(quote.total_pence) }} from {{ customer.name }}.">
+            <form method="post" action="/invoices/{{ invoice.number }}/paid" data-confirm="Mark {{ label }} as paid? That's {{ money(left_to_pay(quote)) }} from {{ customer.name }}.">
               <input type="hidden" name="back" value="{{ here }}">
               <button class="small{% if not invoice.sent_at %} light{% endif %}" type="submit">{{ icon("check", 16) }}Mark as paid</button></form>
           </div>

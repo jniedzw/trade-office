@@ -80,9 +80,13 @@ from models import Quote
 from pdfs import DEFAULT_ACCENT, DEFAULT_HEADER, make_invoice_pdf, make_quote_pdf
 from plans import plan_includes
 from sms import send_template
+import deposits
 import visit_requests
 import whatsapp
 from quotes import (
+    deposit_asked,
+    deposit_paid,
+    left_to_pay,
     shown_name,
     invoice_label, job_label, link_is_valid, money, quote_label, read_number, read_price_line, signed_link,
     uk_phone,
@@ -104,11 +108,13 @@ def pdf_link(file, name):
 templates.env.globals["pdf_link"] = pdf_link
 templates.env.filters["shown"] = shown_name
 templates.env.globals["quote_label"] = quote_label
+# So every page works out deposits, and what's left to pay, the same way.
+templates.env.globals.update(deposit_asked=deposit_asked, deposit_paid=deposit_paid, left_to_pay=left_to_pay)
 templates.env.globals["invoice_label"] = invoice_label
 # Messages after a button that say something went wrong. They stay on screen until closed.
 PROBLEM_FLASHES = frozenset({
     "need_name", "bad_phone", "same_name", "job_limit", "cost_bad", "no_price", "quote_failed", "quote_limit", "no_mobile",
-    "not_sent", "customer_not_told", "invoice_no_mobile", "reminded_recently", "no_address", "no_details", "nothing", "bad_day", "has_invoices", "photo_bad", "photos_full",
+    "not_sent", "customer_not_told", "deposit_bad", "deposit_kept", "invoice_no_mobile", "reminded_recently", "no_address", "no_details", "nothing", "bad_day", "has_invoices", "photo_bad", "photos_full",
 })
 templates.env.globals["PROBLEM_FLASHES"] = PROBLEM_FLASHES
 
@@ -144,7 +150,7 @@ def flash_for(request):
         "photo_bad": "That photo didn't work. Try a JPG or PNG from your camera.",
         "photos_full": f"A job can have {job_photos.MAX_PER_JOB} photos. Delete one to add another.",
         "customer_deleted": "Customer deleted, with their jobs and quotes.",
-        "has_invoices": "They have invoices, which you need to keep for your records, so they can't be deleted.",
+        "has_invoices": "They have invoices or a deposit paid, which you need to keep for your records, so they can't be deleted.",
         "details": "Your details are saved.",
         "logo": "Your logo is saved.",
         "logo_removed": "Your logo is removed.",
@@ -166,6 +172,11 @@ def flash_for(request):
         "request_link_off": "The link won't be in your missed-call texts.",
         "customer_told": "Texted the customer.",
         "customer_not_told": "That text didn't go through, or they've replied STOP. Best to give them a ring.",
+        "deposit_asked": "The quote now asks for that deposit.",
+        "deposit_paid": "Deposit recorded. It'll come off the invoice.",
+        "deposit_off": "Deposit taken off.",
+        "deposit_bad": "That deposit doesn't work: it needs to be an amount like 50 or 20%, and less than the price.",
+        "deposit_kept": "A deposit's been paid on this, which you need to keep for your records. Take the deposit off first if it's wrong.",
         "price": "Price saved.",
         "added": f"{number} price{'' if number == 1 else 's'} saved.",
         "price_deleted": "Price deleted.",
@@ -233,7 +244,8 @@ def quote_page(request, quote, client):
         pdf_link=signed_link("quote", quote.id, now_utc()), contact=details.contact if details else "",
         # Only ask about a review if the business has somewhere to leave one.
         asks_for_reviews=bool(details and details.review_link),
-        yearly_what=yearly_question(quote, client),
+        yearly_what=yearly_question(quote, client), money=money,
+        bank_details=details.bank_details if details and deposit_asked(quote) else "",
     )
 
 
@@ -287,6 +299,8 @@ def tell_owner_accepted(client, quote):
     """Tell the owner a customer accepted, on WhatsApp if we can, otherwise by text."""
     label, total = quote_label(quote.number), money(quote.total_pence)
     text = f"Good news: {quote.customer_name} accepted quote {label} for {total}. Send BOOK {label} to Jack to book it in."
+    if deposit_asked(quote):
+        text += f" They've been asked for the {money(deposit_asked(quote))} deposit: send DEPOSIT {label} PAID when it arrives."
     phone = whatsapp.customer_mobile(quote) or whatsapp.saved_phone(client.id, quote.customer_name)
     if phone:
         text += f" Their number: {whatsapp.spaced_phone(phone)}"
@@ -411,17 +425,24 @@ def money_figures(client):
     overdue = [invoice for invoice in unpaid if (now - invoice["time"]).days > days_to_pay]
     # This month in UK time, so payments on the 1st just after midnight count.
     this_month = uk_now(now).strftime("%Y-%m")
-    invoices = everything_for(client.id)["invoices"]
+    data = everything_for(client.id)
+    invoices = data["invoices"]
+
+    def is_this_month(moment):
+        return moment is not None and to_uk(moment).strftime("%Y-%m") == this_month
+
+    # Each payment counts in the month it arrived: deposits, then the rest when the invoice is paid.
+    deposits_in = [quote for quote in data["quotes"] if quote.deposit_paid_at]
     return {
         "days_to_pay": days_to_pay,
         "unpaid": unpaid,
         "overdue": overdue,
-        "owed_pence": sum(invoice["total_pence"] for invoice in unpaid),
-        "overdue_pence": sum(invoice["total_pence"] for invoice in overdue),
-        "paid_this_month_pence": sum(
-            quote.total_pence for invoice, quote in invoices
-            if invoice.paid_at and to_uk(invoice.paid_at).strftime("%Y-%m") == this_month
-        ),
+        "owed_pence": sum(invoice["owed_pence"] for invoice in unpaid),
+        "overdue_pence": sum(invoice["owed_pence"] for invoice in overdue),
+        "paid_this_month_pence": sum(left_to_pay(quote) for invoice, quote in invoices if is_this_month(invoice.paid_at))
+        + sum(quote.deposit_pence for quote in deposits_in if is_this_month(quote.deposit_paid_at)),
+        "deposits_in": deposits_in,
+        "deposits_waiting": database.deposits_waiting(client.id),
         "invoiced_this_month_pence": sum(
             quote.total_pence for invoice, quote in invoices if to_uk(invoice.time).strftime("%Y-%m") == this_month
         ),
@@ -910,6 +931,26 @@ def quote_save_work(request: Request, number: int, title: str = Form(""), work: 
     return back_to(f"/quote/{number}", "work_saved")
 
 
+@router.post("/quote/{number}/deposit")
+def quote_deposit(request: Request, number: int, action: str = Form("ask"), amount: str = Form("")):
+    """Ask for a deposit on a quote, record that it's arrived, or take it off. The same rules as DEPOSIT on WhatsApp."""
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    quote = editable_quote(client, number)
+    if quote is None:
+        return back_to("/me", "none")
+    here = f"/quote/{number}"
+    if action == "off":
+        whatsapp.deposit_off(client, quote)
+        return back_to(here, "deposit_off")
+    pence = deposits.amount_from(amount, quote.total_pence) if amount.strip() else deposit_asked(quote)
+    if quote.deposit_paid_at or deposits.problem_with(quote, pence):
+        return back_to(here, "deposit_bad")
+    deposits.save(client.id, quote, pence, paid=action == "paid")
+    return back_to(here, "deposit_paid" if action == "paid" else "deposit_asked")
+
+
 @router.post("/quote/{number}/final")
 def quote_make_final(request: Request, number: int):
     """The Make final button: the same as FINAL Q3, and only once it has a price."""
@@ -933,6 +974,8 @@ def quote_delete(request: Request, number: int, confirm: str = Form("")):
     if client is None:
         return logged_out(request)
     quote = editable_quote(client, number)
+    if quote is not None and quote.deposit_paid_at:
+        return back_to(f"/quote/{number}", "deposit_kept")
     if quote is None or confirm != "yes" or not delete_quote(client.id, quote.id):
         return RedirectResponse(f"/quote/{number}", status_code=303)
     return back_to("/money?show=quotes", "quote_deleted", number)
@@ -988,7 +1031,7 @@ def money_page(request: Request, show: str = "outstanding"):
     unpaid = [
         {
             "id": invoice["id"], "number": invoice["number"], "customer_name": invoice["customer_name"],
-            "customer_id": customer_id(invoice["customer_name"]), "pence": invoice["total_pence"],
+            "customer_id": customer_id(invoice["customer_name"]), "pence": invoice["owed_pence"],
             "sent": invoice["sent_at"] is not None, "reminded_at": invoice["reminded_at"],
             "due": short_date(invoice["time"] + timedelta(days=days_to_pay)),
             "overdue": invoice["id"] in overdue_ids,
@@ -1000,12 +1043,19 @@ def money_page(request: Request, show: str = "outstanding"):
     paid = [
         {
             "id": invoice.id, "number": invoice.number, "customer_name": quote.customer_name,
-            "customer_id": customer_id(quote.customer_name), "pence": quote.total_pence,
-            "paid": short_date(to_uk(invoice.paid_at)),
+            "customer_id": customer_id(quote.customer_name), "pence": left_to_pay(quote),
+            "paid": short_date(to_uk(invoice.paid_at)), "at": invoice.paid_at, "deposit": False,
         }
-        for invoice, quote in sorted((pair for pair in figures["invoices"] if pair[0].paid_at),
-                                     key=lambda pair: pair[0].paid_at, reverse=True)
+        for invoice, quote in figures["invoices"] if invoice.paid_at
+    ] + [
+        {
+            "id": quote.id, "number": quote.number, "customer_name": quote.customer_name,
+            "customer_id": customer_id(quote.customer_name), "pence": quote.deposit_pence,
+            "paid": short_date(to_uk(quote.deposit_paid_at)), "at": quote.deposit_paid_at, "deposit": True,
+        }
+        for quote in figures["deposits_in"]
     ]
+    paid.sort(key=lambda row: row["at"], reverse=True)
     quotes = [(quote, customer_id(quote.customer_name)) for quote in open_quotes(client.id)]
     lists = {"outstanding": unpaid, "overdue": [row for row in unpaid if row["overdue"]], "paid": paid}
     counts = {"outstanding": len(unpaid), "overdue": len(lists["overdue"]), "paid": len(paid), "quotes": len(quotes)}

@@ -11,7 +11,7 @@ from openpyxl.styles import Font
 
 from diary import to_uk
 from expenses import CATEGORIES, NOT_HMRC, quarter_for, quarter_name
-from quotes import invoice_label, job_label, quote_label
+from quotes import deposit_paid, invoice_label, job_label, left_to_pay, quote_label
 
 # How long the download link works. Twilio fetches the file straight away to send it.
 LINK_LASTS = timedelta(hours=1)
@@ -81,20 +81,22 @@ def make_export(data, markup_percent):
 
     quotes = [
         [quote_label(quote.number), uk_day(quote.time), quote.customer_name, quote.title, quote.status,
-         pounds(quote.total_pence), job_label(job_numbers[quote.job_id]) if quote.job_id in job_numbers else ""]
+         pounds(quote.total_pence), job_label(job_numbers[quote.job_id]) if quote.job_id in job_numbers else "",
+         pounds(quote.deposit_pence) if quote.deposit_pence else None, uk_day(quote.deposit_paid_at)]
         for quote in data["quotes"]
     ]
-    add_sheet(book, "Quotes", ["Quote", "Date", "Customer", "Work", "Status", "Total", "Job"], quotes, {1: DAY, 5: MONEY})
+    add_sheet(book, "Quotes", ["Quote", "Date", "Customer", "Work", "Status", "Total", "Job", "Deposit", "Deposit paid on"], quotes,
+              {1: DAY, 5: MONEY, 7: MONEY, 8: DAY})
 
     invoices = [
         [invoice_label(invoice.number), uk_day(invoice.time), quote.customer_name,
          invoice.customer_address.replace("\n", ", "), quote_label(quote.number),
-         pounds(quote.total_pence), uk_day(invoice.paid_at)]
+         pounds(quote.total_pence), uk_day(invoice.paid_at), pounds(deposit_paid(quote)), pounds(left_to_pay(quote))]
         for invoice, quote in data["invoices"]
     ]
     add_sheet(
-        book, "Invoices", ["Invoice", "Date", "Customer", "Address", "Quote", "Amount", "Paid on"],
-        invoices, {1: DAY, 5: MONEY, 6: DAY},
+        book, "Invoices", ["Invoice", "Date", "Customer", "Address", "Quote", "Amount", "Paid on", "Deposit paid", "Rest to pay"],
+        invoices, {1: DAY, 5: MONEY, 6: DAY, 7: MONEY, 8: MONEY},
     )
 
     customers = [
@@ -113,7 +115,7 @@ def make_export(data, markup_percent):
              for expense in expenses],
             {0: DAY, 3: MONEY, 4: MONEY},
         )
-        add_quarters_sheet(book, data["invoices"], expenses)
+        add_quarters_sheet(book, data["invoices"], expenses, data["quotes"])
 
     prices = [[name, pounds(pence)] for name, pence in data["prices"]]
     prices.append(["Materials markup", f"{markup_percent}%"])
@@ -125,8 +127,8 @@ def make_export(data, markup_percent):
 
 
 
-def add_quarters_sheet(book, invoices, expenses):
-    """Add a sheet with each UK tax quarter's money in (invoices paid) and out (expenses, by category)."""
+def add_quarters_sheet(book, invoices, expenses, quotes=()):
+    """Add a sheet with each UK tax quarter's money in (invoices and deposits paid) and out (expenses, by category)."""
     quarters = {}
 
     def quarter(day):
@@ -135,7 +137,10 @@ def add_quarters_sheet(book, invoices, expenses):
 
     for invoice, quote in invoices:
         if invoice.paid_at:
-            quarter(to_uk(invoice.paid_at).date())["in"] += quote.total_pence
+            quarter(to_uk(invoice.paid_at).date())["in"] += left_to_pay(quote)
+    for quote in quotes:
+        if quote.deposit_paid_at:
+            quarter(to_uk(quote.deposit_paid_at).date())["in"] += quote.deposit_pence
     for expense in expenses:
         figures = quarter(expense.spent_on)
         figures["out"] += expense.total_pence

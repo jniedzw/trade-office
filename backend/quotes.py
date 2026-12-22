@@ -35,6 +35,24 @@ def money(pence):
     return f"£{pounds:,}.{pence:02}"
 
 
+def deposit_asked(quote):
+    """The deposit a quote asks for that hasn't been paid yet, in pence, or 0.
+
+    A deposit as big as the price, like after the price was cut, is left out: it can't be right.
+    """
+    return quote.deposit_pence if quote.deposit_paid_at is None and quote.deposit_pence < quote.total_pence else 0
+
+
+def deposit_paid(quote):
+    """The deposit the customer has paid, in pence, or 0."""
+    return quote.deposit_pence if quote.deposit_paid_at else 0
+
+
+def left_to_pay(quote):
+    """What a quote's invoice asks for, in pence: the price, less any deposit already paid."""
+    return max(0, quote.total_pence - deposit_paid(quote))
+
+
 def uk_date(day):
     """Return a date like 1 November 2026."""
     # Not strftime("%d"), which would give "01 November".

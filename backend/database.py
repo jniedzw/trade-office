@@ -37,6 +37,7 @@ COOKIE_DAYS = 365
 ADMIN_SESSION_HOURS = 12
 
 
+from quotes import deposit_asked, left_to_pay
 from models import (  # noqa: F401  (kept here so `from database import Job` still works)
     Misunderstood,
     AdminLogin,
@@ -124,6 +125,8 @@ NEW_COLUMNS = [
     ("client", "last_reply", "VARCHAR NOT NULL DEFAULT ''"),
     ("client", "last_reply_at", "DATETIME"),
     ("quote", "yearly_ok", "BOOLEAN NOT NULL DEFAULT 0"),
+    ("quote", "deposit_pence", "INTEGER NOT NULL DEFAULT 0"),
+    ("quote", "deposit_paid_at", "DATETIME"),
     # Off to start with: it's a public page, so putting it up is the owner's choice.
     ("client", "requests_on", "BOOLEAN NOT NULL DEFAULT FALSE"),
     ("client", "request_code", "VARCHAR NOT NULL DEFAULT ''"),
@@ -449,7 +452,8 @@ def unpaid_invoices(client_id):
                 "number": invoice.number,
                 "quote_id": quote.id,
                 "customer_name": quote.customer_name,
-                "total_pence": quote.total_pence,
+                # What's still to come: the price, less any deposit already paid.
+                "owed_pence": left_to_pay(quote),
                 "time": as_utc(invoice.time),
                 "reminded_at": as_utc(invoice.reminded_at) if invoice.reminded_at else None,
                 "sent_at": as_utc(invoice.sent_at) if invoice.sent_at else None,
@@ -1393,11 +1397,11 @@ def remove_quote(session, quote):
 def delete_quote(client_id, quote_id):
     """Delete this client's quote for good, if it hasn't been invoiced. Return True if it went.
 
-    Invoiced quotes stay: invoices are records a business has to keep.
+    Invoiced quotes stay, and so do ones with a deposit paid: they're records a business has to keep.
     """
     with Session(engine) as session:
         quote = session.get(Quote, quote_id)
-        if quote is None or quote.client_id != client_id or get_invoice_for_quote(quote_id):
+        if quote is None or quote.client_id != client_id or quote.deposit_paid_at or get_invoice_for_quote(quote_id):
             return False
         remove_quote(session, quote)
         session.commit()
@@ -1405,13 +1409,13 @@ def delete_quote(client_id, quote_id):
 
 
 def delete_customer(client_id, customer_id):
-    """Delete a customer with every job and quote for them, if none has been invoiced. Return True if they went.
+    """Delete a customer with every job and quote for them, if none has been invoiced or had a deposit. Return True if they went.
 
     Only their exact name counts, so deleting "Mrs Jones" never touches "Mr Jones".
     A STOP they sent is kept, so they're still never texted.
     """
     customer = get_customer(client_id, customer_id)
-    if customer is None or customer["invoice_list"]:
+    if customer is None or customer["invoice_list"] or any(quote.deposit_paid_at for quote in customer["quote_list"]):
         return False
     with Session(engine) as session:
         for quote in customer["quote_list"]:
@@ -1629,6 +1633,47 @@ def receipt_photos_for(client_id):
         ).all()
 
 
+def deposits_between(client_id, start, end):
+    """Return a client's quotes whose deposit was paid from start up to end (both UTC), oldest first."""
+    with Session(engine) as session:
+        return session.exec(
+            select(Quote).where(Quote.client_id == client_id, Quote.deposit_paid_at >= start, Quote.deposit_paid_at < end)
+            .order_by(Quote.deposit_paid_at)
+        ).all()
+
+
+def money_in(client_id, start, end):
+    """Return everything customers paid from start up to end (both UTC), in pence.
+
+    Each payment counts on the day it arrived: deposits, then the rest when the invoice is paid.
+    """
+    return (sum(left_to_pay(quote) for _, quote in paid_invoices_between(client_id, start, end))
+            + sum(quote.deposit_pence for quote in deposits_between(client_id, start, end)))
+
+
+def deposits_waiting(client_id):
+    """Return quotes customers have accepted whose deposit hasn't come in, oldest first. Not invoiced ones."""
+    with Session(engine) as session:
+        invoiced = select(Invoice.quote_id).where(Invoice.client_id == client_id)
+        quotes = session.exec(
+            select(Quote).where(Quote.client_id == client_id, Quote.accepted_at != None, Quote.deposit_pence > 0)  # noqa: E711
+            .where(Quote.deposit_paid_at == None, Quote.id.not_in(invoiced)).order_by(Quote.accepted_at)  # noqa: E711
+        ).all()
+    return [quote for quote in quotes if deposit_asked(quote)]
+
+
+def set_deposit(quote_id, pence, paid):
+    """Save a quote's deposit. Paid now if paid is True, and a finished quote then counts as accepted."""
+    with Session(engine) as session:
+        quote = session.get(Quote, quote_id)
+        quote.deposit_pence = pence
+        quote.deposit_paid_at = now_utc() if paid else None
+        if paid and quote.status == "final" and quote.accepted_at is None:
+            quote.accepted_at = now_utc()
+        session.add(quote)
+        session.commit()
+
+
 def paid_invoices_between(client_id, start, end):
     """Return a client's invoices paid from start up to end (both UTC), as (invoice, quote), oldest first."""
     with Session(engine) as session:
@@ -1745,10 +1790,6 @@ def month_stats(client_id, start, end):
         accepted = count(Quote, Quote.accepted_at)
         # Receipts saved in this time, whatever day is on them.
         receipts = count(Expense, Expense.time)
-        paid = session.exec(
-            select(Invoice, Quote).where(Invoice.quote_id == Quote.id, Invoice.client_id == client_id)
-            .where(Invoice.paid_at >= start, Invoice.paid_at < end)
-        ).all()
         return {
             "calls": len(calls),
             "texted": sum(1 for call in calls if call.texted),
@@ -1756,7 +1797,7 @@ def month_stats(client_id, start, end):
             "quotes_sent": len(count(Quote, Quote.sent_at)),
             "accepted": len(accepted),
             "accepted_pence": sum(quote.total_pence for quote in accepted),
-            "paid_pence": sum(quote.total_pence for invoice, quote in paid),
+            "paid_pence": money_in(client_id, start, end),
             "reviews": len(count(Job, Job.review_asked_at)),
             "receipts": len(receipts),
             "spent_pence": sum(expense.total_pence for expense in receipts),
