@@ -97,7 +97,8 @@ Answer with:
   "3 days"), or null for a one-day job.
 - more_visits: only when they ask for the same job on separate days, like "tomorrow and again in
   2 weeks" or "every Monday for 3 weeks": each visit after the first, with its date and time
-  (null if they don't give that visit its own time). Otherwise an empty list.
+  (null if they don't give that visit its own time). Count "in 2 weeks" from the first visit,
+  so it's the same weekday. Otherwise an empty list.
 If they don't say a day at all, use null for date."""
 
 
