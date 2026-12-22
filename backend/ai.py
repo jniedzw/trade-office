@@ -662,6 +662,26 @@ def explain_reply(message, reply):
     return draft.explanation.strip()[:600]
 
 
+class AnswerCheck(BaseModel):
+    """The shape Claude must answer in when checking if a message answers Jack's question."""
+
+    is_answer: bool
+
+
+ANSWER_INSTRUCTIONS = """Jack, a UK tradesperson's admin assistant on WhatsApp, asked them a question.
+Work out if their next message answers it, or if they've moved on to something else.
+- is_answer: true if the message answers the question, however short, rough or misspelt, or if it
+  says no, not now or not sure, or corrects what Jack asked about. False if it tells Jack about
+  something else, like another customer, a payment, a finished job or a cost, or asks him to do
+  or look up something else. If you can't tell, answer true."""
+
+
+def is_answer(question, message):
+    """Return False if a message has clearly moved on from Jack's question. True if the AI can't say."""
+    draft = safely_ask_claude(f"Jack's question: {question}\n\nTheir message: {message}", ANSWER_INSTRUCTIONS, AnswerCheck)
+    return True if draft is None else draft.is_answer
+
+
 def route_message(message):
     """Return (command, details) for what a plain message means, or None if it's unclear.
 

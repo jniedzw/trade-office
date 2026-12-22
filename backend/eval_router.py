@@ -48,6 +48,34 @@ CASES = [
 ]
 
 
+WORK = "What's the job for Mrs Quinn? (What work needs doing.)"
+SPEND = "You'd like me to save this expense: Shell 45 diesel? Reply YES and I'll do it."
+# Jack's question, their next message, and whether it's an answer to it.
+ANSWER_CASES = [
+    (WORK, "leaking tap", True),
+    (WORK, "2 bed flat move", True),
+    (WORK, "wasp nest in the loft", True),
+    (WORK, "moving a piano to widnes", True),
+    (WORK, "new lock, 85 quid", True),
+    (WORK, "shes got a tap thats been dripping since monday", True),
+    (WORK, "not sure yet", True),
+    (WORK, "same as last time", True),
+    (WORK, "Mr Dunn paid me", False),
+    (WORK, "whats on tomorrow", False),
+    (WORK, "new job, Bev at 4 Park Lane, outside tap leaking", False),
+    (WORK, "finished at the patels", False),
+    (WORK, "spent 20 at screwfix on fittings", False),
+    (WORK, "whats dave's number", False),
+    (SPEND, "no wait", True),
+    (SPEND, "yes please mate", True),
+    (SPEND, "it was 54 not 45", True),
+    (SPEND, "dont bother", True),
+    (SPEND, "done the hale move", False),
+    (SPEND, "book mrs jones tuesday 9am", False),
+    (SPEND, "who owes me money", False),
+]
+
+
 def check(message, command, word):
     """Return what the AI got wrong for one message, or an empty string."""
     routed = ai.route_message(message)
@@ -72,7 +100,12 @@ def main():
             print(f"{number:2}. FAIL {message!r}: {problem}")
         else:
             passed += 1
-    print(f"Passed {passed} of {len(CASES)}")
+    for question, message, expected in ANSWER_CASES:
+        if ai.is_answer(question, message) == expected:
+            passed += 1
+        else:
+            print(f"FAIL {message!r}: should {'' if expected else 'not '}count as the answer to {question!r}")
+    print(f"Passed {passed} of {len(CASES) + len(ANSWER_CASES)}")
 
 
 if __name__ == "__main__":
