@@ -17,7 +17,7 @@ import yearly
 import settings
 from ai import (
     change_quote, read_booking, read_enquiry, read_invoice_details, read_job, read_price_list, read_quote,
-    read_receipt, explain_reply, route_message, uk_mobile,
+    read_receipt, explain_reply, is_answer, route_message, uk_mobile,
 )
 from alerts import alert_james, try_send, warn_bank_change
 from database import (
@@ -92,6 +92,7 @@ from database import (
     save_misunderstood,
     set_customer_address,
     set_job_work,
+    update_job,
     name_clash,
     set_job_customer_name,
     set_quote_customer,
@@ -713,6 +714,8 @@ def answer_question(client, question, answer, card_name=""):
         return paid_reply(client, answer)
     if asked == "book_job":
         return book_from_answer(client, quote_id, answer)
+    if asked.startswith("book_which:"):
+        return book_which_answer(client, asked.removeprefix("book_which:"), answer)
     if asked == "new_booking":
         return book_reply(client, answer)
     if asked == "book_choice":
@@ -795,8 +798,7 @@ def log_reply(client, details):
     if clash:
         lines.append(clash)
     elif job["work"] == NO_WORK:
-        ask_question(client.id, "job_work", job_id)
-        lines.append(f"What's the job for {job['customer_name']}? Like: boiler service.")
+        lines.append(ask_work(client, get_job(job_id)))
     return Reply("\n".join(lines), None, buttons_for(settings.WHATSAPP_JOB_BUTTONS, number))
 
 
@@ -1106,6 +1108,12 @@ def address_reply(client, details):
 NO_WORK = "Job"
 
 
+def ask_work(client, job):
+    """Ask what a job is, and return the question to add to Jack's reply."""
+    ask_question(client.id, "job_work", job.id)
+    return f"What's the job for {job.customer_name}? A few words will do."
+
+
 def save_work(client, job, answer):
     """Save what a job is, from the answer to "What's the job?"."""
     work = answer.strip()
@@ -1249,8 +1257,7 @@ def same_customer_answer(client, job, answer):
         ask_question(client.id, "same_customer", job.id)
         return Reply(f"Is this the same {job.customer_name} you already have? Reply YES, or NEW if it's someone else.")
     if job.work == NO_WORK:
-        ask_question(client.id, "job_work", job.id)
-        text += f"\nWhat's the job for {job.customer_name}? Like: boiler service."
+        text += "\n" + ask_work(client, job)
     return Reply(text)
 
 
@@ -1357,6 +1364,14 @@ def book_reply(client, details):
             return Reply(f"There's no job {job_label(job_number)} for {client.business_name}.")
         ask_question(client.id, "book_job", job.id)
         return Reply(f"When's {job.customer_name}'s job? Like: Monday 9am, or Mon to Fri for a longer job.")
+    # The job's number and the time together, like "BOOK J4 Tuesday 9am". No space inside the
+    # number, so "job 2 bed flat" isn't read as job 2.
+    numbered = re.match(r"\s*(?:JOB|J)#?(\d+)\s+(\S.*)", details, re.IGNORECASE | re.DOTALL)
+    if numbered:
+        job = get_job_by_number(client.id, int(numbered[1]))
+        if job is None:
+            return Reply(f"There's no job {job_label(int(numbered[1]))} for {client.business_name}.")
+        return book_from_answer(client, job.id, numbered[2])
     # A quote's number, like "BOOK Q3" from the Book it in button, maybe with the time after it.
     first, _, when_text = details.strip().partition(" ")
     if read_number(first, ("Q",), need_prefix=True) is not None:
@@ -1371,7 +1386,67 @@ def book_reply(client, details):
     if job is None:
         return Reply(BOOK_HELP)
     job["customer_name"] = full_name(client.id, details, job["customer_name"])
+    # "Book Mrs Jones Tuesday 9am" means the job already saved for her, not a second one.
+    waiting = jobs_waiting(client, job)
+    if len(waiting) > 1:
+        ask_question(client.id, f"book_which:{details}", 0)
+        choices = "\n".join(f"{job_label(each.number)}: {each.customer_name}, {each.work}" for each in waiting[:MAX_BOOK_CHOICES])
+        return Reply(f"There's more than one job for {job['customer_name']} to book in:\n{choices}\n"
+                     "Which one? Send its number, or NEW for a new job.")
+    if waiting:
+        add_details(client, waiting[0], job)
+        return book_from_answer(client, waiting[0].id, details)
     return book_from_answer(client, save_job(client.id, **job), details)
+
+
+# Words that don't help tell one job's work from another's.
+SMALL_WORDS = {"a", "an", "and", "at", "for", "her", "his", "in", "job", "of", "on", "the", "their", "to"}
+
+
+def same_work(saved, said):
+    """True if two descriptions could be one job, like "leaking tap" and "Leaking tap in the kitchen"."""
+    saved, said = (set(re.findall(r"[a-z0-9]+", work.lower())) - SMALL_WORDS for work in (saved, said))
+    # Nothing left means nobody said what the work was, so it could be any of their jobs.
+    return saved <= said or said <= saved
+
+
+def jobs_waiting(client, booking):
+    """Return the customer's saved jobs that aren't in the diary yet and could be what's being booked."""
+    name = booking["customer_name"]
+    jobs = [job for job in jobs_for_customer(client.id, name) if name_key(job.customer_name) == name_key(name)]
+    if not jobs:
+        jobs = jobs_by_surname(client, name)
+    # A different phone or address could be a different person with the same name.
+    if any(name_clash(client.id, job.customer_name, booking["customer_phone"], booking["address"]) for job in jobs):
+        return []
+    return [job for job in jobs if job.starts_at is None and same_work(job.work, booking["work"])]
+
+
+def add_details(client, job, booking):
+    """Add anything new the booking said to a saved job, keeping what the job already has."""
+    work = booking["work"] if job.work == NO_WORK else job.work
+    phone, address = job.customer_phone or booking["customer_phone"], job.address or booking["address"]
+    if (work, phone, address) != (job.work, job.customer_phone, job.address):
+        update_job(job.id, work, phone, address, None, None)
+
+
+def book_which_answer(client, details, answer):
+    """Book the job picked by its number for the time already given, or NEW to make another."""
+    if answer.strip().upper().strip(".!") == "NEW":
+        job = read_job(details)
+        if job is None:
+            return Reply(BOOK_HELP)
+        job["customer_name"] = full_name(client.id, details, job["customer_name"])
+        return book_from_answer(client, save_job(client.id, **job), details)
+    number = read_number(answer, ("JOB", "J"))
+    if number is None:
+        # Not a number, so they've moved on to something else.
+        return new_message_reply(client, answer)
+    job = get_job_by_number(client.id, number)
+    if job is None:
+        ask_question(client.id, f"book_which:{details}", 0)
+        return Reply(f"There's no job {job_label(number)}. Which one? Send its number, or NEW for a new job.")
+    return book_from_answer(client, job.id, details)
 
 
 # How many accepted quotes BOOK offers to choose from.
@@ -1440,8 +1515,7 @@ def book_from_answer(client, job_id, answer):
         text += "\n" + clash
     elif job.work == NO_WORK:
         # "Book Emma Walsh Wednesday" doesn't say what the job is, so ask, like a workmate would.
-        ask_question(client.id, "job_work", job.id)
-        text += f"\nWhat's the job for {job.customer_name}? Like: boiler service."
+        text += "\n" + ask_work(client, job)
     return Reply(text)
 
 
@@ -1966,6 +2040,19 @@ def send_yearly_replies(client, checks):
     return Reply("\n".join(lines))
 
 
+def jobs_by_surname(client, word):
+    """Return open jobs for customers with this surname, however it's said: "Hale", "Hale's" or "the Patels"."""
+    word = word.strip().lower().replace("’", "'")
+    if not word or " " in word:
+        return []
+    for surname in dict.fromkeys((word, word.removesuffix("'s"), word.rstrip("'").removesuffix("s"))):
+        jobs = [job for job in jobs_for_customer(client.id, surname)
+                if shown_name(job.customer_name).lower().split()[-1:] == [surname]]
+        if jobs:
+            return jobs
+    return []
+
+
 def find_job(client, ref):
     """Find a client's open job from what they typed: a number like J4, or a customer's name.
 
@@ -1981,6 +2068,9 @@ def find_job(client, ref):
             return None, Reply(f"There's no job {job_label(number)} for {client.business_name}.")
         return job, None
     jobs = jobs_for_customer(client.id, ref)
+    if not jobs and ref.lower().startswith("the "):
+        # "The Hale move" or "the Patels": the word after "the" is the surname.
+        jobs = jobs_by_surname(client, ref.split()[1])
     if not jobs:
         return None, Reply(f"There's no open job for {ref}.")
     if len(jobs) > 1:
@@ -2426,6 +2516,57 @@ def full_name(client_id, message, name):
     return name
 
 
+def moved_on(client, question, body):
+    """If a message isn't an answer to Jack's question, say what he's leaving undone. None if it's an answer.
+
+    Only for questions that would take any words as the answer: what a job is, and the ones
+    waiting for a YES. Without this, "Mr Dunn paid me" was saved as Mrs Quinn's job.
+    """
+    asked, item_id = question
+    words = body.upper().strip(" .!")
+    # Plain answers don't need the AI.
+    if words in YES or words in ("", "NO", "N", "NOPE", "NO THANKS", "SKIP", "LATER", "DUNNO", "ALL"):
+        return None
+    if words.replace(",", "").replace(" ", "").isdigit():
+        return None
+
+    photo_id = None
+    if asked == "job_work":
+        job = get_job(item_id)
+        if job is None or job.client_id != client.id:
+            return None
+        asking = f"What's the job for {job.customer_name}? (What work needs doing.)"
+        left = f"I still need to know what {job.customer_name}'s job is: send JOB {job.customer_name}: and the work any time."
+    elif asked.startswith("confirm:"):
+        meant = asked.removeprefix("confirm:")
+        command, _, details = meant.partition(" ")
+        what = "save the prices from your photo" if meant.startswith("PRICES") else check_first_words(command, details)
+        asking = f"You'd like me to {what}? Reply YES and I'll do it."
+        left = f"You didn't say YES, so I didn't {what}."
+    elif asked.startswith("expense:"):
+        read = json.loads(asked.removeprefix("expense:"))
+        # With no category Jack asks again until he gets one, so nothing's lost there.
+        if read["category"] is None or expenses.category_from_answer(body) is not None:
+            return None
+        photo_id = read["photo_id"]
+        asking = "Shall I save this receipt? Reply YES, or say what it was for."
+        left = "You didn't say YES, so I didn't save that receipt."
+    elif asked.startswith("setup_details:"):
+        asking = "Shall I save these invoice details from your photo? Reply YES to save them."
+        left = "You didn't say YES, so I didn't save the details from your photo."
+    elif asked.startswith("yearly_send:"):
+        asking = "Which customers shall I text a yearly reminder? Send their numbers, or ALL."
+        left = "I haven't texted any yearly reminders. Send DUE to see the list again."
+    else:
+        return None
+
+    if is_answer(asking, body):
+        return None
+    if photo_id:
+        forget_receipt_photo(client.id, photo_id)
+    return left
+
+
 def reply_to(sender, body="", media=(), forwarded=False):
     """Handle a WhatsApp message and return our Reply.
 
@@ -2495,10 +2636,19 @@ def reply_to(sender, body="", media=(), forwarded=False):
     # Jack's question only gets an answer if this isn't a new command.
     question = pop_question(client.id)
     if question is not None and not is_new_command(command):
-        return answer_question(client, question, body, card_name)
+        left_undone = moved_on(client, question, body)
+        if left_undone is None:
+            return answer_question(client, question, body, card_name)
+        reply = new_message_reply(client, body)
+        return reply._replace(text=f"{left_undone}\n\n{reply.text}")
     if cards and question is None:
         return Reply(CARD_NOT_ASKED)
+    return new_message_reply(client, body)
 
+
+def new_message_reply(client, body):
+    """Do what a message asks, when it isn't the answer to one of Jack's questions."""
+    command = body.upper()
     # The first word picks the command, so it can be followed by a space or a new line.
     first_word = command.split()[0] if command else ""
     # "Job 4 is done" is about finishing a job, so JOB only runs when it's clearly that command.

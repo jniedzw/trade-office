@@ -320,6 +320,15 @@ def test_route_message(monkeypatch):
     assert ai.route_message("mrs jones paid me today") == ("PAID", "Mrs Jones")
 
 
+def test_is_answer(monkeypatch):
+    use_fake_claude(monkeypatch, ai.AnswerCheck(is_answer=False))
+    assert ai.is_answer("What's the job for Mrs Quinn?", "Mr Dunn paid me") is False
+
+    # With no AI, it counts as the answer, the way it always has.
+    monkeypatch.setattr(ai, "safely_ask_claude", lambda *args: None)
+    assert ai.is_answer("What's the job for Mrs Quinn?", "leaking tap") is True
+
+
 def test_route_message_refuses_a_made_up_number(monkeypatch):
     use_fake_claude(monkeypatch, RouteDraft(command="QUOTE", details="Mr Smith boiler service 95"))
 

@@ -2500,3 +2500,203 @@ def test_the_bracket_is_kept_when_the_ai_drops_it(monkeypatch, tmp_path):
     log_as(monkeypatch, "Emma Walsh", None, "Bootle")
 
     assert "Emma Walsh (Bootle), Leaking tap" in jack_says("LOG Emma Walsh Bootle, leaking tap")
+
+
+def book_as(monkeypatch, name, work=None, phone=None, address=None):
+    """Make the AI read every booking as this customer and work, on Monday at 9am."""
+    job = {"customer_name": name, "work": work or whatsapp.NO_WORK, "customer_phone": phone, "address": address}
+    monkeypatch.setattr(whatsapp, "read_job", lambda details: dict(job))
+    monkeypatch.setattr(whatsapp, "read_booking", lambda message, now_uk: (MONDAY_9AM, None))
+
+
+def job_count():
+    return database.count_jobs_today(1)
+
+
+def test_booking_a_customer_by_name_books_their_saved_job(monkeypatch, tmp_path):
+    for number, name in enumerate(("Mrs Quinn", "mrs quinn", "Quinn")):
+        folder = tmp_path / str(number)
+        folder.mkdir()
+        use_fakes(monkeypatch, folder)
+        database.save_job(1, "Mrs Quinn", "Leaking tap")
+        book_as(monkeypatch, name)
+
+        assert jack_says(f"book {name} monday 9am") == "Booked: Mrs Quinn, Leaking tap, Mon 9 Nov, 9am."
+        assert job_count() == 1
+
+
+def test_undo_unbooks_the_saved_job(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_job(1, "Mrs Quinn", "Leaking tap")
+    book_as(monkeypatch, "Mrs Quinn")
+    jack_says("book mrs quinn monday 9am")
+
+    assert jack_says("undo").startswith("Undone")
+    assert database.get_job(1).status == "logged"
+    assert database.get_job(1).starts_at is None
+
+
+def test_booking_adds_details_the_saved_job_didnt_have(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_job(1, "Mrs Quinn", whatsapp.NO_WORK)
+    book_as(monkeypatch, "Mrs Quinn", "Leaking tap", MOBILE_CALLER, "3 Test Road")
+
+    assert jack_says("book mrs quinn monday 9am").startswith("Booked: Mrs Quinn, Leaking tap")
+    job = database.get_job(1)
+    assert (job.customer_phone, job.address, job_count()) == (MOBILE_CALLER, "3 Test Road", 1)
+
+
+def test_booking_different_work_is_still_a_new_job(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_job(1, "Mrs Quinn", "Leaking tap")
+
+    book_as(monkeypatch, "Mrs Quinn", "Boiler service")
+    assert jack_says("book mrs quinn boiler service monday 9am").startswith("Booked: Mrs Quinn, Boiler service")
+    assert job_count() == 2
+    assert database.get_job(1).status == "logged"
+
+    # The same work in fewer words is the saved job.
+    book_as(monkeypatch, "Mrs Quinn", "the tap")
+    assert jack_says("book mrs quinn the tap monday 9am").startswith("Booked: Mrs Quinn, Leaking tap")
+    assert job_count() == 2
+
+
+def test_booking_someone_at_a_different_address_doesnt_book_the_saved_job(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_job(1, "Mrs Quinn", "Leaking tap", address="3 Test Road")
+    book_as(monkeypatch, "Mrs Quinn", address="9 Sample Street")
+
+    assert "Is this the same person?" in jack_says("book mrs quinn at 9 Sample Street monday 9am")
+    assert database.get_job(1).status == "logged"
+
+
+def test_booking_a_similar_name_or_a_booked_job_makes_a_new_one(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_job(1, "Joan Marsh", "Leaking tap")
+    book_as(monkeypatch, "Jo", "New sink")
+    jack_says("book jo new sink monday 9am")
+    assert database.get_job(1).status == "logged"
+
+    # Jo's job is in the diary already, so this is another visit.
+    jack_says("book jo monday 9am")
+    assert job_count() == 3
+
+
+def test_booking_with_two_saved_jobs_asks_which(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_job(1, "Mrs Quinn", "Leaking tap")
+    database.save_job(1, "Mrs Quinn", "New radiator")
+    book_as(monkeypatch, "Mrs Quinn")
+
+    text = jack_says("book mrs quinn monday 9am")
+    assert "J1: Mrs Quinn, Leaking tap" in text and "J2: Mrs Quinn, New radiator" in text
+    assert "There's no job J9" in jack_says("J9")
+    # The time they gave first is kept.
+    assert jack_says("J1") == "Booked: Mrs Quinn, Leaking tap, Mon 9 Nov, 9am."
+
+    # Only one is left waiting, so there's nothing to ask.
+    assert jack_says("book mrs quinn monday 9am").startswith("Booked: Mrs Quinn, New radiator")
+
+
+def test_two_saved_jobs_can_still_be_a_new_one_or_something_else(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_job(1, "Mrs Quinn", "Leaking tap")
+    database.save_job(1, "Mrs Quinn", "New radiator")
+    book_as(monkeypatch, "Mrs Quinn")
+
+    jack_says("book mrs quinn monday 9am")
+    route_as(monkeypatch, "OWED", "")
+    assert jack_says("who owes me money") == "Nobody owes you anything. Nice one."
+
+    jack_says("book mrs quinn monday 9am")
+    assert "What's the job for Mrs Quinn?" in jack_says("new")
+    assert job_count() == 3
+
+
+def test_book_with_the_jobs_number_and_time(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    log_test_job()
+    monkeypatch.setattr(whatsapp, "read_booking", lambda message, now_uk: (MONDAY_9AM, None))
+
+    assert jack_says("BOOK J1 monday 9am") == "Booked: Mrs Jones, Leaking radiator, Mon 9 Nov, 9am."
+    assert "There's no job J7" in jack_says("BOOK J7 monday 9am")
+    assert job_count() == 1
+
+
+def test_a_new_message_isnt_saved_as_what_the_job_is(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_invoice(1, add_quote(1, "Mr Dunn"), "12 Test Road")
+    book_as(monkeypatch, "Mrs Quinn")
+    assert "What's the job for Mrs Quinn? A few words will do." in jack_says("book mrs quinn monday 9am")
+
+    monkeypatch.setattr(whatsapp, "is_answer", lambda question, message: False)
+    route_as(monkeypatch, "PAID", "Mr Dunn")
+    text = jack_says("Mr Dunn paid me")
+
+    assert text.startswith("I still need to know what Mrs Quinn's job is: send JOB Mrs Quinn:")
+    assert "INV-0001 marked as paid." in text
+    assert database.latest_open_job(1, "Mrs Quinn").work == whatsapp.NO_WORK
+
+
+def test_a_new_message_instead_of_yes_still_gets_done(monkeypatch, tmp_path):
+    use_quote_links(monkeypatch, tmp_path)
+    texts = use_sms_log(monkeypatch)
+    final_job_quote()
+    database.save_job(1, "Mrs Hale", "2 bed flat move")
+    route_as(monkeypatch, "SEND", "Q2")
+    jack_says("can you text mrs jones her quote")
+
+    monkeypatch.setattr(whatsapp, "is_answer", lambda question, message: False)
+    route_as(monkeypatch, "DONE", "the hale move")
+    text = jack_says("done the hale move")
+
+    assert text.startswith("You didn't say YES, so I didn't do: SEND Q2.")
+    assert "Done: Mrs Hale, 2 bed flat move." in text
+    assert texts == []
+    # The old question has gone, so a late YES can't text anyone.
+    monkeypatch.setattr(whatsapp, "route_message", lambda message: None)
+    jack_says("yes")
+    assert texts == []
+
+
+def test_moving_on_from_a_receipt_deletes_its_photo_and_says_so(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    forgotten = []
+    monkeypatch.setattr(whatsapp, "forget_receipt_photo", lambda client_id, photo_id: forgotten.append(photo_id))
+    monkeypatch.setattr(whatsapp, "is_answer", lambda question, message: False)
+    route_as(monkeypatch, "OWED", "")
+    read = {"shop": "Test Shop", "total_pence": 4500, "vat_pence": None, "category": "materials",
+            "spent_on": whatsapp.now_utc().date()}
+    database.ask_question(1, whatsapp.expense_payload(read, 7), 0)
+
+    assert jack_says("who owes me money").startswith("You didn't say YES, so I didn't save that receipt.")
+    assert forgotten == [7]
+
+
+def test_plain_answers_never_ask_the_ai_if_theyre_answers(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    client = database.get_client(1)
+
+    def fail(question, message):
+        raise AssertionError("asked the AI")
+
+    monkeypatch.setattr(whatsapp, "is_answer", fail)
+    for question in ("confirm:SEND Q2", "yearly_send:[1, 2]", "setup_details:{}"):
+        for answer in ("yes", "No.", "1, 2", "ALL"):
+            assert whatsapp.moved_on(client, (question, 0), answer) is None
+    # Questions with their own checks are left to them.
+    assert whatsapp.moved_on(client, ("book_job", 1), "monday 9am") is None
+
+
+def test_the_hale_move_finds_mrs_hale(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    client = database.get_client(1)
+    database.save_job(1, "Mrs Hale", "2 bed flat move")
+    database.save_job(1, "Mr Patel (Bootle)", "New tap")
+
+    assert whatsapp.find_job(client, "the hale move")[0].customer_name == "Mrs Hale"
+    assert whatsapp.find_job(client, "the hale's")[0].customer_name == "Mrs Hale"
+    assert whatsapp.find_job(client, "the patels")[0].customer_name == "Mr Patel (Bootle)"
+    # Someone else's name, or a word that isn't one, never finds her job.
+    for ref in ("Mr Hale", "Emma Hale", "the flat move", "the hal move"):
+        assert whatsapp.find_job(client, ref)[0] is None
