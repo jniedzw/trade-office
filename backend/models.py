@@ -301,11 +301,11 @@ class YearlyCheck(SQLModel, table=True):
 
 
 class SetupFormId(SQLModel, table=True):
-    """A photo of a new customer's ID, sent with their setup form, for registering their Twilio number.
+    """A photo of a customer's ID, from when the setup form used to ask for one.
 
-    UK phone rules (Ofcom) say every number must be linked to whoever uses it. It's only kept
-    until James adds them as a client (by then Twilio has approved the number), and never
-    longer than ID_DAYS in database.py, whatever happens.
+    Nothing adds to this table any more (since December 2026). It stays so that any photo
+    already sent is still deleted when James adds them as a client, and never kept longer
+    than ID_DAYS in database.py.
     """
 
     id: int | None = Field(default=None, primary_key=True)

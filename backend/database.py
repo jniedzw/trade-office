@@ -2295,21 +2295,6 @@ def delete_setup_form(form_id):
 ID_DAYS = 30
 
 
-def save_setup_id(code, data, content_type):
-    """Save a photo of a customer's ID with their setup form, replacing any sent before.
-
-    Return False if the code's no good.
-    """
-    with Session(engine) as session:
-        form = session.exec(select(SetupForm).where(SetupForm.code_hash == hash_token(code))).first()
-        if form is None:
-            return False
-        session.exec(delete(SetupFormId).where(SetupFormId.form_id == form.id))
-        session.add(SetupFormId(form_id=form.id, data=data, content_type=content_type))
-        session.commit()
-        return True
-
-
 def get_setup_id(form_id):
     """Return the ID photo sent with this setup form, or None."""
     with Session(engine) as session:
