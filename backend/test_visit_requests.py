@@ -185,6 +185,11 @@ def test_mistakes_are_explained_and_nothing_typed_is_lost(page, field, value, me
     assert database.new_requests(1) == [] and page.texts == []
 
 
+def test_photos_lost_to_a_mistake_are_mentioned(page):
+    assert "Your photos weren't kept" in send(page, photos=[photo()], name="").text
+    assert "Your photos weren't kept" not in send(page, name="").text
+
+
 @pytest.mark.parametrize("name", ["Siobhán O'Brien", "Mr. & Mrs. Lee", "Anne-Marie St. John", "José", "李小龍"])
 def test_real_names_are_fine(page, name):
     assert send(page, name=name).status_code == 303
@@ -395,6 +400,27 @@ def test_my_page_shows_requests_and_texts_them_when_asked(page, monkeypatch):
     after = web.get("/jobs/1", headers=mine).text
     assert "has been texted about this" in after and "Text them the time" not in after
     assert "New requests" not in web.get("/me", headers=mine).text
+
+
+def test_booking_and_turning_down_from_my_page(page):
+    send(page)
+    page.texts.clear()
+    mine = as_cookie(log_in())
+    before = web.get("/jobs/1", headers=mine).text
+    assert "Book it in" in before and "Job done</button>" not in before
+
+    assert "problem=date" in web.post("/jobs/1/book", data={"day": "soon"}, headers=mine, follow_redirects=False).headers["location"]
+    web.post("/jobs/1/book", data={"day": "2027-01-12", "at": "09:00"}, headers=mine)
+    job = get_job_by_number(1, 1)
+    assert job.status == "booked" and job.customer_phone == SARAH
+    after = web.get("/jobs/1", headers=mine).text
+    assert "Tue 12 Jan, 9am" in after and "Text them the time" in after and "Job done</button>" in after
+    assert page.texts == []  # Not until they tap the button.
+
+    web.post("/jobs/1/cancel", headers=mine)
+    assert "Text them that it&#39;s off" in web.get("/jobs/1", headers=mine).text or "Text them that it's off" in web.get("/jobs/1", headers=mine).text
+    web.post("/jobs/1/tell", headers=mine)
+    assert "had to cancel your visit on Tue 12 Jan, 9am" in page.texts[0][1]
 
 
 def test_telling_needs_a_login_and_your_own_job(page, monkeypatch):

@@ -24,7 +24,7 @@
 <p class="lead">Say what you need and {{ business_name }} will get back to you. It takes about a minute.</p>
 
 {% if trouble %}<div class="problem" role="alert">{{ trouble }}{% if ring %} <a href="tel:{{ ring }}">{{ ring_shown }}</a>{% endif %}</div>{% endif %}
-{% if problems %}<div class="problem" role="alert">Nearly there. Please check {{ "the box" if problems | length == 1 else "the %d boxes" | format(problems | length) }} marked in red{% if max_photos %}, and add any photos again{% endif %}.</div>{% endif %}
+{% if problems %}<div class="problem" role="alert">Nearly there. Please check {{ "the box" if problems | length == 1 else "the %d boxes" | format(problems | length) }} marked in red.</div>{% endif %}
 
 <form method="post" action="/r/{{ code }}" enctype="multipart/form-data" data-request-form>
   <input type="hidden" name="opened" value="{{ opened }}">
@@ -40,7 +40,7 @@
       </div>
       <div class="field">
         <label class="photo-pick">{{ icon("camera", 20) }}<span data-photo-label>Add photos (optional)</span>
-          <input type="file" name="photos" accept="image/*" multiple class="visually-hidden" data-photo-input></label>
+          <input type="file" name="photos" id="photos" accept="image/*" multiple class="visually-hidden" data-photo-input></label>
         <div class="photo-previews" data-photo-previews aria-live="polite"></div>
         <p class="hint" style="margin: 6px 0 0" data-photo-note>Up to {{ max_photos }}. A picture often saves a phone call.</p>
       </div>
@@ -78,7 +78,7 @@
       </div>
       <div class="field">
         <label for="phone">Phone number</label>
-        <input id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" required maxlength="20" value="{{ values.phone or '' }}"{{ invalid("phone") }}>
+        <input id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" required maxlength="20" pattern="[\s+\(\)\-]*([0-9][\s\(\)\-]*){11,13}" title="A UK phone number, like 07700 900123" value="{{ values.phone or '' }}"{{ invalid("phone") }}>
         {{ problem("phone") }}
       </div>
       <div class="field">
@@ -88,12 +88,13 @@
       </div>
       <div class="field">
         <label for="postcode">Postcode</label>
-        <input id="postcode" name="postcode" type="text" autocomplete="postal-code" autocapitalize="characters" required maxlength="10" value="{{ values.postcode or '' }}"{{ invalid("postcode") }}>
+        <input id="postcode" name="postcode" type="text" autocomplete="postal-code" autocapitalize="characters" required maxlength="10" pattern="\s*[A-Za-z]{1,2}[0-9][A-Za-z0-9]?\s*[0-9][A-Za-z]{2}\s*" title="A full postcode, like L1 0AH" value="{{ values.postcode or '' }}"{{ invalid("postcode") }}>
         {{ problem("postcode") }}
       </div>
     </div>
   </div>
 
+  {% if lost_photos %}<div class="problem" role="alert">Your photos weren't kept. <a href="#photos">Add them again</a> before you send.</div>{% endif %}
   <button type="submit" class="send-request" data-send>Send request</button>
   <p class="small-print">Your details go to {{ business_name }} to deal with this request, and they may ring or text you about it.
     You can reply STOP to any text. This page is run for them by Ask Jack:

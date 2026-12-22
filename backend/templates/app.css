@@ -718,7 +718,7 @@ body.request [aria-invalid=true] { border-color: var(--overdue); border-width: 2
   border-radius: 10px; background: #fff; font-weight: 600; }
 .day-chips input:checked + span { background: var(--navy); border-color: var(--navy); color: #fff; }
 .day-chips input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
-.photo-pick { display: flex; align-items: center; justify-content: center; gap: var(--s2); min-height: 52px; border: 1.5px dashed var(--line-strong);
+body.request .photo-pick { margin: 0; position: relative; display: flex; align-items: center; justify-content: center; gap: var(--s2); min-height: 52px; border: 1.5px dashed var(--line-strong);
   border-radius: 10px; font-weight: 600; cursor: pointer; }
 .photo-pick:hover { background: var(--soft); }
 .photo-pick:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
@@ -738,6 +738,10 @@ body.request [aria-invalid=true] { border-color: var(--overdue); border-width: 2
 .next-steps li { display: flex; gap: var(--s3); }
 .next-steps .icon { color: var(--accent-strong); margin-top: 2px; }
 /* A new request on My page. */
+.list-row .where { display: block; }
+.book-request { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); margin-top: var(--s4); }
+.book-request button { grid-column: 1 / -1; }
+.book-request input { min-width: 0; }
 .request-words { white-space: pre-line; background: var(--soft); border-radius: 10px; padding: var(--s3) var(--s4); margin: var(--s3) 0; }
 .copy-box { display: flex; gap: var(--s2); align-items: center; }
 .copy-box input { flex: 1; min-width: 0; background: var(--soft); }

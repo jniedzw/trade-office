@@ -45,6 +45,15 @@ CASES = [
     ("hows my tax looking this quarter", "TAX", None),
     ("thanks mate that's great", None, None),
     ("what's the weather like", None, None),
+    # Their "Request a visit" page.
+    ("any new job requests?", "REQUESTS", ""),
+    ("has anyone filled in my form", "REQUESTS", ""),
+    ("whats the link for customers to ask for a visit", "REQUESTS", ""),
+    ("turn my request page on", "REQUESTS", "on"),
+    ("turn off the job request page", "REQUESTS", "off"),
+    ("whats Mr Lees number", "CALL", "lee"),
+    ("book J4 for tuesday 9am", "BOOK", "j4"),
+    ("new job, Mrs Webb wants her tap looking at", "LOG", "webb"),
 ]
 
 

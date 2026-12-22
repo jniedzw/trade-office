@@ -86,8 +86,9 @@ def suits_text(days, time_of_day):
 
 def when_suits(request):
     """What to tell the tradesperson about when: always something, since a template can't have a blank."""
-    parts = ["as soon as possible" if request.urgent else "", request.suits]
-    return ", ".join(part for part in parts if part) or "any time"
+    if request.urgent:
+        return "as soon as possible" + (f" ({request.suits})" if request.suits else "")
+    return request.suits or "any time"
 
 
 def tell_owner(client, job, request, phone, photos=0):

@@ -1102,7 +1102,7 @@ def job_page(request: Request, number: int, problem: str = ""):
         booked_day=start.date().isoformat() if start else "",
         booked_time=start.strftime("%H:%M") if start and start.time() != NO_TIME else "",
         when=when, money=money, quote_label=quote_label, yearly=yearly_for_page(client, job),
-        asked=request_for_page(client, job),
+        asked=request_for_page(client, job), today=uk_now(now_utc()).date().isoformat(),
     )
 
 
@@ -1122,6 +1122,23 @@ def request_for_page(client, job):
         job.status == "cancelled" and asked.told_no_at is not None)
     return {"details": asked.details, "when": visit_requests.when_suits(asked), "urgent": asked.urgent,
             "sent": short_date(to_uk(asked.time)), "tell": tell, "told": told}
+
+
+@router.post("/jobs/{number}/book")
+def book_request(request: Request, number: int, day: str = Form(""), at: str = Form("")):
+    """Book in a request from its own card. The customer is only texted after another tap."""
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    job = get_job_by_number(client.id, number)
+    if job is None or job.status not in JOB_GROUPS["open"][1]:
+        return back_to("/jobs", "nothing")
+    booking = read_booking_fields(day, at, "")
+    if booking is None or booking[0] is None:
+        return RedirectResponse(f"/jobs/{number}?problem=date", status_code=303)
+    whatsapp.remember(client, f"{job_label(number)} booked", ("job", job.id, ["starts_at", "ends_on", "status"]))
+    update_job(job.id, job.work, job.customer_phone, job.address, *booking)
+    return back_to(f"/jobs/{number}", "saved", number)
 
 
 @router.post("/jobs/{number}/tell")

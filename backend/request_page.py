@@ -156,7 +156,7 @@ def name_to_save(client_id, name, phone, address):
     return distinct_name(client_id, name, address)
 
 
-def show_form(request, client, status_code=200, values=None, problems=None, opened=None, trouble=""):
+def show_form(request, client, status_code=200, values=None, problems=None, opened=None, trouble="", lost_photos=False):
     """The form, with whatever they'd already typed still in it."""
     details = get_business_details(client.id)
     contact = details.contact if details else ""
@@ -164,7 +164,7 @@ def show_form(request, client, status_code=200, values=None, problems=None, open
     return page(
         request, "request_visit.html", status_code=status_code, business_name=client.business_name,
         code=client.request_code, has_logo=bool(details and details.logo), values=values or {}, problems=problems or {},
-        opened=opened or stamp(client.request_code, int(time.time())), trouble=trouble,
+        opened=opened or stamp(client.request_code, int(time.time())), trouble=trouble, lost_photos=lost_photos,
         ring=phone or "", ring_shown=spaced_phone(phone) if phone else "",
         days=visit_requests.DAYS, max_photos=MAX_PHOTOS, max_details=MAX_DETAILS,
     )
@@ -220,7 +220,9 @@ async def send_request(request: Request, code: str):
         if problems:
             typed = {key: str(form.get(key) or "") for key in ("name", "phone", "address", "postcode", "details", "time", "urgent")}
             typed["days"] = form.getlist("days")
-            return show_form(request, client, 400, typed, problems, opened=str(form.get("opened")))
+            # A browser can't be handed its photos back, so say they need adding again.
+            lost = any(isinstance(photo, UploadFile) and photo.filename for photo in form.getlist("photos"))
+            return show_form(request, client, 400, typed, problems, opened=str(form.get("opened")), lost_photos=lost)
         uploads = [await photo.read(job_photos.MAX_UPLOAD_BYTES + 1) for photo in form.getlist("photos")[:MAX_PHOTOS]
                    if isinstance(photo, UploadFile) and photo.filename]
 
