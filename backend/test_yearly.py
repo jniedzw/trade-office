@@ -471,7 +471,7 @@ def test_the_customer_is_asked_about_a_reminder_for_a_yearly_job(monkeypatch, tm
 
     assert "Remind me when my next gas safety check is due?" in page
     # Unticked: the customer has to choose it.
-    assert 'name="yearly_ok" value="yes"' in page and "checked" not in page
+    assert 'name="yearly_ok" value="yes"' in page.split("<main>")[1] and " checked" not in page.split("<main>")[1]
 
 
 def test_ticking_it_is_consent_and_not_ticking_isnt(monkeypatch, tmp_path):

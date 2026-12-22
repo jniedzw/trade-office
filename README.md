@@ -15,14 +15,14 @@ Built with Python, FastAPI, SQLModel, Twilio and Stripe, with Claude for reading
 - **AI that's checked, not trusted:** Claude turns "quote mrs jones new tap 120" or a voice note into a draft, never sets a price itself, and anything that texts a customer is confirmed first. A receipt read off a photo is shown back and only saved after a YES. Evaluation scripts run it against made-up messages and receipts.
 - **Built for real phones:** missed calls are caught through call forwarding, WhatsApp alerts fall back to SMS if they aren't delivered within 2 minutes, and repeat scam calls can't run up costs.
 - **UK GDPR in the code:** records are deleted after 12 months by a nightly job (including Twilio's own copies), job photos have their location removed, and a client can download all their data or be deleted with every record they own.
-- **740+ pytest tests**, run on GitHub Actions with every push.
+- **900+ pytest tests**, run on GitHub Actions with every push.
 
 ## What it does
 
 Three plans, each with everything in the one before (`plans.py`):
 
 - **Starter:** missed-call text-back, an alert for every missed call, and customers' replies forwarded to the tradesperson. Family and friends are never texted.
-- **Pro:** Jack on WhatsApp. Jobs and a diary, quotes from a message, voice note or photo, PDF quotes and invoices with the trade's own logo, who owes what, payment reminders, and My page, a private web app for phones.
+- **Pro:** Jack on WhatsApp. Jobs and a diary, quotes from a message, voice note or photo, PDF quotes and invoices with the trade's own logo, deposits, who owes what, payment reminders, a public page where customers can request a visit, and My page, a private web app for phones.
 - **Pro Plus:** the texts Jack sends by himself: day-before reminders, quote follow-ups, review requests (only with the customer's consent) and an optional payment reminder a week after an invoice is overdue. Plus receipts and expenses for the tax return: a photo of a receipt is read by the AI and saved only after a YES, and TAX adds up each UK tax quarter for their accountant (Jack never files anything with HMRC). And yearly reminders: a gas safety check, boiler service or EICR marked as yearly comes back round 11 months later, when Jack asks the trade whether to text the customer (only if the customer agreed, once per due date).
 
 ![A sample quote PDF in the trade's own colours](docs/images/quote.png)
@@ -102,6 +102,9 @@ backend/
   details_form.py  # the checks on a client's quote and invoice details, shared by both pages
   menu.py          # the WhatsApp menus (Jobs, Money, More) and help text
   diary.py         # bookings in UK time and the week ahead
+  visit_requests.py # job requests: the rules, the texts, and telling the owner
+  request_page.py  # the public "Request a visit" page, with its spam checks and limits
+  deposits.py      # reading, checking and saving deposits on quotes
   export.py        # a client's data as an Excel spreadsheet
   weekly.py        # the Sunday 6pm week-ahead update
   summary.py       # the monthly round-up on the 1st: missed calls caught, quotes, money
@@ -152,6 +155,7 @@ To receive real calls, expose the app with ngrok and set your Twilio number's "A
 - Secrets live in `.env`, which is never committed.
 - `/voice` rejects any request without a valid Twilio signature, so the public URL can't be used to send texts.
 - No public endpoint can send a text on demand: an earlier `/test-sms` endpoint was removed once the app went live, because anyone could have triggered texts at our cost. The API docs pages are switched off too.
+- The job request page is public, so it's careful: it only ever alerts the tradesperson, never the number typed into it. It turns away spam programs (a hidden box and a signed timer), takes at most 5 requests an hour from one sender and 20 a day in all, checks every upload is really a photo, calls no AI, and keeps no internet addresses.
 - The call log contains callers' numbers, so it is gitignored. Customers are only ever texted about their own enquiry (UK GDPR).
 - If a text fails, the caller still gets a clean message, the tradesperson is told to ring back, and I get an alert text plus a line in the logs. The logs never include a customer's number.
 - WhatsApp alerts are opt-in. Each one is held until it's confirmed delivered, and goes by SMS if it fails or takes over 2 minutes, so a missed call isn't lost.

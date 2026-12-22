@@ -13,6 +13,8 @@
   <span class="big num">{{ money(figures.owed_pence) }}</span>
   {% if counts.outstanding %}<span class="line">{{ counts.outstanding }} invoice{{ "s" if counts.outstanding != 1 }} not paid yet</span>{% endif %}
   {% if counts.overdue %}<span class="line late">{{ icon("alert", 16) }}{{ money(figures.overdue_pence) }} of it is overdue</span>{% endif %}
+  {% if figures.deposits_waiting %}<span class="line"><span>{{ figures.deposits_waiting | length }} deposit{{ "s" if figures.deposits_waiting | length != 1 }} still to come in:
+    {% for quote in figures.deposits_waiting %}<a href="/quote/{{ quote.number }}">{{ quote.customer_name }}, {{ money(quote.deposit_pence) }}</a>{{ ", " if not loop.last }}{% endfor %}</span></span>{% endif %}
   <span class="paid-line">Paid this month <strong class="num">{{ money(figures.paid_this_month_pence) }}</strong></span>
 </div>
 
@@ -27,7 +29,7 @@
   <div class="card money-summary">
     <span class="label">{{ spending.quarter }}, so far</span>
     <span class="line">{{ spending.quarter_dates }}</span>
-    <span class="paid-line">Money in (invoices paid) <strong class="num">{{ money(spending.figures.income_pence) }}</strong></span>
+    <span class="paid-line">Money in <strong class="num">{{ money(spending.figures.income_pence) }}</strong></span>
     <span class="paid-line">Money out <strong class="num">{{ money(spending.figures.spent_pence) }}</strong></span>
     {% for label, pence in spending.figures.by_category %}<span class="line">{{ label }}: {{ money(pence) }}</span>{% endfor %}
     <span class="line muted">{{ spending.not_hmrc }}</span>
@@ -111,7 +113,7 @@
   <div class="inv-head" aria-hidden="true"><span>Customer</span><span>Invoice</span><span class="r">Amount</span><span>Status</span><span></span></div>
   <ul class="inv-list">
   {% for row in rows %}
-    {% set label = invoice_label(row.number) %}
+    {% set label = "Deposit, " ~ quote_label(row.number) if row.deposit else invoice_label(row.number) %}
     {% set confirm = "Mark " ~ label ~ " as paid? That's " ~ money(row.pence) ~ " from " ~ row.customer_name ~ "." %}
     <li class="inv">
       <span class="who">{% if row.customer_id %}<a href="/customers/{{ row.customer_id }}">{{ row.customer_name }}</a>{% else %}{{ row.customer_name }}{% endif %}</span>
@@ -126,7 +128,9 @@
         {% if row.reminded_at %}<span>Reminder sent {{ day_name(row.reminded_at) }}</span>{% endif %}
       </span>
       <span class="acts">
-        {% if row.paid %}
+        {% if row.deposit %}
+        <a class="btn small light" href="{{ pdf_link('/my/quotes/%d.pdf' % row.id, quote_label(row.number)) }}">{{ icon("file", 16) }}View quote</a>
+        {% elif row.paid %}
         <a class="btn small light" href="{{ pdf_link('/my/invoices/%d.pdf' % row.id, label) }}">{{ icon("file", 16) }}View invoice</a>
         {% elif not row.sent %}
         <form method="post" action="/invoices/{{ row.number }}/send"><input type="hidden" name="back" value="{{ back }}">

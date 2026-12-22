@@ -13,6 +13,7 @@ MENU_GROUPS = {
         ("Log a job", "LOG", "Save a new job or enquiry"),
         ("New quote", "QUOTE", "Tell Jack about a job"),
         ("Book a job", "BOOK", "Put a job in your diary"),
+        ("Job requests", "REQUESTS", "New requests, and your page's link"),
         ("What's on this week", "WEEK", "Your jobs for the next 7 days"),
         ("Job done", "DONE", "Mark a job as finished"),
         ("Yearly checks due", "DUE", "Gas checks, services and EICRs coming up"),
@@ -38,7 +39,7 @@ MENU_CHOICES = [choice for title, choices in MENU_GROUPS.values() for choice in 
 NOT_IN_MENU = [
     "FINAL", "CHANGE", "PRICE", "MARKUP", "ALERTS", "EXPORT",
     "MOVE", "CANCEL", "UNDO", "SEND", "REMIND", "CALL", "PHONE", "ADDRESS", "CUSTOMERS", "JOB", "NOTE", "MENU", "MONTH", "SETUP", "NUDGE", "REMINDERS",
-    "EXPENSE", "TAX", "YEARLY",
+    "EXPENSE", "TAX", "YEARLY", "DEPOSIT",
 ]
 
 def group_text(group):
@@ -63,8 +64,10 @@ HELP_TEXT = (
     "SEND Q6 to text a final quote to the customer, or SEND on its own to pick one\n"
     "NUDGE Q6 to send the customer a friendly follow-up about a quote\n"
     "INVOICE Q6, or INVOICE and the customer's name, or INVOICE on its own to pick one\n"
+    "DEPOSIT Q6 50 to ask for a deposit on a quote, and DEPOSIT Q6 PAID when it arrives\n"
     "BOOK and the job and when, to book it in\n"
     "WEEK to see what's on\n"
+    "REQUESTS for new job requests and the link to give customers (REQUESTS ON or OFF for the page)\n"
     "REMINDERS OFF to stop texting customers the day before a job (REMINDERS ON to start again)\n"
     "DONE J4, or DONE and the customer's name, when a job's finished\n"
     "MOVE J4 Thursday 2pm, or MOVE Mrs Jones to Thursday 2pm\n"

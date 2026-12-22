@@ -45,6 +45,24 @@ CASES = [
     ("hows my tax looking this quarter", "TAX", None),
     ("thanks mate that's great", None, None),
     ("what's the weather like", None, None),
+    # Their "Request a visit" page.
+    ("any new job requests?", "REQUESTS", ""),
+    ("has anyone filled in my form", "REQUESTS", ""),
+    ("whats the link for customers to ask for a visit", "REQUESTS", ""),
+    ("turn my request page on", "REQUESTS", "on"),
+    ("turn off the job request page", "REQUESTS", "off"),
+    ("whats Mr Lees number", "CALL", "lee"),
+    ("book J4 for tuesday 9am", "BOOK", "j4"),
+    ("new job, Mrs Webb wants her tap looking at", "LOG", "webb"),
+    # Deposits. "PAID" on its own means the whole invoice, so a deposit must never end up there.
+    ("Mrs Hale has paid her 50 deposit", "DEPOSIT", "paid"),
+    ("deposit from mr lee landed, 200 quid", "DEPOSIT", "paid"),
+    ("got 100 off Dan Murphy as a deposit", "DEPOSIT", "100"),
+    ("ask Mrs Hale for a 20% deposit", "DEPOSIT", "20%"),
+    ("put a 150 deposit on Q4", "DEPOSIT", "q4"),
+    ("who still owes me a deposit", "DEPOSIT", ""),
+    ("Mrs Hale has paid", "PAID", "hale"),
+    ("quote Mrs Patel bathroom refit 1500 with a 200 deposit", "QUOTE", "deposit"),
 ]
 
 

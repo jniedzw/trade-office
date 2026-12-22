@@ -95,6 +95,10 @@ Answer with:
 - time: the start time as HH:MM in 24-hour time, or null if they don't give one.
 - end_date: the last day as YYYY-MM-DD for a job over several days ("Mon to Fri",
   "3 days"), or null for a one-day job.
+- more_visits: only when they ask for the same job on separate days, like "tomorrow and again in
+  2 weeks" or "every Monday for 3 weeks": each visit after the first, with its date and time
+  (null if they don't give that visit its own time). Count "in 2 weeks" from the first visit,
+  so it's the same weekday. Otherwise an empty list.
 If they don't say a day at all, use null for date."""
 
 
@@ -110,6 +114,9 @@ Commands, with examples:
 - WEEK: what's booked this week, or on one day if they ask about one. "WEEK", "WEEK tomorrow", "WEEK thursday"
 - OWED: who owes them money. "OWED"
 - PAID: an invoice has been paid. "PAID INV-0244" or "PAID Mrs Jones"
+- DEPOSIT: ask for a deposit on a quote, or a deposit (or part payment) has arrived, with PAID on the end.
+  "DEPOSIT Q3 50", "DEPOSIT Mrs Jones 20%", "DEPOSIT Mrs Jones 50 PAID" ("Mrs Jones paid her 50 deposit"),
+  or "DEPOSIT Mrs Jones OFF" to take it off. "DEPOSIT" on its own shows deposits still to come in.
 - REMIND: text a customer who hasn't paid a reminder, or everyone overdue. "REMIND" or "REMIND Mrs Jones"
   ("Mrs Jones hasn't paid", "chase Mrs Jones for the money")
 - CALL: get a customer's phone number to ring them. "CALL Q12" or "CALL Mrs Jones"
@@ -130,6 +137,8 @@ Commands, with examples:
 - YEARLY: a job comes round every year, like a gas safety check, boiler service or EICR.
   "YEARLY J4 gas" or "YEARLY Mrs Jones boiler". Only add OK if they say the customer agreed to a reminder.
 - DUE: which yearly checks are due soon. "DUE"
+- REQUESTS: new job requests from their web page, or the page's link to give to customers.
+  "REQUESTS", or "REQUESTS ON" or "REQUESTS OFF" only if they ask to turn the page on or off.
 - UNDO: undo the last thing Jack did. PAGE: link to their web page. EXPORT: all their data.
 Rules:
 - command: the command word, or "NONE" if the message doesn't clearly ask for one of these.
@@ -144,12 +153,24 @@ class RouteDraft(BaseModel):
     details: str
 
 
+class VisitDraft(BaseModel):
+    """One more visit for the same job, on another day."""
+
+    date: str
+    time: str | None
+
+
 class BookingDraft(BaseModel):
     """The shape Claude must answer in when reading a booking."""
 
     date: str | None
     time: str | None
     end_date: str | None
+    more_visits: list[VisitDraft] = []
+
+
+# The most extra visits one message can book, so a misreading can't fill the diary.
+MAX_MORE_VISITS = 5
 
 
 class JobDraft(BaseModel):
@@ -607,6 +628,8 @@ def read_enquiry(message):
 def read_booking(message, now_uk):
     """Return (start, end date) for when a job is booked, or None if it's unclear.
 
+    "Tomorrow 10am and again in 2 weeks" has more visits, which follow as their own
+    (start, end date) pairs: (start, end date, (start, None)).
     now_uk is the time now in the UK, which Claude needs to work out "next Monday".
     """
     today = f"Today is {now_uk:%A} {now_uk:%Y-%m-%d}, and the time is {now_uk:%H:%M}."
@@ -617,16 +640,29 @@ def read_booking(message, now_uk):
     if day is None:
         return None
     # Claude reads the words, but the code checks the dates make sense.
-    return diary.check_booking(
-        day, diary.parse_iso_time(draft.time), diary.parse_iso_date(draft.end_date), now_uk.date()
-    )
+    first_time = diary.parse_iso_time(draft.time)
+    first = diary.check_booking(day, first_time, diary.parse_iso_date(draft.end_date), now_uk.date())
+    if first is None or not draft.more_visits:
+        return first
+    more, days = [], {day}
+    for visit in draft.more_visits:
+        later = diary.parse_iso_date(visit.date)
+        # Same time as the first visit unless they said otherwise.
+        booked = later and later > day and later not in days and diary.check_booking(
+            later, diary.parse_iso_time(visit.time) or first_time, None, now_uk.date())
+        if not booked:
+            # Better to ask again than to book some of the visits and not others.
+            return None
+        days.add(later)
+        more.append(booked)
+    return (*first, *more) if len(more) <= MAX_MORE_VISITS else None
 
 
 # Commands a plain message can be turned into. Not ALERTS or MENU, which need exact words.
 ROUTABLE = {
     "LOG", "QUOTE", "BOOK", "MOVE", "CANCEL", "DONE", "WEEK", "OWED", "PAID", "REMIND", "CALL", "PHONE", "ADDRESS", "CUSTOMERS", "JOB", "NOTE", "SEND",
     "FINAL", "INVOICE", "CHANGE", "PRICE", "PRICES", "MARKUP", "UNDO", "PAGE", "EXPORT", "EXPENSE", "TAX",
-    "YEARLY", "DUE",
+    "YEARLY", "DUE", "REQUESTS", "DEPOSIT",
 }
 
 

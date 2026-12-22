@@ -42,7 +42,7 @@ def test_money_is_a_number_in_pounds_not_text():
 def test_invoices_show_when_they_were_paid():
     sheet = open_export()["Invoices"]
 
-    assert [cell.value for cell in sheet[1]] == ["Invoice", "Date", "Customer", "Address", "Quote", "Amount", "Paid on"]
+    assert [cell.value for cell in sheet[1]] == ["Invoice", "Date", "Customer", "Address", "Quote", "Amount", "Paid on", "Deposit paid", "Rest to pay"]
     assert sheet["D2"].value == "12 Test Road, Liverpool"
     assert sheet["G2"].value == datetime(2026, 11, 25)
 

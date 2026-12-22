@@ -454,3 +454,25 @@ def test_route_message_knows_expenses_and_tax(monkeypatch):
     assert ai.route_message("spent 42.50 at screwfix on materials") == ("EXPENSE", "Screwfix 42.50 materials")
     use_fake_claude(monkeypatch, RouteDraft(command="TAX", details=""))
     assert ai.route_message("hows my tax looking") == ("TAX", "")
+
+
+def test_read_booking_with_more_visits(monkeypatch):
+    now = datetime(2026, 11, 6, 10, 0, tzinfo=ZoneInfo("Europe/London"))
+    use_fake_claude(monkeypatch, BookingDraft(
+        date="2026-11-07", time="10:00", end_date=None,
+        more_visits=[ai.VisitDraft(date="2026-11-21", time=None), ai.VisitDraft(date="2026-12-05", time="14:00")]))
+
+    first, ends_on, second, third = ai.read_booking("tomorrow 10am, again in 2 weeks, then 5 dec 2pm", now)
+
+    assert (first.day, first.hour, ends_on) == (7, 10, None)
+    # The same time as the first visit, unless they gave it its own.
+    assert (second[0].day, second[0].hour) == (21, 10)
+    assert (third[0].day, third[0].hour) == (5, 14)
+
+
+def test_read_booking_asks_again_if_a_visit_makes_no_sense(monkeypatch):
+    now = datetime(2026, 11, 6, 10, 0, tzinfo=ZoneInfo("Europe/London"))
+    for bad in ("2026-11-07", "2026-11-01", "soon"):
+        use_fake_claude(monkeypatch, BookingDraft(
+            date="2026-11-07", time="10:00", end_date=None, more_visits=[ai.VisitDraft(date=bad, time=None)]))
+        assert ai.read_booking("tomorrow 10am and again", now) is None

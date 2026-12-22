@@ -31,6 +31,19 @@
 <p class="hint">Last 24 hours. Jack has texted them back.</p>
 {% endif %}
 
+{% if requests %}
+<h2>New requests <span class="count">{{ requests | length }}</span></h2>
+<div class="card flush">
+  {% for asked, job, suits in requests %}
+  <a class="row-link list-row" href="/jobs/{{ job.number }}">
+    <span class="grow"><strong>{{ job.customer_name }}</strong>: {{ job.work }}
+      <span class="where">When: {{ suits }}</span></span>
+    {% if asked.urgent %}<span class="badge overdue">{{ icon("alert", 14) }}Urgent</span>{% endif %}{{ icon("chevron-right") }}
+  </a>
+  {% endfor %}
+</div>
+{% endif %}
+
 <h2>Today</h2>
 {% if todays %}
 <div class="card">

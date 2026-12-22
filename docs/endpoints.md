@@ -12,6 +12,7 @@ Every route the app serves. The main ones are in the [README](../README.md#key-e
 | GET | `/invoices/{id}.pdf` | Downloads an invoice's PDF, signed the same way |
 | POST | `/whatsapp-status` | Twilio delivery updates: sends a WhatsApp alert by SMS instead if it fails |
 | GET, POST | `/q/{id}` | The customer's quote page: view and accept a quote (signed link, 30 days), with unticked boxes for a review request and, for a yearly job on Pro Plus, a reminder when the next one's due |
+| GET, POST | `/r/{code}`, `/r/{code}/sent`, `/r/{code}/logo.png` | A tradesperson's public job request page. Off until they switch it on; anyone can open it, so it has a hidden box and a signed timer against spam programs, size limits, and limits per sender and per day |
 | GET, POST | `/login/{token}` | Logs a tradesperson in from a one-time WhatsApp link |
 | GET | `/me`, `/calendar`, `/customers`, `/customers/{id}`, `/money` | The tradesperson's own pages: Today, Calendar (`?week=1` for the week after), Customers, one customer, Money (`?show=outstanding`, `paid`, `quotes`, or `expenses` on Pro Plus; `overdue` still works for old links) |
 | POST | `/customers/{id}/notes`, `/customers/{id}/details` | Save a customer's notes, or correct their phone or address |
@@ -32,7 +33,9 @@ Every route the app serves. The main ones are in the [README](../README.md#key-e
 | GET, POST | `/jobs/{number}/photos...` | A job's photos: add, view and delete |
 | GET, POST | `/expenses/{id}/photo.jpg`, `/expenses/{id}/delete` | Pro Plus: a receipt's photo, and deleting an expense saved by mistake (only their own) |
 | POST | `/jobs/{number}/yearly` | Pro Plus: makes a job yearly (gas safety check, boiler service, EICR or something else), or not, and records that the customer agreed to a reminder |
-| POST | `/quote/{number}/delete`, `/customers/{id}/delete` | Deletes an open quote, or a customer with no invoices, after a yes |
+| POST | `/jobs/{number}/book`, `/jobs/{number}/tell` | Books in a customer's request, and texts them the time (or that it's off) |
+| POST | `/quote/{number}/deposit` | Asks for a deposit on a quote, records that it's arrived, or takes it off |
+| POST | `/quote/{number}/delete`, `/customers/{id}/delete` | Deletes an open quote, or a customer with no invoices, after a yes. Not once a deposit's been paid |
 | GET | `/manifest.webmanifest`, `/static/...` | The name, icon and colours a phone needs to put My page on its home screen |
 | GET | `/setup-form/start` | Stripe sends customers here after they pay; the app checks the checkout with Stripe, makes their setup form and sends them to it |
 | GET, POST | `/setup-form/{code}` | The new-customer setup form on askjack.uk checks its link and sends its answers here (only askjack.uk is allowed to call it from a browser) |

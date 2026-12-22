@@ -12,6 +12,8 @@
   </ul>
   {% endif %}
   <p style="font-size: 1.6rem; font-weight: 800; margin: 16px 0 4px;">{{ total }}</p>
+  {% if deposit_asked(quote) %}<p style="margin: 0 0 12px"><strong>{{ money(deposit_asked(quote)) }} deposit</strong> when you accept, then {{ money(quote.total_pence - deposit_asked(quote)) }} on the invoice.</p>
+  {% elif deposit_paid(quote) %}<p style="margin: 0 0 12px">{{ icon("check", 16) }} Your {{ money(deposit_paid(quote)) }} deposit has been received. {{ money(left_to_pay(quote)) }} left to pay.</p>{% endif %}
   <p><a href="{{ pdf_link }}">Download the quote as a PDF</a></p>
 </div>
 
@@ -19,6 +21,13 @@
 <div class="card">
   <h2 style="margin-top: 0;">Thanks, you've accepted this quote</h2>
   <p>{{ business_name }} will be in touch to arrange a date.</p>
+  {% if deposit_asked(quote) %}
+  <h3 style="margin-top: 16px">Your {{ money(deposit_asked(quote)) }} deposit</h3>
+  {% if bank_details %}<p style="white-space: pre-line; margin: 0 0 8px">{{ bank_details }}</p>
+  <p style="margin: 0">Please use <strong>{{ label }}</strong> as the payment reference.</p>
+  <p class="muted" style="margin: 8px 0 0">Not sure it's right? Ring {{ business_name }} on a number you know before you pay.</p>
+  {% else %}<p style="margin: 0">{{ business_name }} will tell you how to pay it.</p>{% endif %}
+  {% endif %}
 </div>
 {% else %}
 <form method="post">

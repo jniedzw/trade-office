@@ -37,6 +37,7 @@ COOKIE_DAYS = 365
 ADMIN_SESSION_HOURS = 12
 
 
+from quotes import deposit_asked, left_to_pay
 from models import (  # noqa: F401  (kept here so `from database import Job` still works)
     Misunderstood,
     AdminLogin,
@@ -53,6 +54,7 @@ from models import (  # noqa: F401  (kept here so `from database import Job` sti
     Invoice,
     Job,
     JobPhoto,
+    JobRequest,
     SetupFormId,
     LoginLink,
     OptOut,
@@ -123,6 +125,12 @@ NEW_COLUMNS = [
     ("client", "last_reply", "VARCHAR NOT NULL DEFAULT ''"),
     ("client", "last_reply_at", "DATETIME"),
     ("quote", "yearly_ok", "BOOLEAN NOT NULL DEFAULT 0"),
+    ("quote", "deposit_pence", "INTEGER NOT NULL DEFAULT 0"),
+    ("quote", "deposit_paid_at", "DATETIME"),
+    # Off to start with: it's a public page, so putting it up is the owner's choice.
+    ("client", "requests_on", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("client", "request_code", "VARCHAR NOT NULL DEFAULT ''"),
+    ("client", "request_link_on", "BOOLEAN NOT NULL DEFAULT TRUE"),
 ]
 
 
@@ -444,7 +452,8 @@ def unpaid_invoices(client_id):
                 "number": invoice.number,
                 "quote_id": quote.id,
                 "customer_name": quote.customer_name,
-                "total_pence": quote.total_pence,
+                # What's still to come: the price, less any deposit already paid.
+                "owed_pence": left_to_pay(quote),
                 "time": as_utc(invoice.time),
                 "reminded_at": as_utc(invoice.reminded_at) if invoice.reminded_at else None,
                 "sent_at": as_utc(invoice.sent_at) if invoice.sent_at else None,
@@ -627,10 +636,13 @@ def everything_for(client_id):
         receipt_ids = session.exec(
             select(ReceiptPhoto.expense_id).where(ReceiptPhoto.client_id == client_id, ReceiptPhoto.expense_id != None)  # noqa: E711
         ).all()
+        requests = session.exec(select(JobRequest.job_id, JobRequest.details).where(JobRequest.client_id == client_id)).all()
     return {
         "jobs": jobs, "quotes": quotes, "invoices": invoices, "prices": get_prices(client_id),
         "customers": customers, "photo_counts": Counter(photo_job_ids),
         "expenses": expenses_for(client_id), "receipt_ids": set(receipt_ids),
+        # What each customer wrote on the request page, by the job it became.
+        "requests": {job_id: details for job_id, details in requests},
     }
 
 
@@ -1058,6 +1070,13 @@ def cancel_job(job_id):
         session.commit()
 
 
+def reopen_job(job_id):
+    """Make a cancelled job an open one again."""
+    with Session(engine) as session:
+        set_job_status(session, job_id, "logged")
+        session.commit()
+
+
 def get_invoice_by_number(client_id, number):
     """Return this client's invoice with this number (INV-0244 is 244), or None."""
     with Session(engine) as session:
@@ -1297,6 +1316,8 @@ SWITCHES = {
     "nudges": "nudges_on",
     "reviews": "reviews_on",
     "chasing": "chase_payments_on",
+    "requests": "requests_on",
+    "request_link": "request_link_on",
 }
 
 
@@ -1376,11 +1397,11 @@ def remove_quote(session, quote):
 def delete_quote(client_id, quote_id):
     """Delete this client's quote for good, if it hasn't been invoiced. Return True if it went.
 
-    Invoiced quotes stay: invoices are records a business has to keep.
+    Invoiced quotes stay, and so do ones with a deposit paid: they're records a business has to keep.
     """
     with Session(engine) as session:
         quote = session.get(Quote, quote_id)
-        if quote is None or quote.client_id != client_id or get_invoice_for_quote(quote_id):
+        if quote is None or quote.client_id != client_id or quote.deposit_paid_at or get_invoice_for_quote(quote_id):
             return False
         remove_quote(session, quote)
         session.commit()
@@ -1388,13 +1409,13 @@ def delete_quote(client_id, quote_id):
 
 
 def delete_customer(client_id, customer_id):
-    """Delete a customer with every job and quote for them, if none has been invoiced. Return True if they went.
+    """Delete a customer with every job and quote for them, if none has been invoiced or had a deposit. Return True if they went.
 
     Only their exact name counts, so deleting "Mrs Jones" never touches "Mr Jones".
     A STOP they sent is kept, so they're still never texted.
     """
     customer = get_customer(client_id, customer_id)
-    if customer is None or customer["invoice_list"]:
+    if customer is None or customer["invoice_list"] or any(quote.deposit_paid_at for quote in customer["quote_list"]):
         return False
     with Session(engine) as session:
         for quote in customer["quote_list"]:
@@ -1449,9 +1470,82 @@ def remove_job_parts(session, job_id):
     """Delete every photo on a job, and its yearly check, inside a session, when the job itself goes."""
     session.exec(delete(JobPhoto).where(JobPhoto.job_id == job_id))
     session.exec(delete(YearlyCheck).where(YearlyCheck.job_id == job_id))
+    session.exec(delete(JobRequest).where(JobRequest.job_id == job_id))
 
 
 # Receipts and expenses (Pro Plus). expenses.py has the categories and the tax quarters.
+
+
+def set_request_code(client_id, code):
+    """Give a client the address of their request page, unless they have one. Return the one they have."""
+    with Session(engine) as session:
+        client = session.get(Client, client_id)
+        if not client.request_code:
+            client.request_code = code
+            session.add(client)
+            session.commit()
+        return client.request_code
+
+
+def get_client_by_request_code(code):
+    """Return the client whose request page has this address, or None."""
+    if not code:
+        return None
+    with Session(engine) as session:
+        return session.exec(select(Client).where(Client.request_code == code)).first()
+
+
+def save_request(client_id, name, phone, address, work, details, suits, urgent):
+    """Save a customer's request as a new job, and return the job's ID. Both are saved, or neither."""
+    with Session(engine) as session:
+        job = Job(client_id=client_id, customer_name=name, customer_phone=phone, address=address, work=work,
+                  number=next_number(session, Job, client_id))
+        session.add(job)
+        # flush gives the job its ID before anything is committed.
+        session.flush()
+        session.add(JobRequest(client_id=client_id, job_id=job.id, details=details, suits=suits, urgent=urgent))
+        session.commit()
+        return job.id
+
+
+def request_for_job(client_id, job_id):
+    """Return what the customer sent for this client's job, or None if it didn't come from their page."""
+    with Session(engine) as session:
+        return session.exec(
+            select(JobRequest).where(JobRequest.client_id == client_id, JobRequest.job_id == job_id)
+        ).first()
+
+
+def requests_since(client_id, since):
+    """Return this client's (request, job) pairs since a time, newest first."""
+    with Session(engine) as session:
+        return session.exec(
+            select(JobRequest, Job).where(JobRequest.job_id == Job.id, JobRequest.client_id == client_id, JobRequest.time >= since)
+            .order_by(JobRequest.id.desc())
+        ).all()
+
+
+def new_requests(client_id):
+    """Return the (request, job) pairs still waiting to be dealt with, oldest first: not quoted, booked or cancelled."""
+    with Session(engine) as session:
+        return session.exec(
+            select(JobRequest, Job).where(JobRequest.job_id == Job.id, JobRequest.client_id == client_id, Job.status == "logged")
+            .order_by(JobRequest.id)
+        ).all()
+
+
+def mark_request_told(job_id, booked_for=None):
+    """Note that the customer was texted their booking time, or with no time, that it can't be done."""
+    with Session(engine) as session:
+        request = session.exec(select(JobRequest).where(JobRequest.job_id == job_id)).first()
+        if request is None:
+            return
+        if booked_for is None:
+            request.told_no_at = now_utc()
+        else:
+            request.told_time, request.told_no_at = booked_for, None
+        session.add(request)
+        session.commit()
 
 
 def hold_receipt_photo(client_id, data):
@@ -1537,6 +1631,47 @@ def receipt_photos_for(client_id):
             .where(ReceiptPhoto.expense_id == Expense.id, Expense.client_id == client_id)
             .order_by(Expense.spent_on, Expense.id)
         ).all()
+
+
+def deposits_between(client_id, start, end):
+    """Return a client's quotes whose deposit was paid from start up to end (both UTC), oldest first."""
+    with Session(engine) as session:
+        return session.exec(
+            select(Quote).where(Quote.client_id == client_id, Quote.deposit_paid_at >= start, Quote.deposit_paid_at < end)
+            .order_by(Quote.deposit_paid_at)
+        ).all()
+
+
+def money_in(client_id, start, end):
+    """Return everything customers paid from start up to end (both UTC), in pence.
+
+    Each payment counts on the day it arrived: deposits, then the rest when the invoice is paid.
+    """
+    return (sum(left_to_pay(quote) for _, quote in paid_invoices_between(client_id, start, end))
+            + sum(quote.deposit_pence for quote in deposits_between(client_id, start, end)))
+
+
+def deposits_waiting(client_id):
+    """Return quotes customers have accepted whose deposit hasn't come in, oldest first. Not invoiced ones."""
+    with Session(engine) as session:
+        invoiced = select(Invoice.quote_id).where(Invoice.client_id == client_id)
+        quotes = session.exec(
+            select(Quote).where(Quote.client_id == client_id, Quote.accepted_at != None, Quote.deposit_pence > 0)  # noqa: E711
+            .where(Quote.deposit_paid_at == None, Quote.id.not_in(invoiced)).order_by(Quote.accepted_at)  # noqa: E711
+        ).all()
+    return [quote for quote in quotes if deposit_asked(quote)]
+
+
+def set_deposit(quote_id, pence, paid):
+    """Save a quote's deposit. Paid now if paid is True, and a finished quote then counts as accepted."""
+    with Session(engine) as session:
+        quote = session.get(Quote, quote_id)
+        quote.deposit_pence = pence
+        quote.deposit_paid_at = now_utc() if paid else None
+        if paid and quote.status == "final" and quote.accepted_at is None:
+            quote.accepted_at = now_utc()
+        session.add(quote)
+        session.commit()
 
 
 def paid_invoices_between(client_id, start, end):
@@ -1655,10 +1790,6 @@ def month_stats(client_id, start, end):
         accepted = count(Quote, Quote.accepted_at)
         # Receipts saved in this time, whatever day is on them.
         receipts = count(Expense, Expense.time)
-        paid = session.exec(
-            select(Invoice, Quote).where(Invoice.quote_id == Quote.id, Invoice.client_id == client_id)
-            .where(Invoice.paid_at >= start, Invoice.paid_at < end)
-        ).all()
         return {
             "calls": len(calls),
             "texted": sum(1 for call in calls if call.texted),
@@ -1666,7 +1797,7 @@ def month_stats(client_id, start, end):
             "quotes_sent": len(count(Quote, Quote.sent_at)),
             "accepted": len(accepted),
             "accepted_pence": sum(quote.total_pence for quote in accepted),
-            "paid_pence": sum(quote.total_pence for invoice, quote in paid),
+            "paid_pence": money_in(client_id, start, end),
             "reviews": len(count(Job, Job.review_asked_at)),
             "receipts": len(receipts),
             "spent_pence": sum(expense.total_pence for expense in receipts),
@@ -1749,7 +1880,9 @@ def count_jobs_today(client_id):
     """Return how many jobs this client has logged since midnight (UTC)."""
     midnight = now_utc().replace(hour=0, minute=0, second=0, microsecond=0)
     with Session(engine) as session:
-        statement = select(Job.id).where(Job.client_id == client_id, Job.time >= midnight)
+        # Requests from their public page have a limit of their own, so strangers can't use this one up.
+        requested = select(JobRequest.job_id).where(JobRequest.client_id == client_id)
+        statement = select(Job.id).where(Job.client_id == client_id, Job.time >= midnight, Job.id.not_in(requested))
         return len(session.exec(statement).all())
 
 

@@ -159,6 +159,37 @@
   {% endfor %}
 </div>
 
+{% if request_link %}
+<h2 id="requests">Your request page</h2>
+<div class="card">
+  <p>Give customers this link. It works on your website, Google profile, Facebook, or in a message.</p>
+  <div class="copy-box"><input type="text" readonly value="{{ request_link }}" aria-label="Your request page's link" data-copy-from="link">
+    <button type="button" data-copy="link">Copy</button></div>
+  <div class="button-row">
+    <a class="btn light auto" href="{{ request_link }}" target="_blank" rel="noopener">See your page</a>
+    <a class="btn light auto" href="https://wa.me/?text={{ ('Tell us about your job here: ' ~ request_link) | urlencode }}" target="_blank" rel="noopener">{{ icon("send", 18) }}Share on WhatsApp</a>
+  </div>
+  <details style="margin-top: var(--s4)">
+    <summary><strong>Add a button to your website</strong></summary>
+    <p class="hint">Copy this and paste it where you want the button, or send it to whoever looks after your website.</p>
+    <div class="copy-box"><input type="text" readonly aria-label="Code for a website button" data-copy-from="button"
+      value='&lt;a href="{{ request_link }}" style="display:inline-block;padding:14px 24px;border-radius:10px;background:#0F1B2D;color:#fff;font:600 17px system-ui,sans-serif;text-decoration:none"&gt;Request a visit&lt;/a&gt;'>
+      <button type="button" data-copy="button">Copy</button></div>
+  </details>
+</div>
+<script>
+  // The Copy buttons. If the browser won't copy, the text is selected so they can do it by hand.
+  for (const button of document.querySelectorAll("[data-copy]")) {
+    button.addEventListener("click", async () => {
+      const box = document.querySelector(`[data-copy-from="${button.dataset.copy}"]`);
+      box.select();
+      try { await navigator.clipboard.writeText(box.value); button.textContent = "Copied"; } catch { button.textContent = "Selected"; }
+      setTimeout(() => { button.textContent = "Copy"; }, 2500);
+    });
+  }
+</script>
+{% endif %}
+
 <h2>Notifications</h2>
 <div class="card flush">
   <div class="pref">

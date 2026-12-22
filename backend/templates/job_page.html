@@ -17,7 +17,10 @@
     <span>{% if job.starts_at %}{{ when(job.starts_at, job.ends_on) }}{% else %}Not booked yet{% endif %}</span>
   </div>
   {{ contact_chips(job.customer_phone, job.address) }}
-  {% if open %}
+  {% if asked and open and not job.starts_at %}
+  {# A new request gets booked below, so Job done would be the wrong thing to tap first. #}
+  <div class="head-buttons"><a href="/new/quote?job={{ job.number }}"><button type="button" class="light">Quote it</button></a></div>
+  {% elif open %}
   <div class="head-buttons">
     <form method="post" action="/jobs/{{ job.number }}/done"><input type="hidden" name="back" value="/jobs/{{ job.number }}">
       <button type="submit">Job done</button></form>
@@ -25,6 +28,28 @@
   </div>
   {% endif %}
 </div>
+
+{% if asked %}
+<div class="card">
+  <h3>Their request <span class="muted">{{ asked.sent }}</span></h3>
+  <p class="request-words">{{ asked.details }}</p>
+  <p style="margin: 0"><strong>When suits them:</strong> {{ asked.when }}</p>
+  {% if open and not job.starts_at %}
+  <form method="post" action="/jobs/{{ job.number }}/book" class="book-request">
+    <div class="field"><label for="book-day">Day</label><input id="book-day" type="date" name="day" min="{{ today }}" required></div>
+    <div class="field"><label for="book-at">Time <span class="hint">(optional)</span></label><input id="book-at" type="time" name="at"></div>
+    <button type="submit">{{ icon("calendar", 18) }}Book it in</button>
+  </form>
+  <form method="post" action="/jobs/{{ job.number }}/cancel" style="margin-top: var(--s2)"><button type="submit" class="light">Can't do it</button></form>
+  <p class="hint" style="margin: var(--s2) 0 0">{{ job.customer_name | shown }} isn't texted until you say so.</p>
+  {% endif %}
+  {% if asked.tell %}
+  <form method="post" action="/jobs/{{ job.number }}/tell" style="margin-top: var(--s4)">
+    <button type="submit">{{ icon("send", 18) }}{% if asked.tell == "booked" %}Text them the time{% else %}Text them that it's off{% endif %}</button></form>
+  <p class="hint" style="margin: var(--s2) 0 0">{{ job.customer_name | shown }} hasn't been told yet.</p>
+  {% elif asked.told %}<p class="hint" style="margin: var(--s2) 0 0">{{ icon("check", 14) }} {{ job.customer_name | shown }} has been texted about this.</p>{% endif %}
+</div>
+{% endif %}
 
 {% if problem == "phone" %}<div class="problem">That doesn't look like a UK phone number, like 07700 900123. Nothing was changed.</div>{% endif %}
 {% if problem == "date" %}<div class="problem">That date doesn't work: the finish date can't be before the start. Nothing was changed.</div>{% endif %}

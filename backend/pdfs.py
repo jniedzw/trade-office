@@ -16,7 +16,19 @@ from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from quotes import CUSTOMER_LINK_DAYS, invoice_label, money, reference, shown_name, uk_date
+from diary import to_uk
+from quotes import (
+    CUSTOMER_LINK_DAYS,
+    deposit_asked,
+    deposit_paid,
+    invoice_label,
+    left_to_pay,
+    money,
+    quote_label,
+    reference,
+    shown_name,
+    uk_date,
+)
 
 DARK = colors.HexColor("#1a1a1a")
 GREY = colors.HexColor("#666666")
@@ -247,6 +259,20 @@ def breakdown_table(parts, accent):
     return [table, Spacer(1, 5 * mm)]
 
 
+def sums_table(rows):
+    """Return the sums that lead to the amount due, like the total and the deposit taken off it."""
+    right = ParagraphStyle("right", parent=BODY, alignment=2)
+    table = Table(
+        [[Paragraph(escape(label), BODY), Paragraph(money(pence) if pence >= 0 else f"-{money(-pence)}", right)] for label, pence in rows],
+        colWidths=[CONTENT_WIDTH * 0.75, CONTENT_WIDTH * 0.25],
+    )
+    table.setStyle(TableStyle([
+        ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+        ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+    ]))
+    return [table, Spacer(1, 3 * mm)]
+
+
 def price_parts(quote, details):
     """Return the parts of a quote's price to show, or [] if the trade only shows the total."""
     if not (details and details.show_breakdown and quote.breakdown):
@@ -310,9 +336,20 @@ def make_quote_pdf(quote, business_name, lines=(), details=None):
         content += section("FROM", [from_text(details)], accent, SMALL)
     valid_until = uk_date(quote.time + timedelta(days=QUOTE_VALID_DAYS))
     terms = [f"This quote is valid for {QUOTE_VALID_DAYS} days, until {valid_until}."]
+    asked = deposit_asked(quote)
+    if asked:
+        terms.append(f"A deposit of {money(asked)} is due when you accept. "
+                     f"The other {money(quote.total_pence - asked)} goes on the invoice.")
+    elif deposit_paid(quote):
+        terms.append(f"Your deposit of {money(deposit_paid(quote))} was received on {uk_date(to_uk(quote.deposit_paid_at))}. "
+                     f"The other {money(left_to_pay(quote))} goes on the invoice.")
     if details:
         terms.append(f"Payment due within {details.payment_days} days of the invoice.")
     content += section("TERMS", terms, accent, SMALL)
+    if asked and details and quote.status == "final":
+        # Only on a finished quote, so nobody pays a deposit on a draft.
+        content += section("PAYING THE DEPOSIT", [
+            details.bank_details, f"Please use {quote_label(quote.number)} as the payment reference."], accent, SMALL)
 
     return build(f"Quote {ref}", page, content)
 
@@ -370,7 +407,12 @@ def make_invoice_pdf(invoice, quote, business_name, lines, details):
     content += [Paragraph(f"Date of work: {uk_date(invoice.time)}", SMALL), Spacer(1, 4 * mm)]
     if parts := price_parts(quote, details):
         content += breakdown_table(parts, accent)
-    content += [total_box("AMOUNT DUE", quote.total_pence, "", look), Spacer(1, 7 * mm)]
+    if deposit_paid(quote):
+        content += sums_table([
+            ("Total", quote.total_pence),
+            (f"Less your deposit, paid {uk_date(to_uk(quote.deposit_paid_at))}", -deposit_paid(quote)),
+        ])
+    content += [total_box("AMOUNT DUE", left_to_pay(quote), "", look), Spacer(1, 7 * mm)]
     payment = [
         f"Please pay by {due}.",
         details.bank_details,

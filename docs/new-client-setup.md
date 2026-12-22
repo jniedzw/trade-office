@@ -178,6 +178,7 @@ A few things worth keeping:
 - Say "hi" to Jack any time for your day and the menu
 - Send HELP to Jack for everything you can ask him
 - Send UNDO if Jack gets something wrong
+- Send REQUESTS ON for a page where customers can send you jobs, to put on Facebook, Google or your website
 - The full guide: askjack.uk/guide
 - To switch it off, dial ##002# and press call
 

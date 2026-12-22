@@ -3,7 +3,7 @@
 Then put the IDs it prints in .env and in Render's Environment.
 
 Most are only sent as replies inside WhatsApp's 24-hour window, which Twilio
-says needs no approval. The weekly, quote-accepted, monthly, nudge and yearly ones are the exceptions:
+says needs no approval. The weekly, quote-accepted, monthly, nudge, yearly and job-request ones are the exceptions:
 name each on its own (python create_button_templates.py WHATSAPP_ACCEPTED_TEMPLATE)
 to create it and submit it to Meta.
 """
@@ -135,6 +135,28 @@ def yearly_template():
     }
 
 
+# Sent when a customer fills in the tradesperson's "Request a visit" page. {{4}} is the job's number,
+# so the buttons send BOOK J4, CALL J4 and CANCEL J4 back to us.
+REQUEST = {
+    "body": "Hi, it's Jack. New job request from {{1}}: {{2}}. When: {{3}}. Do you want to book it in?",
+    "actions": [
+        {"title": "Book it in", "id": "BOOK {{4}}"},
+        {"title": "Call customer", "id": "CALL {{4}}"},
+        {"title": "Can't do it", "id": "CANCEL {{4}}"},
+    ],
+}
+
+
+def request_template():
+    """Return what the Content API needs to create the job-request template."""
+    return {
+        "friendly_name": "job_request_jack",
+        "language": "en",
+        "variables": {"1": "Mrs Jones", "2": "Leaking kitchen tap", "3": "Tue or Thu, mornings", "4": "J12"},
+        "types": {"twilio/quick-reply": REQUEST},
+    }
+
+
 def monthly_template():
     """Return what the Content API needs to create the monthly round-up template."""
     return {
@@ -173,6 +195,7 @@ NEEDS_APPROVAL = {
     "WHATSAPP_MONTHLY_TEMPLATE": ("monthly_summary", monthly_template),
     "WHATSAPP_NUDGE_TEMPLATE": ("quote_nudge_jack", nudge_template),
     "WHATSAPP_YEARLY_TEMPLATE": ("yearly_due_jack", yearly_template),
+    "WHATSAPP_REQUEST_TEMPLATE": ("job_request_jack", request_template),
 }
 
 

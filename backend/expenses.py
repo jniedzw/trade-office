@@ -186,8 +186,9 @@ def quarter_figures(client_id, start, end):
     for expense in expenses:
         by_category[expense.category] = by_category.get(expense.category, 0) + expense.total_pence
     return {
-        "income_pence": sum(quote.total_pence for _, quote in paid),
+        "income_pence": database.money_in(client_id, uk_midnight(start), uk_midnight(end)),
         "invoices": len(paid),
+        "deposits": len(database.deposits_between(client_id, uk_midnight(start), uk_midnight(end))),
         "spent_pence": sum(expense.total_pence for expense in expenses),
         "receipts": len(expenses),
         "vat_pence": sum(expense.vat_pence for expense in expenses),
@@ -209,9 +210,12 @@ def quarter_text(client_id, details, today):
         start, end = quarter_for(start - timedelta(days=1))
         so_far = ""
     figures = quarter_figures(client_id, start, end)
+    payments = plural(figures["invoices"], "paid invoice")
+    if figures["deposits"]:
+        payments += f" and {plural(figures['deposits'], 'deposit')}"
     lines = [
         f"{quarter_name(start)}: {uk_date(start)} to {uk_date(end - timedelta(days=1))}{so_far}.",
-        f"Money in (invoices paid): {money(figures['income_pence'])} from {plural(figures['invoices'], 'invoice')}",
+        f"Money in: {money(figures['income_pence'])} from {payments}",
         f"Money out: {money(figures['spent_pence'])} from {plural(figures['receipts'], 'receipt')}",
     ]
     lines += [f"- {label}: {money(pence)}" for label, pence in figures["by_category"]]
