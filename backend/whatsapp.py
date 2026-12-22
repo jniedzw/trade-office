@@ -1775,8 +1775,9 @@ def requests_reply(client, details):
     if choice == "OFF":
         return Reply("Done. Your job request page is off. Send REQUESTS ON to put it back, at the same link.")
     if not client.requests_on:
+        ask_question(client.id, "confirm:REQUESTS ON", 0)
         return Reply("Your job request page is off. It's a link where customers tell you about a job and when suits them, "
-                     "and I send it straight to you. Send REQUESTS ON to turn it on.")
+                     "and I send it straight to you. Shall I turn it on? Reply YES.")
     link = visit_requests.page_link(client)
     if choice == "ON":
         extra = " I'll add it to your missed-call texts too: you can change that in Settings on My page." if client.request_link_on else ""
@@ -1784,7 +1785,7 @@ def requests_reply(client, details):
     waiting = new_requests(client.id)
     if not waiting:
         return Reply(f"No new job requests. Your page is:\n{link}")
-    lines = [f"{job_label(job.number)}: {job.customer_name}, {job.work}. When: {visit_requests.when_suits(request)}."
+    lines = [f"{job_label(job.number)} {visit_requests.who_and_where(job)}: {job.work}. When: {visit_requests.when_suits(request)}."
              for request, job in waiting[:MAX_LISTED]]
     if len(waiting) > MAX_LISTED:
         lines.append(f"...and {len(waiting) - MAX_LISTED} more on My page.")
@@ -1829,9 +1830,15 @@ def cancel_reply(client, details, ask=True):
     if job is None:
         return Reply("To cancel a job, send CANCEL and its number, like CANCEL J4, or the customer's name.")
     label = job_label(job.number)
-    remember(client, f"cancelling {job.customer_name}'s job", ("job", job.id, ["status"]))
+    # A request that was never booked hasn't got a visit to cancel, or a place in the diary.
+    request = None if job.starts_at else request_for_job(client.id, job.id)
+    undone = (f"{job.customer_name}'s request is still waiting. Send BOOK {label} to book it in" if request
+              else f"cancelling {job.customer_name}'s job")
+    remember(client, undone, ("job", job.id, ["status"]))
     cancel_job(job.id)
-    text = f"Cancelled: {job.customer_name}, {job.work} ({label}). It's off your diary. Send UNDO if that was a mistake."
+    said = "OK, I've turned that one down" if request else "Cancelled"
+    diary = " It's off your diary." if job.starts_at else ""
+    text = f"{said}: {job.customer_name}, {job.work} ({label}).{diary} Send UNDO if that was a mistake."
     if ask and visit_requests.can_tell(client, job):
         ask_question(client.id, "text_cancel", job.id)
         what = "their visit's off" if job.starts_at else "you can't do this one"
@@ -2979,6 +2986,8 @@ def check_first_words(command, details):
     """Say in plain words what a command that texts customers will do."""
     if command == "REMIND":
         return f"text {details} a reminder to pay" if details else "text everyone overdue a reminder to pay"
+    if command == "REQUESTS":
+        return "turn on your job request page"
     if command == "EXPENSE":
         return f"save this expense: {details}"
     if command == "YEARLY":

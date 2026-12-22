@@ -24,7 +24,7 @@ from database import (
 )
 from diary import when
 from plans import plan_includes
-from quotes import job_label, shown_name
+from quotes import POSTCODE_AT_END, job_label, shown_name
 from sms import send_template
 
 # The days as the form shows them, in order.
@@ -91,19 +91,26 @@ def when_suits(request):
     return request.suits or "any time"
 
 
+def who_and_where(job):
+    """Who asked, and their postcode, so the tradesperson can see how far it is: "Mrs Jones, L1 0AH"."""
+    last_line = (job.address or "").strip().splitlines()[-1:]
+    return ", ".join([job.customer_name, *(line for line in last_line if POSTCODE_AT_END.fullmatch(line))])
+
+
 def tell_owner(client, job, request, phone, photos=0):
     """Tell the owner about a new request, on WhatsApp if we can, otherwise by text."""
     label = job_label(job.number)
-    pictures = f" {photos} photo{'s' if photos > 1 else ''} on My page." if photos else ""
+    pictures = f" ({photos} photo{'s' if photos > 1 else ''} on My page)" if photos else ""
+    who, work = who_and_where(job), job.work + pictures
     text = (
-        f"New job request from {job.customer_name}: {job.work}. When: {when_suits(request)}.{pictures} "
+        f"New job request from {who}: {work}. When: {when_suits(request)}. "
         f"Ring them on {phone}, or send BOOK {label} to Jack to book it in."
     )
     if settings.WHATSAPP_NUMBER and settings.WHATSAPP_REQUEST_TEMPLATE and whatsapp_alerts_on(client.id):
         try:
             message_sid = send_template(
                 client.owner_mobile, settings.WHATSAPP_REQUEST_TEMPLATE,
-                {"1": job.customer_name, "2": job.work, "3": when_suits(request), "4": label},
+                {"1": who, "2": work, "3": when_suits(request), "4": label},
             )
             # Like missed-call alerts: if WhatsApp doesn't deliver it, the text goes instead.
             save_pending_alert(message_sid, client.id, text)

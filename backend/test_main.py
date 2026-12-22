@@ -126,6 +126,20 @@ def signed_call(caller):
     return client.post("/voice", data=form, headers={"X-Twilio-Signature": signature})
 
 
+def test_twilio_can_use_either_of_the_apps_addresses(monkeypatch, tmp_path):
+    # Links use the app's own address, but Twilio's webhooks still point at the one Render gave it.
+    use_fakes(monkeypatch, tmp_path)
+    monkeypatch.setattr(settings, "RENDER_URL", "https://first.example.test")
+    form = {"From": "+447700900123", "To": OUR_NUMBER}
+
+    def call(address):
+        signature = RequestValidator(settings.TWILIO_AUTH_TOKEN).compute_signature(address + "/voice", form)
+        return client.post("/voice", data=form, headers={"X-Twilio-Signature": signature}).status_code
+
+    assert call(settings.PUBLIC_URL) == 200 and call("https://first.example.test") == 200
+    assert call("https://someone-else.example.test") == 403
+
+
 def signed_text(sender, body):
     """Send /sms a fake text message, signed the same way Twilio signs real ones."""
     form = {"From": sender, "To": OUR_NUMBER, "Body": body}
