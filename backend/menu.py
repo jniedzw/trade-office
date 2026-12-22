@@ -13,6 +13,7 @@ MENU_GROUPS = {
         ("Log a job", "LOG", "Save a new job or enquiry"),
         ("New quote", "QUOTE", "Tell Jack about a job"),
         ("Book a job", "BOOK", "Put a job in your diary"),
+        ("Job requests", "REQUESTS", "New requests, and your page's link"),
         ("What's on this week", "WEEK", "Your jobs for the next 7 days"),
         ("Job done", "DONE", "Mark a job as finished"),
         ("Yearly checks due", "DUE", "Gas checks, services and EICRs coming up"),
@@ -65,6 +66,7 @@ HELP_TEXT = (
     "INVOICE Q6, or INVOICE and the customer's name, or INVOICE on its own to pick one\n"
     "BOOK and the job and when, to book it in\n"
     "WEEK to see what's on\n"
+    "REQUESTS for new job requests and the link to give customers (REQUESTS ON or OFF for the page)\n"
     "REMINDERS OFF to stop texting customers the day before a job (REMINDERS ON to start again)\n"
     "DONE J4, or DONE and the customer's name, when a job's finished\n"
     "MOVE J4 Thursday 2pm, or MOVE Mrs Jones to Thursday 2pm\n"

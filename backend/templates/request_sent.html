@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{# What a customer sees once their request has gone. Nothing personal, so a refresh or a shared link is safe. #}
+{% block title %}Request sent to {{ business_name }}{% endblock %}
+{% block body_class %}request{% endblock %}
+{% block header %}<div class="request-top"><strong>{{ business_name }}</strong></div>{% endblock %}
+{% block content %}
+<div class="card" style="text-align: center">
+  <div class="sent-tick">{{ icon("check", 32) }}</div>
+  <h1 style="margin-top: 0">Request sent</h1>
+  <p>{{ business_name }} has your details and will be in touch.</p>
+  <ul class="next-steps">
+    <li>{{ icon("phone", 20) }}<span>They might ring to ask about the job, so look out for a number you don't know.</span></li>
+    <li>{{ icon("calendar", 20) }}<span>Nothing's booked until they confirm a day with you.</span></li>
+  </ul>
+</div>
+<p style="text-align: center"><a href="/r/{{ code }}">Send another request</a></p>
+{% endblock %}

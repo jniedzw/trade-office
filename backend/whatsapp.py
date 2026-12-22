@@ -15,6 +15,7 @@ import expenses
 import export
 import yearly
 import settings
+import visit_requests
 from ai import (
     change_quote, read_booking, read_enquiry, read_invoice_details, read_job, read_price_list, read_quote,
     read_receipt, explain_reply, is_answer, route_message, uk_mobile,
@@ -95,6 +96,9 @@ from database import (
     set_customer_address,
     set_job_work,
     update_job,
+    new_requests,
+    request_for_job,
+    set_switch,
     name_clash,
     set_job_customer_name,
     set_quote_customer,
@@ -189,6 +193,9 @@ def briefing(client):
     else:
         lines.append("Nothing booked this week.")
 
+    requests = new_requests(client.id)
+    if requests:
+        lines.append(f"{len(requests)} new job request{'s' if len(requests) > 1 else ''} waiting. Send REQUESTS to see.")
     invoices = unpaid_invoices(client.id)
     if invoices:
         late = sum(1 for invoice in invoices if days_overdue(client, invoice) > 0)
@@ -461,7 +468,7 @@ def is_new_command(command):
         return True
     if words[:1] == ["MENU"]:
         return True
-    if words[:1] in (["QUOTE"], ["LOG"], ["BOOK"], ["PRICES"], ["CALL"], ["PHONE"], ["ADDRESS"], ["CUSTOMERS"], ["NOTE"], ["EXPENSE"], ["RECEIPT"], ["YEARLY"], ["DUE"]):
+    if words[:1] in (["QUOTE"], ["LOG"], ["BOOK"], ["PRICES"], ["CALL"], ["PHONE"], ["ADDRESS"], ["CUSTOMERS"], ["NOTE"], ["EXPENSE"], ["RECEIPT"], ["YEARLY"], ["DUE"], ["REQUESTS"]):
         return True
     # FINAL Q6, INVOICE Q6, CHANGE Q6 and PAID INV-0244 need a number straight after.
     # A name ("final price 1300") could be part of an answer, so only numbers count here.
@@ -718,6 +725,10 @@ def answer_question(client, question, answer, card_name=""):
         return book_from_answer(client, quote_id, answer)
     if asked.startswith("book_which:"):
         return book_which_answer(client, asked.removeprefix("book_which:"), answer)
+    if asked.startswith("text_booking:"):
+        return text_booking_answer(client, json.loads(asked.removeprefix("text_booking:")), answer)
+    if asked == "text_cancel":
+        return text_cancel_answer(client, get_job(quote_id), answer)
     if asked == "new_booking":
         return book_reply(client, answer)
     if asked == "book_choice":
@@ -1048,6 +1059,12 @@ def call_reply(client, details):
             return Reply(f"I can't find {quote_label(number)}.")
         name = quote.customer_name
         phone = saved_phone(client.id, name) or customer_mobile(quote)
+    elif read_number(ref, ("JOB", "J"), need_prefix=True) is not None:
+        job, problem = find_job(client, ref)
+        if problem:
+            return problem
+        name = job.customer_name
+        phone = job.customer_phone or saved_phone(client.id, name)
     else:
         customer, problem = one_customer(client, ref, "CALL")
         if problem:
@@ -1365,7 +1382,10 @@ def book_reply(client, details):
         if job is None:
             return Reply(f"There's no job {job_label(job_number)} for {client.business_name}.")
         ask_question(client.id, "book_job", job.id)
-        return Reply(f"When's {job.customer_name}'s job? Like: Monday 9am, or Mon to Fri for a longer job.")
+        request = request_for_job(client.id, job.id)
+        # A request says when suits the customer, so nobody has to look it up.
+        suits = f" They said: {visit_requests.when_suits(request)}." if request else ""
+        return Reply(f"When's {job.customer_name}'s job?{suits} Like: Monday 9am, or Mon to Fri for a longer job.")
     # The job's number and the time together, like "BOOK J4 Tuesday 9am". No space inside the
     # number, so "job 2 bed flat" isn't read as job 2.
     numbered = re.match(r"\s*(?:JOB|J)#?(\d+)\s+(\S.*)", details, re.IGNORECASE | re.DOTALL)
@@ -1569,7 +1589,64 @@ def book_from_answer(client, job_id, answer):
     elif job.work == NO_WORK:
         # "Book Emma Walsh Wednesday" doesn't say what the job is, so ask, like a workmate would.
         text += "\n" + ask_work(client, job)
+    elif visit_requests.can_tell(client, job):
+        # They asked through the request page, so they're waiting to hear.
+        ask_question(client.id, "text_booking:" + json.dumps([job.id, *visits]), 0)
+        text += f"\nShall I text {job.customer_name} to confirm? Reply YES."
     return Reply(text)
+
+
+def text_booking_answer(client, job_ids, answer):
+    """YES: text the customer who asked for a visit when it's booked for."""
+    jobs = [job for job in (get_job(job_id) for job_id in job_ids) if job and job.client_id == client.id]
+    if not jobs:
+        return Reply("Sorry, I lost track of that job.")
+    name = jobs[0].customer_name
+    if answer.strip().upper().strip(".!") not in YES:
+        return Reply(f"OK, I won't text {name}. They're still in your diary.")
+    if visit_requests.text_booked(client, jobs):
+        return Reply(f"Done. I've texted {name} to say when you're coming.")
+    return Reply(f"Sorry, I couldn't text {name}. Best to give them a ring.")
+
+
+def text_cancel_answer(client, job, answer):
+    """YES: text the customer who asked for a visit that it's not going ahead."""
+    if job is None or job.client_id != client.id:
+        return Reply("Sorry, I lost track of that job.")
+    if answer.strip().upper().strip(".!") not in YES:
+        return Reply(f"OK, I won't text {job.customer_name}.")
+    if visit_requests.text_cant_do(client, job):
+        return Reply(f"Done. I've let {job.customer_name} know.")
+    return Reply(f"Sorry, I couldn't text {job.customer_name}. Best to give them a ring.")
+
+
+def requests_reply(client, details):
+    """Show new job requests and the link to their page, or turn the page on or off."""
+    choice = details.strip().upper()
+    if choice in ("ON", "OFF"):
+        if choice == "ON":
+            visit_requests.turn_on(client.id)
+        set_switch(client.id, "requests", choice == "ON")
+        client = get_client_by_owner(client.owner_mobile)
+    if choice == "OFF":
+        return Reply("Done. Your job request page is off. Send REQUESTS ON to put it back, at the same link.")
+    if not client.requests_on:
+        return Reply("Your job request page is off. It's a link where customers tell you about a job and when suits them, "
+                     "and I send it straight to you. Send REQUESTS ON to turn it on.")
+    link = visit_requests.page_link(client)
+    if choice == "ON":
+        extra = " I'll add it to your missed-call texts too: you can change that in Settings on My page." if client.request_link_on else ""
+        return Reply(f"Done. Your job request page is on:\n{link}\nPut it on your website, Google profile or Facebook.{extra}")
+    waiting = new_requests(client.id)
+    if not waiting:
+        return Reply(f"No new job requests. Your page is:\n{link}")
+    lines = [f"{job_label(job.number)}: {job.customer_name}, {job.work}. When: {visit_requests.when_suits(request)}."
+             for request, job in waiting[:MAX_LISTED]]
+    if len(waiting) > MAX_LISTED:
+        lines.append(f"...and {len(waiting) - MAX_LISTED} more on My page.")
+    example = job_label(waiting[0][1].number)
+    return Reply("New job requests:\n" + "\n".join(lines)
+                 + f"\n\nSend BOOK {example} to book one in, CALL {example} for their number, or CANCEL {example} if it's not for you.")
 
 
 MOVE_HELP = "Tell me the job and the new time, like:\nMove J4 to Thursday 2pm\nMove Mrs Jones to Thursday 2pm"
@@ -1597,8 +1674,11 @@ def move_reply(client, details):
     return book_from_answer(client, job.id, new_time)
 
 
-def cancel_reply(client, details):
-    """Cancel a job: it's kept, but comes out of the diary."""
+def cancel_reply(client, details, ask=True):
+    """Cancel a job: it's kept, but comes out of the diary.
+
+    ask is False from My page, which has its own button for letting the customer know.
+    """
     job, problem = find_job(client, details)
     if problem:
         return problem
@@ -1607,7 +1687,12 @@ def cancel_reply(client, details):
     label = job_label(job.number)
     remember(client, f"cancelling {job.customer_name}'s job", ("job", job.id, ["status"]))
     cancel_job(job.id)
-    return Reply(f"Cancelled: {job.customer_name}, {job.work} ({label}). It's off your diary. Send UNDO if that was a mistake.")
+    text = f"Cancelled: {job.customer_name}, {job.work} ({label}). It's off your diary. Send UNDO if that was a mistake."
+    if ask and visit_requests.can_tell(client, job):
+        ask_question(client.id, "text_cancel", job.id)
+        what = "their visit's off" if job.starts_at else "you can't do this one"
+        text += f"\nShall I text {job.customer_name} to say {what}? Reply YES."
+    return Reply(text)
 
 
 # How many quotes a list shows in each part.
@@ -2313,6 +2398,7 @@ COMMANDS = {
     "TAX": lambda client, rest: tax_reply(client, rest),
     "YEARLY": lambda client, rest: yearly_reply(client, rest),
     "DUE": lambda client, rest: due_reply(client, rest),
+    "REQUESTS": lambda client, rest: requests_reply(client, rest),
 }
 
 
@@ -2612,6 +2698,13 @@ def moved_on(client, question, body):
     elif asked.startswith("setup_details:"):
         asking = "Shall I save these invoice details from your photo? Reply YES to save them."
         left = "You didn't say YES, so I didn't save the details from your photo."
+    elif asked.startswith("text_booking:") or asked == "text_cancel":
+        job = get_job(json.loads(asked.removeprefix("text_booking:"))[0] if asked != "text_cancel" else item_id)
+        if job is None or job.client_id != client.id:
+            return None
+        about = "their visit" if asked != "text_cancel" else "you cancelling"
+        asking = f"Shall I text {job.customer_name} about {about}? Reply YES."
+        left = f"You didn't say YES, so I haven't texted {job.customer_name} about {about}."
     elif asked.startswith("yearly_send:"):
         asking = "Which customers shall I text a yearly reminder? Send their numbers, or ALL."
         left = "I haven't texted any yearly reminders. Send DUE to see the list again."

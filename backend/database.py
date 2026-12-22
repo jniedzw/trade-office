@@ -53,6 +53,7 @@ from models import (  # noqa: F401  (kept here so `from database import Job` sti
     Invoice,
     Job,
     JobPhoto,
+    JobRequest,
     SetupFormId,
     LoginLink,
     OptOut,
@@ -123,6 +124,10 @@ NEW_COLUMNS = [
     ("client", "last_reply", "VARCHAR NOT NULL DEFAULT ''"),
     ("client", "last_reply_at", "DATETIME"),
     ("quote", "yearly_ok", "BOOLEAN NOT NULL DEFAULT 0"),
+    # Off to start with: it's a public page, so putting it up is the owner's choice.
+    ("client", "requests_on", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("client", "request_code", "VARCHAR NOT NULL DEFAULT ''"),
+    ("client", "request_link_on", "BOOLEAN NOT NULL DEFAULT TRUE"),
 ]
 
 
@@ -627,10 +632,13 @@ def everything_for(client_id):
         receipt_ids = session.exec(
             select(ReceiptPhoto.expense_id).where(ReceiptPhoto.client_id == client_id, ReceiptPhoto.expense_id != None)  # noqa: E711
         ).all()
+        requests = session.exec(select(JobRequest.job_id, JobRequest.details).where(JobRequest.client_id == client_id)).all()
     return {
         "jobs": jobs, "quotes": quotes, "invoices": invoices, "prices": get_prices(client_id),
         "customers": customers, "photo_counts": Counter(photo_job_ids),
         "expenses": expenses_for(client_id), "receipt_ids": set(receipt_ids),
+        # What each customer wrote on the request page, by the job it became.
+        "requests": {job_id: details for job_id, details in requests},
     }
 
 
@@ -1304,6 +1312,8 @@ SWITCHES = {
     "nudges": "nudges_on",
     "reviews": "reviews_on",
     "chasing": "chase_payments_on",
+    "requests": "requests_on",
+    "request_link": "request_link_on",
 }
 
 
@@ -1456,9 +1466,82 @@ def remove_job_parts(session, job_id):
     """Delete every photo on a job, and its yearly check, inside a session, when the job itself goes."""
     session.exec(delete(JobPhoto).where(JobPhoto.job_id == job_id))
     session.exec(delete(YearlyCheck).where(YearlyCheck.job_id == job_id))
+    session.exec(delete(JobRequest).where(JobRequest.job_id == job_id))
 
 
 # Receipts and expenses (Pro Plus). expenses.py has the categories and the tax quarters.
+
+
+def set_request_code(client_id, code):
+    """Give a client the address of their request page, unless they have one. Return the one they have."""
+    with Session(engine) as session:
+        client = session.get(Client, client_id)
+        if not client.request_code:
+            client.request_code = code
+            session.add(client)
+            session.commit()
+        return client.request_code
+
+
+def get_client_by_request_code(code):
+    """Return the client whose request page has this address, or None."""
+    if not code:
+        return None
+    with Session(engine) as session:
+        return session.exec(select(Client).where(Client.request_code == code)).first()
+
+
+def save_request(client_id, name, phone, address, work, details, suits, urgent):
+    """Save a customer's request as a new job, and return the job's ID. Both are saved, or neither."""
+    with Session(engine) as session:
+        job = Job(client_id=client_id, customer_name=name, customer_phone=phone, address=address, work=work,
+                  number=next_number(session, Job, client_id))
+        session.add(job)
+        # flush gives the job its ID before anything is committed.
+        session.flush()
+        session.add(JobRequest(client_id=client_id, job_id=job.id, details=details, suits=suits, urgent=urgent))
+        session.commit()
+        return job.id
+
+
+def request_for_job(client_id, job_id):
+    """Return what the customer sent for this client's job, or None if it didn't come from their page."""
+    with Session(engine) as session:
+        return session.exec(
+            select(JobRequest).where(JobRequest.client_id == client_id, JobRequest.job_id == job_id)
+        ).first()
+
+
+def requests_since(client_id, since):
+    """Return this client's (request, job) pairs since a time, newest first."""
+    with Session(engine) as session:
+        return session.exec(
+            select(JobRequest, Job).where(JobRequest.job_id == Job.id, JobRequest.client_id == client_id, JobRequest.time >= since)
+            .order_by(JobRequest.id.desc())
+        ).all()
+
+
+def new_requests(client_id):
+    """Return the (request, job) pairs still waiting to be dealt with, oldest first: not quoted, booked or cancelled."""
+    with Session(engine) as session:
+        return session.exec(
+            select(JobRequest, Job).where(JobRequest.job_id == Job.id, JobRequest.client_id == client_id, Job.status == "logged")
+            .order_by(JobRequest.id)
+        ).all()
+
+
+def mark_request_told(job_id, booked_for=None):
+    """Note that the customer was texted their booking time, or with no time, that it can't be done."""
+    with Session(engine) as session:
+        request = session.exec(select(JobRequest).where(JobRequest.job_id == job_id)).first()
+        if request is None:
+            return
+        if booked_for is None:
+            request.told_no_at = now_utc()
+        else:
+            request.told_time, request.told_no_at = booked_for, None
+        session.add(request)
+        session.commit()
 
 
 def hold_receipt_photo(client_id, data):
@@ -1756,7 +1839,9 @@ def count_jobs_today(client_id):
     """Return how many jobs this client has logged since midnight (UTC)."""
     midnight = now_utc().replace(hour=0, minute=0, second=0, microsecond=0)
     with Session(engine) as session:
-        statement = select(Job.id).where(Job.client_id == client_id, Job.time >= midnight)
+        # Requests from their public page have a limit of their own, so strangers can't use this one up.
+        requested = select(JobRequest.job_id).where(JobRequest.client_id == client_id)
+        statement = select(Job.id).where(Job.client_id == client_id, Job.time >= midnight, Job.id.not_in(requested))
         return len(session.exec(statement).all())
 
 

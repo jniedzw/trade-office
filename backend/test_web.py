@@ -796,7 +796,7 @@ def test_download_brings_job_photos_in_a_zip(monkeypatch, tmp_path):
     ]
     sheet_name = next(name for name in names if name.endswith(".xlsx"))
     jobs = load_workbook(BytesIO(ZipFile(BytesIO(response.content)).read(sheet_name)))["Jobs"]
-    assert [row[-1] for row in jobs.iter_rows(values_only=True)] == ["Photos", 2, 1]
+    assert [row[-2] for row in jobs.iter_rows(values_only=True)] == ["Photos", 2, 1]
 
 
 def test_download_brings_receipt_photos_but_never_another_clients(monkeypatch, tmp_path):
@@ -950,7 +950,7 @@ def test_the_review_box_starts_unticked(monkeypatch, tmp_path):
     page = client.get(path).text
     client.post(path)
 
-    assert 'name="review_ok" value="yes"' in page and "checked" not in page
+    assert 'name="review_ok" value="yes"' in page.split("<main>")[1] and " checked" not in page.split("<main>")[1]
     assert database.get_quote(1).review_ok is False
 
 

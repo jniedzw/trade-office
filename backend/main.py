@@ -11,10 +11,12 @@ from twilio.twiml.messaging_response import MessagingResponse
 from twilio.twiml.voice_response import VoiceResponse
 
 import admin
+import request_page
 import settings
 import setup_form
 import stripe_webhooks
 import web
+from visit_requests import text_back_for
 from alerts import alert_by_sms, alert_james, try_send
 from database import (
     delete_expired,
@@ -114,6 +116,8 @@ async def lifespan(app):
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 # The tradesperson's own pages live in web.py, and James's admin pages in admin.py.
 app.include_router(web.router)
+# Their customers' "Request a visit" page, which anyone can open.
+app.include_router(request_page.router)
 # The home screen icons. Nothing private goes in static/.
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 app.include_router(admin.router)
@@ -257,7 +261,7 @@ async def voice(request: Request, From: str = Form(), To: str = Form()):
         paused = not client.text_back_on
         texted = can_text(From) and not skipped and not opted_out and not repeat and not paused
         if texted:
-            texted = try_send(From, client.text_back_message, client.twilio_number)
+            texted = try_send(From, text_back_for(client), client.twilio_number)
             if not texted:
                 alert_james(client, "couldn't text a customer back.")
         message = greeting(client.business_name, texted)

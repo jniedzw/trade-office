@@ -1,0 +1,174 @@
+{% extends "base.html" %}
+{# The public page where a customer asks a tradesperson for a visit. Works without scripts;
+   the script only makes photos smaller, shows them, and stops a double tap. #}
+{% block title %}Request a visit from {{ business_name }}{% endblock %}
+{% block head %}
+<meta name="description" content="Tell {{ business_name }} what you need doing and when suits you.">
+<meta property="og:title" content="Request a visit from {{ business_name }}">
+<meta property="og:description" content="Say what you need doing and when suits you. It takes about a minute.">
+{% endblock %}
+{% block body_class %}request{% endblock %}
+{% block header %}
+<div class="request-top">
+  {% if has_logo %}<img src="/r/{{ code }}/logo.png" alt="">{% endif %}
+  <strong>{{ business_name }}</strong>
+  {% if ring %}<a class="btn light auto" href="tel:{{ ring }}">{{ icon("phone", 18) }}Ring</a>{% endif %}
+</div>
+{% endblock %}
+
+{% macro problem(name) %}{% if problems[name] %}<p class="field-problem" id="{{ name }}-problem">{{ problems[name] }}</p>{% endif %}{% endmacro %}
+{% macro invalid(name) %}{% if problems[name] %} aria-invalid="true" aria-describedby="{{ name }}-problem"{% endif %}{% endmacro %}
+
+{% block content %}
+<h1>Request a visit</h1>
+<p class="lead">Say what you need and {{ business_name }} will get back to you. It takes about a minute.</p>
+
+{% if trouble %}<div class="problem" role="alert">{{ trouble }}{% if ring %} <a href="tel:{{ ring }}">{{ ring_shown }}</a>{% endif %}</div>{% endif %}
+{% if problems %}<div class="problem" role="alert">Nearly there. Please check {{ "the box" if problems | length == 1 else "the %d boxes" | format(problems | length) }} marked in red{% if max_photos %}, and add any photos again{% endif %}.</div>{% endif %}
+
+<form method="post" action="/r/{{ code }}" enctype="multipart/form-data" data-request-form>
+  <input type="hidden" name="opened" value="{{ opened }}">
+  <div class="not-for-people" aria-hidden="true"><label>Leave this empty <input name="company_fax" tabindex="-1" autocomplete="off"></label></div>
+
+  <div class="card">
+    <h2>The job</h2>
+    <div class="fields">
+      <div class="field">
+        <label for="details">What needs doing?</label>
+        <textarea id="details" name="details" required minlength="5" maxlength="{{ max_details }}" rows="4" placeholder="For example: the kitchen tap won't stop dripping"{{ invalid("details") }}>{{ values.details or "" }}</textarea>
+        {{ problem("details") }}
+      </div>
+      <div class="field">
+        <label class="photo-pick">{{ icon("camera", 20) }}<span data-photo-label>Add photos (optional)</span>
+          <input type="file" name="photos" accept="image/*" multiple class="visually-hidden" data-photo-input></label>
+        <div class="photo-previews" data-photo-previews aria-live="polite"></div>
+        <p class="hint" style="margin: 6px 0 0" data-photo-note>Up to {{ max_photos }}. A picture often saves a phone call.</p>
+      </div>
+      <label class="check-row"><input type="checkbox" name="urgent" value="yes"{% if values.urgent %} checked{% endif %}>
+        <span><strong>It's urgent</strong><br><span class="muted">In an emergency, don't wait for a reply: ring{% if ring %} <a href="tel:{{ ring }}">{{ ring_shown }}</a>{% endif %}.</span></span></label>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>When suits you?</h2>
+    <div class="fields">
+      <fieldset>
+        <legend>Days <span class="hint">(optional, pick any that work)</span></legend>
+        <div class="day-chips">
+          {% for day in days %}<label><input type="checkbox" name="days" value="{{ day }}"{% if values.days and day in values.days %} checked{% endif %}><span>{{ day }}</span></label>{% endfor %}
+        </div>
+      </fieldset>
+      <div class="field">
+        <label for="time">Time of day</label>
+        <select id="time" name="time">
+          {% for value, name in [("", "Any time"), ("morning", "Morning"), ("afternoon", "Afternoon"), ("evening", "Evening")] %}
+          <option value="{{ value }}"{% if values.time == value %} selected{% endif %}>{{ name }}</option>{% endfor %}
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>About you</h2>
+    <div class="fields two">
+      <div class="field">
+        <label for="name">Your name</label>
+        <input id="name" name="name" type="text" autocomplete="name" required maxlength="60" value="{{ values.name or '' }}"{{ invalid("name") }}>
+        {{ problem("name") }}
+      </div>
+      <div class="field">
+        <label for="phone">Phone number</label>
+        <input id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" required maxlength="20" value="{{ values.phone or '' }}"{{ invalid("phone") }}>
+        {{ problem("phone") }}
+      </div>
+      <div class="field">
+        <label for="address">Address of the job</label>
+        <input id="address" name="address" type="text" autocomplete="street-address" required maxlength="200" placeholder="House number, street and town" value="{{ values.address or '' }}"{{ invalid("address") }}>
+        {{ problem("address") }}
+      </div>
+      <div class="field">
+        <label for="postcode">Postcode</label>
+        <input id="postcode" name="postcode" type="text" autocomplete="postal-code" autocapitalize="characters" required maxlength="10" value="{{ values.postcode or '' }}"{{ invalid("postcode") }}>
+        {{ problem("postcode") }}
+      </div>
+    </div>
+  </div>
+
+  <button type="submit" class="send-request" data-send>Send request</button>
+  <p class="small-print">Your details go to {{ business_name }} to deal with this request, and they may ring or text you about it.
+    You can reply STOP to any text. This page is run for them by Ask Jack:
+    <a href="https://askjack.uk/privacy" target="_blank" rel="noopener">how your details are looked after</a>.</p>
+</form>
+
+<script>
+  (() => {
+    const form = document.querySelector("[data-request-form]");
+    const input = form.querySelector("[data-photo-input]");
+    const previews = form.querySelector("[data-photo-previews]");
+    const note = form.querySelector("[data-photo-note]");
+    const label = form.querySelector("[data-photo-label]");
+    const send = form.querySelector("[data-send]");
+    const most = {{ max_photos }};
+    const usual = note.textContent;
+    let photos = [];
+
+    // The first box with a problem gets the cursor, so nobody has to hunt for it.
+    const wrong = form.querySelector("[aria-invalid=true]");
+    if (wrong) wrong.focus();
+
+    // Phone photos are huge. Making them smaller here means they send quickly on a weak signal.
+    const shrink = async (file) => {
+      try {
+        const picture = await createImageBitmap(file, { imageOrientation: "from-image" });
+        const scale = Math.min(1, 1600 / Math.max(picture.width, picture.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(picture.width * scale);
+        canvas.height = Math.round(picture.height * scale);
+        canvas.getContext("2d").drawImage(picture, 0, 0, canvas.width, canvas.height);
+        const small = await new Promise((done) => canvas.toBlob(done, "image/jpeg", 0.8));
+        return small ? new File([small], "photo.jpg", { type: "image/jpeg" }) : file;
+      } catch {
+        return file;  // A kind this browser can't open: the server has a go instead.
+      }
+    };
+
+    const show = () => {
+      const files = new DataTransfer();
+      previews.replaceChildren(...photos.map((file, place) => {
+        files.items.add(file);
+        const box = document.createElement("div");
+        const image = document.createElement("img");
+        image.src = URL.createObjectURL(file);
+        image.alt = `Photo ${place + 1}`;
+        image.onload = () => URL.revokeObjectURL(image.src);
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.setAttribute("aria-label", `Remove photo ${place + 1}`);
+        remove.innerHTML = `{{ icon("close", 16) }}`;
+        remove.addEventListener("click", () => { photos.splice(place, 1); note.textContent = usual; show(); });
+        box.append(image, remove);
+        return box;
+      }));
+      input.files = files.files;
+      label.textContent = photos.length ? "Add another photo" : "Add photos (optional)";
+    };
+
+    let working = Promise.resolve();
+    input.addEventListener("change", () => {
+      const picked = [...input.files];
+      const room = most - photos.length;
+      note.textContent = picked.length > room ? `You can send up to ${most} photos, so we kept the first ${most}.` : usual;
+      send.disabled = true;
+      working = Promise.all(picked.slice(0, room).map(shrink)).then((small) => { photos.push(...small); show(); send.disabled = false; });
+    });
+
+    form.addEventListener("submit", () => {
+      send.textContent = "Sending...";
+      // After this moment, so the form still goes. Stops a second tap sending it twice.
+      setTimeout(() => { send.disabled = true; }, 0);
+    });
+    // Coming back with the Back button shouldn't leave the button stuck.
+    window.addEventListener("pageshow", () => { send.disabled = false; send.textContent = "Send request"; });
+  })();
+</script>
+{% endblock %}

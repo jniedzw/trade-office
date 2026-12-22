@@ -36,6 +36,12 @@ class Client(SQLModel, table=True):
     # Text a customer one reminder by himself once an invoice is a week overdue. Off until turned on,
     # since it's about money: the owner chooses it.
     chase_payments_on: bool = False
+    # Their public "Request a visit" page. Off until they turn it on. See visit_requests.py.
+    requests_on: bool = False
+    # The end of the page's address, like "daves-plumbing-k7m2". Made the first time it's turned on, then kept.
+    request_code: str = ""
+    # Put the page's link on the end of the missed-call text, while the page is on.
+    request_link_on: bool = True
     # When they last messaged Jack on WhatsApp, so James can see who's gone quiet.
     last_seen_at: datetime | None = None
     # The customer they were last talking to Jack about, so "and her address?" means them.
@@ -225,6 +231,28 @@ class Job(SQLModel, table=True):
     review_asked_at: datetime | None = None
     # When the customer was texted a reminder about the booking. Moving the job clears it.
     reminder_sent_at: datetime | None = None
+
+
+class JobRequest(SQLModel, table=True):
+    """What a customer sent from a tradesperson's "Request a visit" page, for the job it became.
+
+    It goes when the job is deleted.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    client_id: int = Field(foreign_key="client.id", index=True)
+    # One request per job. Not a foreign key, like JobPhoto.job_id.
+    job_id: int = Field(unique=True)
+    # Everything they wrote. The job's own "work" is a short version of it.
+    details: str
+    # When suits them, like "Tue or Thu, mornings", or "" if they didn't say.
+    suits: str = ""
+    urgent: bool = False
+    # The booking time the customer was last texted, so the page can say whether they know.
+    told_time: datetime | None = None
+    # When they were told the tradesperson can't do it.
+    told_no_at: datetime | None = None
+    time: datetime = Field(default_factory=now_utc)
 
 
 class JobPhoto(SQLModel, table=True):

@@ -26,6 +26,19 @@
   {% endif %}
 </div>
 
+{% if asked %}
+<div class="card">
+  <h3>Their request <span class="muted">{{ asked.sent }}</span></h3>
+  <p class="request-words">{{ asked.details }}</p>
+  <p style="margin: 0"><strong>When suits them:</strong> {{ asked.when }}</p>
+  {% if asked.tell %}
+  <form method="post" action="/jobs/{{ job.number }}/tell" style="margin-top: var(--s4)">
+    <button type="submit">{{ icon("send", 18) }}{% if asked.tell == "booked" %}Text them the time{% else %}Text them that it's off{% endif %}</button></form>
+  <p class="hint" style="margin: var(--s2) 0 0">{{ job.customer_name | shown }} hasn't been told yet.</p>
+  {% elif asked.told %}<p class="hint" style="margin: var(--s2) 0 0">{{ icon("check", 14) }} {{ job.customer_name | shown }} has been texted about this.</p>{% endif %}
+</div>
+{% endif %}
+
 {% if problem == "phone" %}<div class="problem">That doesn't look like a UK phone number, like 07700 900123. Nothing was changed.</div>{% endif %}
 {% if problem == "date" %}<div class="problem">That date doesn't work: the finish date can't be before the start. Nothing was changed.</div>{% endif %}
 {% if problem == "work" %}<div class="problem">Say what the job is. Nothing was changed.</div>{% endif %}

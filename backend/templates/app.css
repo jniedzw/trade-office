@@ -695,3 +695,50 @@ body.app h2 .count { margin-left: var(--s1); }
 .money-summary .line.late { color: var(--overdue-text); font-weight: 600; }
 .money-summary .paid-line { margin-top: var(--s2); padding-top: var(--s2); border-top: 1px solid var(--line); color: var(--muted); }
 .money-summary .paid-line strong { color: var(--paid-text); margin-left: 4px; }
+
+/* The public "Request a visit" page: one clear form, big enough for any thumb. */
+body.request header { padding: 0; background: #fff; color: var(--text); border-bottom: 1px solid var(--line); }
+.request-top { max-width: 640px; margin: 0 auto; padding: var(--s3) var(--s4); min-height: 64px; display: flex; align-items: center; gap: var(--s3); }
+.request-top img { max-height: 44px; max-width: 120px; object-fit: contain; }
+.request-top strong { font-size: 1.125rem; line-height: 1.25; flex: 1; min-width: 0; }
+body.request h1 { font-size: 1.75rem; margin-top: var(--s2); }
+body.request .lead { color: var(--muted); margin: 0 0 var(--s5); }
+body.request .card { padding: var(--s5) var(--s4); }
+body.request .card h2 { font-size: 1.125rem; margin: 0 0 var(--s4); }
+body.request .field label, body.request legend { font-size: 1rem; font-weight: 600; margin-bottom: 6px; padding: 0; }
+body.request fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+body.request input:not([type=checkbox]), body.request textarea, body.request select { min-height: 52px; }
+body.request textarea { min-height: 120px; }
+body.request [aria-invalid=true] { border-color: var(--overdue); border-width: 2px; }
+.field-problem { color: var(--overdue-text); font-weight: 600; font-size: .9375rem; margin: 6px 0 0; }
+.day-chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); gap: var(--s2); }
+.day-chips label { position: relative; margin: 0 !important; }
+.day-chips input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.day-chips span { display: flex; align-items: center; justify-content: center; min-height: 48px; border: 1px solid var(--line-strong);
+  border-radius: 10px; background: #fff; font-weight: 600; }
+.day-chips input:checked + span { background: var(--navy); border-color: var(--navy); color: #fff; }
+.day-chips input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
+.photo-pick { display: flex; align-items: center; justify-content: center; gap: var(--s2); min-height: 52px; border: 1.5px dashed var(--line-strong);
+  border-radius: 10px; font-weight: 600; cursor: pointer; }
+.photo-pick:hover { background: var(--soft); }
+.photo-pick:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
+.photo-pick .icon { color: var(--accent-strong); }
+.photo-previews { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s2); margin-top: var(--s2); }
+.photo-previews:empty { display: none; }
+.photo-previews div { position: relative; aspect-ratio: 1; }
+.photo-previews img { width: 100%; height: 100%; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); }
+.photo-previews button { position: absolute; top: 0; right: 0; width: 44px; min-height: 44px; padding: 0; background: none; border: 0; align-items: flex-start; justify-content: flex-end; }
+.photo-previews button .icon { width: 26px; height: 26px; margin: 4px; padding: 5px; border-radius: 50%; background: rgba(15, 27, 45, .8); color: #fff; }
+.send-request { min-height: 56px; font-size: 1.125rem; }
+.not-for-people { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.small-print { font-size: .875rem; color: var(--muted); margin: var(--s3) 0 var(--s6); }
+.sent-tick { width: 64px; height: 64px; margin: 0 auto var(--s4); border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  background: var(--paid-bg); color: var(--paid-text); box-shadow: inset 0 0 0 1px var(--paid-line); }
+.next-steps { list-style: none; margin: var(--s5) 0 0; padding: var(--s4) 0 0; border-top: 1px solid var(--line); display: grid; gap: var(--s3); text-align: left; }
+.next-steps li { display: flex; gap: var(--s3); }
+.next-steps .icon { color: var(--accent-strong); margin-top: 2px; }
+/* A new request on My page. */
+.request-words { white-space: pre-line; background: var(--soft); border-radius: 10px; padding: var(--s3) var(--s4); margin: var(--s3) 0; }
+.copy-box { display: flex; gap: var(--s2); align-items: center; }
+.copy-box input { flex: 1; min-width: 0; background: var(--soft); }
+.copy-box button { width: auto; flex: none; }

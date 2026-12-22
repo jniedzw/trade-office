@@ -64,17 +64,18 @@ def make_export(data, markup_percent):
     # Quotes point at jobs by their database ID; show the job's own number instead.
     job_numbers = {job.id: job.number for job in data["jobs"]}
     photo_counts = data.get("photo_counts", {})
+    requests = data.get("requests", {})
     jobs = []
     for job in data["jobs"]:
         booked = uk_day(job.starts_at)
         jobs.append([
             job_label(job.number), uk_day(job.time), job.customer_name, job.customer_phone or "",
             (job.address or "").replace("\n", ", "), job.work, job.status,
-            booked, job.ends_on, photo_counts.get(job.id, 0),
+            booked, job.ends_on, photo_counts.get(job.id, 0), requests.get(job.id, ""),
         ])
     add_sheet(
         book, "Jobs",
-        ["Job", "Logged", "Customer", "Phone", "Address", "Work", "Status", "Booked for", "Finishes on", "Photos"],
+        ["Job", "Logged", "Customer", "Phone", "Address", "Work", "Status", "Booked for", "Finishes on", "Photos", "Their request"],
         jobs, {1: DAY, 7: DAY_AND_TIME, 8: DAY},
     )
 

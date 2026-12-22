@@ -134,6 +134,8 @@ Commands, with examples:
 - YEARLY: a job comes round every year, like a gas safety check, boiler service or EICR.
   "YEARLY J4 gas" or "YEARLY Mrs Jones boiler". Only add OK if they say the customer agreed to a reminder.
 - DUE: which yearly checks are due soon. "DUE"
+- REQUESTS: new job requests from their web page, or the page's link to give to customers.
+  "REQUESTS", or "REQUESTS ON" or "REQUESTS OFF" only if they ask to turn the page on or off.
 - UNDO: undo the last thing Jack did. PAGE: link to their web page. EXPORT: all their data.
 Rules:
 - command: the command word, or "NONE" if the message doesn't clearly ask for one of these.
@@ -657,7 +659,7 @@ def read_booking(message, now_uk):
 ROUTABLE = {
     "LOG", "QUOTE", "BOOK", "MOVE", "CANCEL", "DONE", "WEEK", "OWED", "PAID", "REMIND", "CALL", "PHONE", "ADDRESS", "CUSTOMERS", "JOB", "NOTE", "SEND",
     "FINAL", "INVOICE", "CHANGE", "PRICE", "PRICES", "MARKUP", "UNDO", "PAGE", "EXPORT", "EXPENSE", "TAX",
-    "YEARLY", "DUE",
+    "YEARLY", "DUE", "REQUESTS",
 }
 
 

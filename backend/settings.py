@@ -50,6 +50,9 @@ WHATSAPP_NUDGE_TEMPLATE = os.environ.get("WHATSAPP_NUDGE_TEMPLATE")
 # Asks the owner whether to remind a customer whose yearly check (like a gas safety check) is due.
 # Approved by Meta, since Jack messages first. Without it Jack doesn't ask, but DUE still works.
 WHATSAPP_YEARLY_TEMPLATE = os.environ.get("WHATSAPP_YEARLY_TEMPLATE")
+# Tells the owner about a new request from their "Request a visit" page. Approved by Meta, since Jack
+# messages first. Without it the owner gets a text instead.
+WHATSAPP_REQUEST_TEMPLATE = os.environ.get("WHATSAPP_REQUEST_TEMPLATE")
 # Optional: lets Jack understand voice notes. Without it, he asks for them to be typed.
 ASSEMBLYAI_API_KEY = os.environ.get("ASSEMBLYAI_API_KEY")
 # Optional: the menu's three groups, from create_button_templates.py.

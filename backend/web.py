@@ -80,6 +80,7 @@ from models import Quote
 from pdfs import DEFAULT_ACCENT, DEFAULT_HEADER, make_invoice_pdf, make_quote_pdf
 from plans import plan_includes
 from sms import send_template
+import visit_requests
 import whatsapp
 from quotes import (
     shown_name,
@@ -107,7 +108,7 @@ templates.env.globals["invoice_label"] = invoice_label
 # Messages after a button that say something went wrong. They stay on screen until closed.
 PROBLEM_FLASHES = frozenset({
     "need_name", "bad_phone", "same_name", "job_limit", "cost_bad", "no_price", "quote_failed", "quote_limit", "no_mobile",
-    "not_sent", "invoice_no_mobile", "reminded_recently", "no_address", "no_details", "nothing", "bad_day", "has_invoices", "photo_bad", "photos_full",
+    "not_sent", "customer_not_told", "invoice_no_mobile", "reminded_recently", "no_address", "no_details", "nothing", "bad_day", "has_invoices", "photo_bad", "photos_full",
 })
 templates.env.globals["PROBLEM_FLASHES"] = PROBLEM_FLASHES
 
@@ -159,6 +160,12 @@ def flash_for(request):
         "reviews_off": "Review requests are off.",
         "chasing_on": "Jack will text one reminder when an invoice is a week overdue.",
         "chasing_off": "Jack won't chase invoices by himself. You can still tap Send reminder.",
+        "requests_on": "Your request page is on. Share the link below.",
+        "requests_off": "Your request page is off.",
+        "request_link_on": "Missed callers will get the link to your request page.",
+        "request_link_off": "The link won't be in your missed-call texts.",
+        "customer_told": "Texted the customer.",
+        "customer_not_told": "That text didn't go through, or they've replied STOP. Best to give them a ring.",
         "price": "Price saved.",
         "added": f"{number} price{'' if number == 1 else 's'} saved.",
         "price_deleted": "Price deleted.",
@@ -371,6 +378,7 @@ def me(request: Request):
         hello="Morning" if now.hour < 12 else "Afternoon" if now.hour < 17 else "Evening",
         figures=money_figures(client), money=money,
         to_book=[(quote, book_link(client, quote)) for quote in quotes_to_book(client.id)],
+        requests=[(request_, job, visit_requests.when_suits(request_)) for request_, job in database.new_requests(client.id)],
         quote_label=quote_label, day_name=day_name, long_day=lambda day: f"{day:%A} {day.day} {day:%B}",
     )
 
@@ -1094,7 +1102,39 @@ def job_page(request: Request, number: int, problem: str = ""):
         booked_day=start.date().isoformat() if start else "",
         booked_time=start.strftime("%H:%M") if start and start.time() != NO_TIME else "",
         when=when, money=money, quote_label=quote_label, yearly=yearly_for_page(client, job),
+        asked=request_for_page(client, job),
     )
+
+
+def request_for_page(client, job):
+    """Return what the job page shows about the customer's request, or None if it didn't come from one."""
+    asked = database.request_for_job(client.id, job.id)
+    if asked is None:
+        return None
+    tell = ""
+    if visit_requests.can_tell(client, job):
+        # "booked" or "cancelled" if the customer hasn't been told about it yet.
+        if job.status == "booked" and job.starts_at and asked.told_time != job.starts_at:
+            tell = "booked"
+        elif job.status == "cancelled" and asked.told_no_at is None:
+            tell = "cancelled"
+    told = (job.status == "booked" and asked.told_time is not None and asked.told_time == job.starts_at) or (
+        job.status == "cancelled" and asked.told_no_at is not None)
+    return {"details": asked.details, "when": visit_requests.when_suits(asked), "urgent": asked.urgent,
+            "sent": short_date(to_uk(asked.time)), "tell": tell, "told": told}
+
+
+@router.post("/jobs/{number}/tell")
+def tell_customer(request: Request, number: int):
+    """Text a customer who asked for a visit when it's booked for, or that it can't be done."""
+    client = logged_in_client(request)
+    if client is None:
+        return logged_out(request)
+    job = get_job_by_number(client.id, number)
+    if job is None:
+        return back_to("/jobs", "nothing")
+    told = visit_requests.text_cant_do(client, job) if job.status == "cancelled" else visit_requests.text_booked(client, [job])
+    return back_to(f"/jobs/{number}", "customer_told" if told else "customer_not_told")
 
 
 def yearly_for_page(client, job):
@@ -1180,7 +1220,7 @@ def cancel_job_button(request: Request, number: int):
         return logged_out(request)
     job = get_job_by_number(client.id, number)
     if job is not None and job.status in JOB_GROUPS["open"][1]:
-        whatsapp.cancel_reply(client, job_label(number))
+        whatsapp.cancel_reply(client, job_label(number), ask=False)
     return back_to(f"/jobs/{number}", "cancelled", number)
 
 
@@ -1262,6 +1302,7 @@ def settings_page(request, client, form=None, problem=""):
         # Shown hidden until Change is tapped, but never after a mistake, so they can see what they typed.
         bank_ending="" if problem else bank_ending(form["bank_details"]),
         alerts_on=whatsapp_alerts_on(client.id), features=features_for(client),
+        request_link=visit_requests.page_link(client) if visit_requests.page_is_on(client) else "",
     )
 
 
@@ -1278,6 +1319,10 @@ FEATURES = [
      "The day after a job's done, Jack asks for a Google review, only if the customer said yes on their quote.", "plus"),
     ("chasing", "Payment reminders",
      "When an invoice you've sent is a week overdue, Jack texts the customer one polite reminder. Off until you turn it on.", "plus"),
+    ("requests", "Job request page",
+     "A page where customers tell you about a job and when suits them. Jack sends each one straight to you. Off until you turn it on.", "pro"),
+    ("request_link", "Request page in missed-call texts",
+     "Adds your request page's link to the text missed callers get, so they can tell you about the job straight away.", "pro"),
 ]
 
 
@@ -1286,7 +1331,8 @@ def features_for(client):
     return [
         {"name": name, "title": title, "what": what, "on": getattr(client, SWITCHES[name])}
         for name, title, what, plan in FEATURES
-        if plan_includes(client.plan, plan)
+        # The link has nowhere to go until the page itself is on.
+        if plan_includes(client.plan, plan) and (name != "request_link" or client.requests_on)
     ]
 
 
@@ -1307,6 +1353,8 @@ def save_preferences(request: Request, setting: str = Form(""), on: str = Form("
         set_whatsapp_alerts(client.id, turn_on)
     # Only a switch their plan shows, so nobody can turn on a feature their plan doesn't have.
     elif setting in {feature["name"] for feature in features_for(client)}:
+        if setting == "requests" and turn_on:
+            visit_requests.turn_on(client.id)
         set_switch(client.id, setting, turn_on)
     else:
         return back_to("/settings", "none")
