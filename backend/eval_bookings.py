@@ -32,6 +32,26 @@ CASES = [
 ]
 
 
+# Message, then every visit we expect as (day, time).
+VISIT_CASES = [
+    ("tomorrow 10am and again in 2 weeks", [(date(2026, 11, 7), time(10, 0)), (date(2026, 11, 21), time(10, 0))]),
+    ("book mrs quinn monday 9am then wednesday 2pm", [(date(2026, 11, 9), time(9, 0)), (date(2026, 11, 11), time(14, 0))]),
+    ("every monday at 8 for 3 weeks", [(date(2026, 11, day), time(8, 0)) for day in (9, 16, 23)]),
+    ("tuesday 9am, its the second visit", [(date(2026, 11, 10), time(9, 0))]),
+    ("mrs hale 2 bed flat move, needs 2 men, friday 13th 8am", [(date(2026, 11, 13), time(8, 0))]),
+]
+
+
+def check_visits(message, wanted):
+    """Return what the AI got wrong for one message with more than one visit, or an empty string."""
+    booking = ai.read_booking(message, NOW)
+    if booking is None:
+        return "asked again, but should have booked it"
+    starts_at, _, *more = booking
+    got = [(start.date(), start.time()) for start in [starts_at, *(start for start, _ in more)]]
+    return "" if got == wanted else f"got {got}, wanted {wanted}"
+
+
 def check(message, day, at, last_day):
     """Return what the AI got wrong for one message, or an empty string."""
     booking = ai.read_booking(message, NOW)
@@ -39,7 +59,9 @@ def check(message, day, at, last_day):
         return "" if booking is None else f"should ask again, but booked {booking}"
     if booking is None:
         return "asked again, but should have booked it"
-    starts_at, ends_on = booking
+    starts_at, ends_on, *more = booking
+    if more:
+        return f"booked extra visits: {more}"
     got = (starts_at.date(), starts_at.time() if starts_at.time() != time(0, 0) else None, ends_on)
     wanted = (day, at, last_day)
     return "" if got == wanted else f"got {got}, wanted {wanted}"
@@ -54,7 +76,13 @@ def main():
             print(f"{number:2}. FAIL {message!r}: {problem}")
         else:
             passed += 1
-    print(f"Passed {passed} of {len(CASES)}")
+    for message, wanted in VISIT_CASES:
+        problem = check_visits(message, wanted)
+        if problem:
+            print(f"FAIL {message!r}: {problem}")
+        else:
+            passed += 1
+    print(f"Passed {passed} of {len(CASES) + len(VISIT_CASES)}")
 
 
 if __name__ == "__main__":

@@ -35,6 +35,8 @@ from database import (
     is_opted_out,
     mark_quote_sent,
     cancel_job,
+    as_utc,
+    reopen_job,
     get_invoice,
     get_invoice_by_number,
     remember_change,
@@ -1387,15 +1389,19 @@ def book_reply(client, details):
         return Reply(BOOK_HELP)
     job["customer_name"] = full_name(client.id, details, job["customer_name"])
     # "Book Mrs Jones Tuesday 9am" means the job already saved for her, not a second one.
+    # A quote with no job yet, like "quote Mrs Hale flat move 280", counts too: it becomes the job.
     waiting = jobs_waiting(client, job)
-    if len(waiting) > 1:
+    quoted = quotes_waiting_to_book(client, job)
+    if len(waiting) + len(quoted) > 1:
         ask_question(client.id, f"book_which:{details}", 0)
-        choices = "\n".join(f"{job_label(each.number)}: {each.customer_name}, {each.work}" for each in waiting[:MAX_BOOK_CHOICES])
-        return Reply(f"There's more than one job for {job['customer_name']} to book in:\n{choices}\n"
-                     "Which one? Send its number, or NEW for a new job.")
-    if waiting:
-        add_details(client, waiting[0], job)
-        return book_from_answer(client, waiting[0].id, details)
+        choices = [f"{job_label(each.number)}: {each.customer_name}, {each.work}" for each in waiting]
+        choices += [f"{quote_label(each.number)}: {each.customer_name}, {each.title} (quoted)" for each in quoted]
+        return Reply(f"There's more than one job for {job['customer_name']} to book in:\n" + "\n".join(choices[:MAX_BOOK_CHOICES])
+                     + "\nWhich one? Send its number, or NEW for a new job.")
+    if waiting or quoted:
+        saved = waiting[0] if waiting else get_job(job_from_quote(client, quoted[0]))
+        add_details(client, saved, job)
+        return book_from_answer(client, saved.id, details)
     return book_from_answer(client, save_job(client.id, **job), details)
 
 
@@ -1422,6 +1428,33 @@ def jobs_waiting(client, booking):
     return [job for job in jobs if job.starts_at is None and same_work(job.work, booking["work"])]
 
 
+# A quote older than this many days isn't assumed to be what's being booked.
+QUOTE_BOOK_DAYS = 90
+
+
+def quotes_waiting_to_book(client, booking):
+    """Return the customer's recent quotes with no job yet that could be what's being booked."""
+    name = booking["customer_name"]
+    since = now_utc() - timedelta(days=QUOTE_BOOK_DAYS)
+    quotes = [
+        quote for quote in quotes_for_customer(client.id, name)
+        if quote.job_id is None and as_utc(quote.time) > since and get_invoice_for_quote(quote.id) is None
+    ]
+    exact = [quote for quote in quotes if name_key(quote.customer_name) == name_key(name)]
+    # "Hale" is Mrs Hale, the same as for jobs.
+    quotes = exact or [quote for quote in quotes if surname_of(quote.customer_name) == name.strip().lower()]
+    if any(name_clash(client.id, quote.customer_name, booking["customer_phone"], booking["address"]) for quote in quotes):
+        return []
+    return [quote for quote in quotes if same_work(quote.title, booking["work"])]
+
+
+def job_from_quote(client, quote):
+    """Make the job for a quote that hasn't got one, and return its ID."""
+    job_id = save_job(client.id, quote.customer_name, quote.title, customer_phone=quote.customer_phone)
+    link_quote_to_job(quote.id, job_id)
+    return job_id
+
+
 def add_details(client, job, booking):
     """Add anything new the booking said to a saved job, keeping what the job already has."""
     work = booking["work"] if job.work == NO_WORK else job.work
@@ -1438,6 +1471,10 @@ def book_which_answer(client, details, answer):
             return Reply(BOOK_HELP)
         job["customer_name"] = full_name(client.id, details, job["customer_name"])
         return book_from_answer(client, save_job(client.id, **job), details)
+    quote_number = read_number(answer, ("QUOTE", "Q"), need_prefix=True)
+    if quote_number is not None and get_quote_by_number(client.id, quote_number) is not None:
+        quote = get_quote_by_number(client.id, quote_number)
+        return book_from_answer(client, quote.job_id or job_from_quote(client, quote), details)
     number = read_number(answer, ("JOB", "J"))
     if number is None:
         # Not a number, so they've moved on to something else.
@@ -1485,12 +1522,21 @@ def book_quote(client, ref, when_text):
         return problem
     job_id = quote.job_id
     if job_id is None:
-        job_id = save_job(client.id, quote.customer_name, quote.title, customer_phone=quote.customer_phone)
-        link_quote_to_job(quote.id, job_id)
+        job_id = job_from_quote(client, quote)
     if when_text.strip():
         return book_from_answer(client, job_id, when_text)
     ask_question(client.id, "book_job", job_id)
     return Reply(f"When's {quote.customer_name}'s job? Like: Monday 9am, or Mon to Fri for a longer job.")
+
+
+def new_visit(client, job, number):
+    """Save another visit for a job, like "Wasp nest (visit 2)", and return its ID.
+
+    It starts out cancelled, and is only reopened once it's booked, so UNDO takes it off again.
+    """
+    visit_id = save_job(client.id, job.customer_name, f"{job.work} (visit {number})", job.customer_phone, job.address)
+    cancel_job(visit_id)
+    return visit_id
 
 
 def book_from_answer(client, job_id, answer):
@@ -1500,16 +1546,23 @@ def book_from_answer(client, job_id, answer):
     if booking is None:
         ask_question(client.id, "book_job", job.id)
         return Reply(f"When's {job.customer_name}'s job? I couldn't tell from that. Like: Monday 9am.")
-    starts_at, ends_on = booking
+    starts_at, ends_on, *more_visits = booking
     # Moving a job that was already booked, or booking it for the first time.
     verb = "Moved" if job.starts_at else "Booked"
+    visits = [new_visit(client, job, number) for number, _ in enumerate(more_visits, start=2)]
     remember(
         client, f"{job.customer_name}'s job {verb.lower()} to {when(starts_at, ends_on)}",
         ("job", job.id, ["starts_at", "ends_on", "status"]),
+        *(("job", visit_id, ["starts_at", "ends_on", "status"]) for visit_id in visits),
     )
     book_job(job.id, starts_at, ends_on)
+    for visit_id, (visit_start, _) in zip(visits, more_visits):
+        reopen_job(visit_id)
+        book_job(visit_id, visit_start)
     remember_customer(client.id, job.customer_name)
     text = f"{verb}: {job.customer_name}, {job.work}, {when(starts_at, ends_on)}."
+    if more_visits:
+        text += " Then again: " + "; ".join(when(start, None) for start, _ in more_visits) + "."
     clash = clash_question(client, job) if verb == "Booked" else None
     if clash:
         text += "\n" + clash
@@ -2040,6 +2093,11 @@ def send_yearly_replies(client, checks):
     return Reply("\n".join(lines))
 
 
+def surname_of(name):
+    """The last word of a customer's name, in small letters: "hale" for "Mrs Hale (Bootle)"."""
+    return (shown_name(name).lower().split() or [""])[-1]
+
+
 def jobs_by_surname(client, word):
     """Return open jobs for customers with this surname, however it's said: "Hale", "Hale's" or "the Patels"."""
     word = word.strip().lower().replace("’", "'")
@@ -2047,7 +2105,7 @@ def jobs_by_surname(client, word):
         return []
     for surname in dict.fromkeys((word, word.removesuffix("'s"), word.rstrip("'").removesuffix("s"))):
         jobs = [job for job in jobs_for_customer(client.id, surname)
-                if shown_name(job.customer_name).lower().split()[-1:] == [surname]]
+                if surname_of(job.customer_name) == surname]
         if jobs:
             return jobs
     return []

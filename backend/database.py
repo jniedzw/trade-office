@@ -1058,6 +1058,13 @@ def cancel_job(job_id):
         session.commit()
 
 
+def reopen_job(job_id):
+    """Make a cancelled job an open one again."""
+    with Session(engine) as session:
+        set_job_status(session, job_id, "logged")
+        session.commit()
+
+
 def get_invoice_by_number(client_id, number):
     """Return this client's invoice with this number (INV-0244 is 244), or None."""
     with Session(engine) as session:

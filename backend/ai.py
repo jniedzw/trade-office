@@ -95,6 +95,9 @@ Answer with:
 - time: the start time as HH:MM in 24-hour time, or null if they don't give one.
 - end_date: the last day as YYYY-MM-DD for a job over several days ("Mon to Fri",
   "3 days"), or null for a one-day job.
+- more_visits: only when they ask for the same job on separate days, like "tomorrow and again in
+  2 weeks" or "every Monday for 3 weeks": each visit after the first, with its date and time
+  (null if they don't give that visit its own time). Otherwise an empty list.
 If they don't say a day at all, use null for date."""
 
 
@@ -144,12 +147,24 @@ class RouteDraft(BaseModel):
     details: str
 
 
+class VisitDraft(BaseModel):
+    """One more visit for the same job, on another day."""
+
+    date: str
+    time: str | None
+
+
 class BookingDraft(BaseModel):
     """The shape Claude must answer in when reading a booking."""
 
     date: str | None
     time: str | None
     end_date: str | None
+    more_visits: list[VisitDraft] = []
+
+
+# The most extra visits one message can book, so a misreading can't fill the diary.
+MAX_MORE_VISITS = 5
 
 
 class JobDraft(BaseModel):
@@ -607,6 +622,8 @@ def read_enquiry(message):
 def read_booking(message, now_uk):
     """Return (start, end date) for when a job is booked, or None if it's unclear.
 
+    "Tomorrow 10am and again in 2 weeks" has more visits, which follow as their own
+    (start, end date) pairs: (start, end date, (start, None)).
     now_uk is the time now in the UK, which Claude needs to work out "next Monday".
     """
     today = f"Today is {now_uk:%A} {now_uk:%Y-%m-%d}, and the time is {now_uk:%H:%M}."
@@ -617,9 +634,22 @@ def read_booking(message, now_uk):
     if day is None:
         return None
     # Claude reads the words, but the code checks the dates make sense.
-    return diary.check_booking(
-        day, diary.parse_iso_time(draft.time), diary.parse_iso_date(draft.end_date), now_uk.date()
-    )
+    first_time = diary.parse_iso_time(draft.time)
+    first = diary.check_booking(day, first_time, diary.parse_iso_date(draft.end_date), now_uk.date())
+    if first is None or not draft.more_visits:
+        return first
+    more, days = [], {day}
+    for visit in draft.more_visits:
+        later = diary.parse_iso_date(visit.date)
+        # Same time as the first visit unless they said otherwise.
+        booked = later and later > day and later not in days and diary.check_booking(
+            later, diary.parse_iso_time(visit.time) or first_time, None, now_uk.date())
+        if not booked:
+            # Better to ask again than to book some of the visits and not others.
+            return None
+        days.add(later)
+        more.append(booked)
+    return (*first, *more) if len(more) <= MAX_MORE_VISITS else None
 
 
 # Commands a plain message can be turned into. Not ALERTS or MENU, which need exact words.

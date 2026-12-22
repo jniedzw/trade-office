@@ -2700,3 +2700,59 @@ def test_the_hale_move_finds_mrs_hale(monkeypatch, tmp_path):
     # Someone else's name, or a word that isn't one, never finds her job.
     for ref in ("Mr Hale", "Emma Hale", "the flat move", "the hal move"):
         assert whatsapp.find_job(client, ref)[0] is None
+
+
+def test_booking_someone_with_just_a_quote_uses_the_quote(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    quote_id = database.save_quote(1, "Mrs Hale", "2 bed flat move", "MV", 28000)
+    book_as(monkeypatch, "Hale")
+
+    assert jack_says("book hale monday 9am") == "Booked: Mrs Hale, 2 bed flat move, Mon 9 Nov, 9am."
+    # The quote belongs to the job now, so DONE can offer the invoice.
+    assert database.get_quote(quote_id).job_id == database.latest_open_job(1, "Mrs Hale").id
+    assert job_count() == 1
+
+
+def test_booking_with_a_job_and_a_quote_asks_which(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_job(1, "Mrs Hale", "Collect a wardrobe")
+    quote_id = database.save_quote(1, "Mrs Hale", "2 bed flat move", "MV", 28000)
+    book_as(monkeypatch, "Mrs Hale")
+
+    text = jack_says("book mrs hale monday 9am")
+    assert "J1: Mrs Hale, Collect a wardrobe" in text and "Q1: Mrs Hale, 2 bed flat move (quoted)" in text
+    assert jack_says("Q1").startswith("Booked: Mrs Hale, 2 bed flat move")
+    assert database.get_quote(quote_id).job_id is not None
+
+
+def test_booking_ignores_old_invoiced_and_different_quotes(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    old = database.save_quote(1, "Mrs Hale", "Old job", "OJ", 5000)
+    with Session(database.engine) as session:
+        quote = session.get(database.Quote, old)
+        quote.time = database.now_utc() - timedelta(days=100)
+        session.add(quote)
+        session.commit()
+    database.save_invoice(1, database.save_quote(1, "Mrs Hale", "Paid job", "PJ", 5000), "12 Test Road")
+    database.save_quote(1, "Mrs Hale", "New kitchen", "NK", 5000)
+    book_as(monkeypatch, "Mrs Hale", "Leaking tap")
+
+    assert jack_says("book mrs hale leaking tap monday 9am").startswith("Booked: Mrs Hale, Leaking tap")
+
+
+def test_repeat_visits_are_all_booked_and_undone_together(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    database.save_job(1, "Mrs Quinn", "Wasp nest", MOBILE_CALLER, "3 Test Road")
+    book_as(monkeypatch, "Mrs Quinn")
+    later = MONDAY_9AM + timedelta(days=14)
+    monkeypatch.setattr(whatsapp, "read_booking", lambda message, now_uk: (MONDAY_9AM, None, (later, None)))
+
+    text = jack_says("book mrs quinn monday 9am and again in 2 weeks")
+
+    assert text == "Booked: Mrs Quinn, Wasp nest, Mon 9 Nov, 9am. Then again: Mon 23 Nov, 9am."
+    second = database.get_job(2)
+    assert (second.work, second.status, second.address) == ("Wasp nest (visit 2)", "booked", "3 Test Road")
+
+    jack_says("undo")
+    assert database.get_job(1).status == "logged"
+    assert database.get_job(2).status == "cancelled"
