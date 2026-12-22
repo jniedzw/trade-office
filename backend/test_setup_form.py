@@ -13,8 +13,6 @@ ANSWERS = {
     "network": "EE",
     "phone": "iPhone",
     "plan": "Pro",
-    "id_address": "1 Test Street\nLiverpool\nL1 1AA",
-    "public_page": "facebook.com/samssparks",
 }
 
 
@@ -390,70 +388,52 @@ def test_an_unknown_plan_is_still_labelled(monkeypatch, tmp_path):
     assert database.all_setup_forms()[0].label == "New customer, plan not known, paid online"
 
 
-def made_up_id_photo():
-    """A tiny made-up JPEG, standing in for a photo of someone's driving licence."""
-    return b"\xff\xd8\xff\xe0" + b"0" * 100
+def add_id_photo(form_id):
+    """Put a made-up ID photo with a form, as if it was sent back when the form asked for one."""
+    with database.Session(database.engine) as session:
+        session.add(database.SetupFormId(form_id=form_id, data=b"\xff\xd8\xff\xe0" + b"0" * 100, content_type="image/jpeg"))
+        session.commit()
 
 
-def test_the_page_link_is_tidied_and_checked():
-    assert check_answers(ANSWERS)[1]["public_page"] == "https://facebook.com/samssparks"
-    assert check_answers({**ANSWERS, "public_page": "https://www.checkatrade.com/trades/sams"})[1]["public_page"].startswith("https://www.check")
-    assert "business page" in check_answers({**ANSWERS, "public_page": "my facebook"})[0]
-    assert check_answers({**ANSWERS, "id_address": ""})[0] == "Please fill in: Home address (for their number)."
-
-
-def test_a_form_needs_a_page_link_or_an_id_photo(monkeypatch, tmp_path):
-    use_fakes(monkeypatch, tmp_path)
-    code = database.create_setup_form("Sam, electrician")
-    no_page = {**ANSWERS, "public_page": ""}
-
-    response = client.post(f"/setup-form/{code}", json=no_page)
-    assert response.status_code == 400 and "photo of your ID" in response.json()["error"]
-
-    sent = client.post(f"/setup-form/{code}/id", files={"photo": ("licence.jpg", made_up_id_photo(), "image/jpeg")})
-    assert sent.json() == {"ok": True}
-    assert client.post(f"/setup-form/{code}", json=no_page).json() == {"ok": True}
-
-
-def test_only_real_photos_or_pdfs_of_id_are_taken(monkeypatch, tmp_path):
+def test_the_form_doesnt_ask_for_id(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
     code = database.create_setup_form("Sam, electrician")
 
-    # The type comes from the file itself, so a renamed file is caught.
-    fake = client.post(f"/setup-form/{code}/id", files={"photo": ("licence.jpg", b"<script>", "image/jpeg")})
-    assert fake.status_code == 400
-    huge = b"%PDF-" + b"0" * setup_form.MAX_ID_BYTES
-    assert client.post(f"/setup-form/{code}/id", files={"photo": ("id.pdf", huge, "application/pdf")}).status_code == 413
-    assert client.post("/setup-form/nope/id", files={"photo": ("id.jpg", made_up_id_photo(), "image/jpeg")}).status_code == 404
+    # Answers from the old page still work, but the address and page link aren't kept.
+    old_page = {**ANSWERS, "id_address": "1 Test Street", "public_page": "facebook.com/samssparks"}
+    assert client.post(f"/setup-form/{code}", json=old_page).json() == {"ok": True}
+    saved = database.get_setup_form(code).answers
+    assert "1 Test Street" not in saved and "samssparks" not in saved
+
+    photo = {"photo": ("licence.jpg", b"\xff\xd8\xff", "image/jpeg")}
+    assert client.post(f"/setup-form/{code}/id", files=photo).status_code == 404
     assert database.get_setup_id(database.get_setup_form(code).id) is None
 
 
-def test_james_sees_the_id_and_it_goes_when_he_adds_the_client(monkeypatch, tmp_path):
+def test_an_id_sent_before_goes_when_james_adds_the_client(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
     code = database.create_setup_form("Sam, electrician")
-    client.post(f"/setup-form/{code}/id", files={"photo": ("licence.jpg", made_up_id_photo(), "image/jpeg")})
-    client.post(f"/setup-form/{code}", json={**ANSWERS, "public_page": ""})
+    client.post(f"/setup-form/{code}", json=ANSWERS)
     form_id = database.get_setup_form(code).id
+    add_id_photo(form_id)
     admin = admin_cookie()
 
     # Only James can see it, and the browser is told not to keep a copy.
     assert client.get(f"/admin/setup-forms/{form_id}/id", follow_redirects=False).status_code != 200
     photo = client.get(f"/admin/setup-forms/{form_id}/id", headers=admin)
-    assert photo.content == made_up_id_photo() and photo.headers["cache-control"] == "no-store"
+    assert photo.status_code == 200 and photo.headers["cache-control"] == "no-store"
     assert f'href="/admin/setup-forms/{form_id}/id"' in client.get("/admin/setup-forms", headers=admin).text
 
     client.post(f"/admin/setup-forms/{form_id}/client", data={"twilio_number": "+447700900997"}, headers=admin)
 
     assert database.get_setup_id(form_id) is None
-    assert client.get(f"/admin/setup-forms/{form_id}/id", headers=admin, follow_redirects=False).status_code == 303
 
 
 def test_james_can_delete_an_id_himself(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
     code = database.create_setup_form("Sam, electrician")
-    client.post(f"/setup-form/{code}/id", files={"photo": ("id.png", b"\x89PNG\r\n\x1a\n" + b"0" * 50, "image/png")})
     form_id = database.get_setup_form(code).id
-    assert database.get_setup_id(form_id).content_type == "image/png"
+    add_id_photo(form_id)
 
     # Without James's login, nothing is deleted.
     client.post(f"/admin/setup-forms/{form_id}/id/delete", follow_redirects=False)
@@ -462,6 +442,6 @@ def test_james_can_delete_an_id_himself(monkeypatch, tmp_path):
     assert database.get_setup_id(form_id) is None
 
     # Deleting the form takes any ID with it.
-    client.post(f"/setup-form/{code}/id", files={"photo": ("id.png", b"\x89PNG\r\n\x1a\n" + b"0" * 50, "image/png")})
+    add_id_photo(form_id)
     database.delete_setup_form(form_id)
     assert database.get_setup_id(form_id) is None
