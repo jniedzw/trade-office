@@ -11,6 +11,7 @@ from twilio.twiml.messaging_response import MessagingResponse
 from twilio.twiml.voice_response import VoiceResponse
 
 import admin
+import accountant_page
 import request_page
 import settings
 import setup_form
@@ -118,6 +119,8 @@ app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan
 app.include_router(web.router)
 # Their customers' "Request a visit" page, which anyone can open.
 app.include_router(request_page.router)
+# Records for a tradesperson's accountant, opened from a private link.
+app.include_router(accountant_page.router)
 # The home screen icons. Nothing private goes in static/.
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 app.include_router(admin.router)

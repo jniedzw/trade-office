@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{# What an accountant opens from the private link. No login, and nothing here but this one period. #}
+{% block title %}Records from {{ business_name }}{% endblock %}
+{% block header %}<strong>{{ business_name }}</strong>{% endblock %}
+{% block content %}
+<h1>Records from {{ business_name }}</h1>
+{% include "accountant_figures.html" %}
+<p><a class="btn" href="{{ files }}.xlsx?{{ signed }}">{{ icon("download") }}Download the spreadsheet</a></p>
+{% if photos %}<p><a class="btn light" href="{{ files }}.zip?{{ signed }}">{{ icon("download") }}Download it with {{ photos }} receipt photo{{ "s" if photos != 1 }} (zip)</a></p>{% endif %}
+<p class="muted">Money in counts on the day it was paid, not the day it was invoiced. This link works until {{ until }} and always shows the latest records for these dates.</p>
+<p class="muted">Please don't pass this link on: anyone who has it can open these records.</p>
+{% endblock %}

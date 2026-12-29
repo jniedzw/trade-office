@@ -7,6 +7,7 @@ import re
 from zipfile import ZIP_STORED, ZipFile
 
 from openpyxl import Workbook
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Font
 
 from diary import to_uk
@@ -34,6 +35,20 @@ def uk_day(moment):
     return to_uk(moment).replace(tzinfo=None) if moment else None
 
 
+def add_row(sheet, row):
+    """Add a row, making sure words stay words.
+
+    Customers type some of these themselves on the request page. Anything starting with "=" would
+    become a live formula in Excel, and hidden control characters would stop the file being made.
+    """
+    sheet.append([ILLEGAL_CHARACTERS_RE.sub("", value) if isinstance(value, str) else value for value in row])
+    if not row:
+        return
+    for cell in sheet[sheet.max_row]:
+        if cell.data_type == "f":
+            cell.data_type = "s"
+
+
 def add_sheet(book, title, headings, rows, formats=None):
     """Add a sheet with bold headings that stay on screen, and one row per record.
 
@@ -45,7 +60,7 @@ def add_sheet(book, title, headings, rows, formats=None):
         cell.font = Font(bold=True)
     sheet.freeze_panes = "A2"
     for row in rows:
-        sheet.append(row)
+        add_row(sheet, row)
     for column, number_format in (formats or {}).items():
         for cell in list(sheet.iter_cols(min_col=column + 1, max_col=column + 1, min_row=2))[0]:
             cell.number_format = number_format
@@ -159,6 +174,93 @@ def add_quarters_sheet(book, invoices, expenses, quotes=()):
         ["Quarter", "From", "To", "Money in (invoices paid)", "Money out", "VAT on receipts", *CATEGORIES.values()],
         rows, {1: DAY, 2: DAY, **money_columns},
     )
+
+
+def make_accountant_export(records):
+    """Return the accountant's spreadsheet as bytes, from records_for() in accountant.py.
+
+    Only money in, money out and the totals. Customers' names are there to match payments to
+    invoices, but never their phone numbers, addresses or notes.
+    """
+    book = Workbook()
+    summary = book.active
+    summary.title = "Summary"
+    period, figures, photo_ids = records["period"], records["figures"], records["photo_ids"]
+    missing = len(records["expenses"]) - len(photo_ids)
+    lines = [
+        ["Business", records["business_name"]],
+        ["Period", period.name],
+        ["Dates", period.dates],
+        [],
+        ["Money in", pounds(figures["income_pence"])],
+        ["Money out", pounds(figures["spent_pence"])],
+        *([f"  {label}", pounds(pence)] for label, pence in figures["by_category"]),
+        ["VAT on receipts (included in money out)", pounds(figures["vat_pence"])],
+        [],
+        ["Expenses with no receipt photo", missing],
+        ["Money in counts on the day it was paid, not the day it was invoiced. Money out counts on the date on the receipt."],
+        [NOT_HMRC],
+    ]
+    for line in lines:
+        add_row(summary, line)
+    for label, value in summary.iter_rows(min_col=1, max_col=2):
+        label.font = Font(bold=label.value in ("Business", "Period", "Dates", "Money in", "Money out"))
+        if isinstance(value.value, Decimal):
+            value.number_format = MONEY
+    summary.column_dimensions["A"].width = 42
+    summary.column_dimensions["B"].width = 38
+
+    add_sheet(
+        book, "Money in", ["Date paid", "What", "Number", "Customer", "Amount", "Deposit already paid"],
+        [[uk_day(row["paid_at"]), row["what"], row["number"], row["customer"], pounds(row["pence"]),
+          pounds(row["deposit_pence"]) if row["deposit_pence"] else None] for row in records["payments"]],
+        {0: DAY, 4: MONEY, 5: MONEY},
+    )
+    add_sheet(
+        book, "Money out", ["Date", "Shop", "For", "Total", "VAT", "Receipt photo"],
+        [[expense.spent_on, expense.shop, CATEGORIES.get(expense.category, "Other"), pounds(expense.total_pence),
+          pounds(expense.vat_pence), receipt_file(expense) if expense.id in photo_ids else ""]
+         for expense in records["expenses"]],
+        {0: DAY, 3: MONEY, 4: MONEY},
+    )
+    # A whole year also gets each quarter's totals, since that's how they're sent to HMRC.
+    if quarter_for(period.start)[1] != period.end:
+        add_accountant_quarters(book, records)
+    buffer = BytesIO()
+    book.save(buffer)
+    return buffer.getvalue()
+
+
+def add_accountant_quarters(book, records):
+    """Add a sheet with each tax quarter's money in and out, for a whole year's records."""
+    rows, start = [], records["period"].start
+    while start < records["period"].end:
+        end = quarter_for(start)[1]
+        spent = [expense for expense in records["expenses"] if start <= expense.spent_on < end]
+        by_category = [sum(e.total_pence for e in spent if e.category == key) for key in CATEGORIES]
+        rows.append([
+            quarter_name(start), start, end - timedelta(days=1),
+            pounds(sum(row["pence"] for row in records["payments"] if start <= to_uk(row["paid_at"]).date() < end)),
+            pounds(sum(e.total_pence for e in spent)), pounds(sum(e.vat_pence for e in spent)),
+            *(pounds(pence) for pence in by_category),
+        ])
+        start = end
+    add_sheet(
+        book, "Tax quarters", ["Quarter", "From", "To", "Money in", "Money out", "VAT on receipts", *CATEGORIES.values()],
+        rows, {1: DAY, 2: DAY, **{column: MONEY for column in range(3, 6 + len(CATEGORIES))}},
+    )
+
+
+def write_receipts_zip(target, spreadsheet, spreadsheet_name, receipts):
+    """Write a zip of the spreadsheet and receipt photos into an open file.
+
+    receipts can be a generator of (expense, JPEG bytes), so a year of photos is never all
+    in memory at once.
+    """
+    with ZipFile(target, "w", ZIP_STORED) as bundle:
+        bundle.writestr(spreadsheet_name, spreadsheet)
+        for expense, data in receipts:
+            bundle.writestr(receipt_file(expense), data)
 
 
 def safe_name(text):

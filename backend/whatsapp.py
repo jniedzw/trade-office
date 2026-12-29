@@ -10,6 +10,7 @@ import time
 from datetime import date, timedelta
 from typing import NamedTuple
 
+import accountant
 import ai
 import expenses
 import export
@@ -126,7 +127,7 @@ from database import (
 from details_form import check_details
 from photos import clean_photo
 from followups import daytime, send_nudge
-from diary import calendar_days, day_name, uk_now, week_ahead, week_days, when
+from diary import calendar_days, day_name, to_uk, uk_now, week_ahead, week_days, when
 from menu import HELP_TEXT, MENU_GROUPS, command_for_title, group_text
 from quotes import (
     deposit_asked,
@@ -490,7 +491,7 @@ def is_new_command(command):
     to 1300"), so only messages that can't be an answer count as commands.
     """
     words = command.split()
-    if command in ("QUOTES", "INVOICE", "ALERTS ON", "ALERTS OFF", "PRICES", "HELP", "OWED", "PAID", "WEEK", "EXPORT", "PAGE", "DONE", "UNDO", "REMIND", "MONTH", "MONTH LAST", "SETUP", "TAX", "TAX LAST", "DUE"):
+    if command in ("QUOTES", "INVOICE", "ALERTS ON", "ALERTS OFF", "PRICES", "HELP", "OWED", "PAID", "WEEK", "EXPORT", "PAGE", "DONE", "UNDO", "REMIND", "MONTH", "MONTH LAST", "SETUP", "TAX", "TAX LAST", "DUE", "ACCOUNTANT", "ACCOUNTANT LAST", "ACCOUNTANT YEAR", "ACCOUNTANT LAST YEAR"):
         return True
     if words[:1] == ["MENU"]:
         return True
@@ -2220,6 +2221,37 @@ def tax_reply(client, details):
     return Reply(expenses.quarter_text(client.id, details, uk_now(now_utc()).date()))
 
 
+ACCOUNTANT_HELP = (
+    "For a private link to send your accountant, send ACCOUNTANT for this tax quarter, ACCOUNTANT LAST for last quarter, "
+    "ACCOUNTANT YEAR for this tax year, or ACCOUNTANT LAST YEAR for the one before."
+)
+
+
+def accountant_reply(client, details):
+    """Give them a private link to send their accountant, for a tax quarter or year."""
+    if not plan_includes(client.plan, "plus"):
+        return Reply(PLUS_ONLY_RECEIPTS)
+    today = uk_now(now_utc()).date()
+    period = accountant.period_from_words(details, today)
+    if period is None:
+        return Reply(ACCOUNTANT_HELP)
+    records = accountant.records_for(client, period)
+    if not accountant.has_records(records):
+        return Reply(f"There's no money in or out saved for {period.dates} yet.\n\n{ACCOUNTANT_HELP}")
+    if not settings.QUOTE_LINK_SECRET:
+        alert_james(client, "couldn't share with their accountant: QUOTE_LINK_SECRET isn't set.")
+        return Reply("Sorry, links aren't working right now. We've been told.")
+    share, figures = accountant.share_for(client.id, period), records["figures"]
+    so_far = ", so far" if period.end > today else ""
+    return Reply(
+        f"Forward this link to your accountant:\n{accountant.share_link(share)}\n\n"
+        f"It's your {period.name}{so_far}: {money(figures['income_pence'])} in, {money(figures['spent_pence'])} out, "
+        f"and {expenses.plural(len(records['photo_ids']), 'receipt photo')}. They don't need a login, and they won't see your "
+        f"customers' phone numbers, addresses or your notes.\n\n"
+        f"It works until {uk_date(to_uk(share.expires_at))}. To turn it off sooner, send PAGE, then tap Money and For your accountant."
+    )
+
+
 # Yearly checks (Pro Plus), like gas safety checks. yearly.py has the rules.
 
 # Every job but a cancelled one can be a yearly one: usually it's already done.
@@ -2547,6 +2579,7 @@ COMMANDS = {
     "EXPENSE": lambda client, rest: expense_reply(client, rest),
     "RECEIPT": lambda client, rest: receipt_reply(client, rest),
     "TAX": lambda client, rest: tax_reply(client, rest),
+    "ACCOUNTANT": lambda client, rest: accountant_reply(client, rest),
     "YEARLY": lambda client, rest: yearly_reply(client, rest),
     "DUE": lambda client, rest: due_reply(client, rest),
     "REQUESTS": lambda client, rest: requests_reply(client, rest),

@@ -305,6 +305,26 @@ class ReceiptPhoto(SQLModel, table=True):
     time: datetime = Field(default_factory=now_utc)
 
 
+class AccountantShare(SQLModel, table=True):
+    """A private link that lets a Pro Plus client's accountant see one tax quarter or year.
+
+    Turning a link off deletes its row, which stops it working straight away.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    client_id: int = Field(foreign_key="client.id", index=True)
+    # Random, and part of the address. Not the id, because SQLite can use a deleted row's id again,
+    # and an old link must never open somebody else's records.
+    code: str = Field(unique=True, index=True)
+    # From start up to (not including) end.
+    start: date
+    end: date
+    time: datetime = Field(default_factory=now_utc)
+    expires_at: datetime
+    # The last time a file was downloaded through it, so the tradesperson can see it arrived.
+    downloaded_at: datetime | None = None
+
+
 class YearlyCheck(SQLModel, table=True):
     """A job that comes round every year, like a gas safety check, so Jack can offer a reminder (Pro Plus).
 

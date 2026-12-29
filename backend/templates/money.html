@@ -34,6 +34,8 @@
     {% for label, pence in spending.figures.by_category %}<span class="line">{{ label }}: {{ money(pence) }}</span>{% endfor %}
     <span class="line muted">{{ spending.not_hmrc }}</span>
   </div>
+  <a class="card row-link" href="/accountant">{{ icon("send") }}
+    <span class="grow"><strong>For your accountant</strong><span class="where">Share a tax quarter or year with a private link</span></span>{{ icon("chevron-right") }}</a>
   {% if spending.rows %}
   <div class="card flush has-menus">
     <div class="inv-head" aria-hidden="true"><span>Shop</span><span>For</span><span class="r">Amount</span><span>VAT</span><span></span></div>
@@ -184,6 +186,11 @@
   <h3>Nobody owes you anything</h3>
   <p>Invoices show here until they're paid. Make one from a final quote with Create invoice.</p>
 </div>
+{% endif %}
+
+{% if spending and show != "expenses" %}
+<a class="card row-link" href="/accountant">{{ icon("send") }}
+  <span class="grow"><strong>For your accountant</strong><span class="where">Share a tax quarter or year with a private link</span></span>{{ icon("chevron-right") }}</a>
 {% endif %}
 
 <p class="page-foot"><a class="btn light auto" href="/download">{{ icon("download") }}Download all my data</a></p>

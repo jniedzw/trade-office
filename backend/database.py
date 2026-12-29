@@ -40,6 +40,7 @@ ADMIN_SESSION_HOURS = 12
 from quotes import deposit_asked, left_to_pay
 from models import (  # noqa: F401  (kept here so `from database import Job` still works)
     Misunderstood,
+    AccountantShare,
     AdminLogin,
     AiCall,
     Backup,
@@ -633,14 +634,11 @@ def everything_for(client_id):
         ).all()
         customers = session.exec(select(Customer).where(Customer.client_id == client_id).order_by(Customer.name)).all()
         photo_job_ids = session.exec(select(JobPhoto.job_id).where(JobPhoto.client_id == client_id)).all()
-        receipt_ids = session.exec(
-            select(ReceiptPhoto.expense_id).where(ReceiptPhoto.client_id == client_id, ReceiptPhoto.expense_id != None)  # noqa: E711
-        ).all()
         requests = session.exec(select(JobRequest.job_id, JobRequest.details).where(JobRequest.client_id == client_id)).all()
     return {
         "jobs": jobs, "quotes": quotes, "invoices": invoices, "prices": get_prices(client_id),
         "customers": customers, "photo_counts": Counter(photo_job_ids),
-        "expenses": expenses_for(client_id), "receipt_ids": set(receipt_ids),
+        "expenses": expenses_for(client_id), "receipt_ids": expenses_with_photos(client_id),
         # What each customer wrote on the request page, by the job it became.
         "requests": {job_id: details for job_id, details in requests},
     }
@@ -1623,6 +1621,14 @@ def receipt_photo_for(client_id, expense_id):
         ).first()
 
 
+def expenses_with_photos(client_id):
+    """Return the IDs of a client's expenses that have a receipt photo, without loading the photos."""
+    with Session(engine) as session:
+        return set(session.exec(
+            select(ReceiptPhoto.expense_id).where(ReceiptPhoto.client_id == client_id, ReceiptPhoto.expense_id != None)  # noqa: E711
+        ).all())
+
+
 def receipt_photos_for(client_id):
     """Return every saved receipt photo of a client as (expense, JPEG bytes), oldest first."""
     with Session(engine) as session:
@@ -1683,6 +1689,53 @@ def paid_invoices_between(client_id, start, end):
             .where(Invoice.paid_at >= start, Invoice.paid_at < end)
             .order_by(Invoice.paid_at)
         ).all()
+
+
+# Private links for a client's accountant (Pro Plus). accountant.py has the rest.
+
+
+def add_accountant_share(client_id, start, end, expires_at):
+    """Save a new link for the accountant, and return it."""
+    with Session(engine) as session:
+        # Whole seconds, because the link's own expiry time is in whole seconds and the two must match.
+        share = AccountantShare(client_id=client_id, code=secrets.token_urlsafe(12), start=start, end=end,
+                                expires_at=expires_at.replace(microsecond=0))
+        session.add(share)
+        session.commit()
+        session.refresh(share)
+        return share
+
+
+def accountant_shares(client_id, working_at):
+    """Return a client's links that will still work at this time, newest first."""
+    with Session(engine) as session:
+        return session.exec(
+            select(AccountantShare).where(AccountantShare.client_id == client_id, AccountantShare.expires_at > working_at)
+            .order_by(AccountantShare.id.desc())
+        ).all()
+
+
+def get_accountant_share(code):
+    """Return the link with this code, or None if it's been turned off or never existed."""
+    with Session(engine) as session:
+        return session.exec(select(AccountantShare).where(AccountantShare.code == code)).first()
+
+
+def mark_share_downloaded(share_id):
+    """Note that the accountant has just downloaded something."""
+    with Session(engine) as session:
+        session.exec(update(AccountantShare).where(AccountantShare.id == share_id).values(downloaded_at=now_utc()))
+        session.commit()
+
+
+def remove_accountant_share(client_id, share_id):
+    """Turn off one of this client's links. Return True if it was theirs and it went."""
+    with Session(engine) as session:
+        gone = session.exec(
+            delete(AccountantShare).where(AccountantShare.id == share_id, AccountantShare.client_id == client_id)
+        ).rowcount
+        session.commit()
+        return gone > 0
 
 
 # Yearly checks, like gas safety checks (Pro Plus). yearly.py has the rest.
@@ -2078,6 +2131,7 @@ def delete_expired(now):
         ("loginlink", LoginLink, LoginLink.expires_at < now),
         ("websession", WebSession, WebSession.expires_at < now),
         ("adminlogin", AdminLogin, AdminLogin.expires_at < now),
+        ("accountantshare", AccountantShare, AccountantShare.expires_at < now),
         ("pendingquestion", PendingQuestion, PendingQuestion.time < now - timedelta(hours=QUESTION_HOURS)),
         ("undostep", UndoStep, UndoStep.time < now - timedelta(hours=UNDO_HOURS)),
         ("heldphoto", HeldPhoto, HeldPhoto.time < now - timedelta(hours=1)),

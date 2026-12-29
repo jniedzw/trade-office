@@ -221,5 +221,5 @@ def quarter_text(client_id, details, today):
     lines += [f"- {label}: {money(pence)}" for label, pence in figures["by_category"]]
     if figures["vat_pence"]:
         lines.append(f"VAT on those receipts: {money(figures['vat_pence'])}")
-    lines += ["", NOT_HMRC, "Send EXPORT for every receipt in a spreadsheet for your accountant."]
+    lines += ["", NOT_HMRC, "Send ACCOUNTANT for a private link to share with your accountant."]
     return "\n".join(lines)
