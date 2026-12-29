@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}For your accountant · {{ client.business_name }}{% endblock %}
+{% block content %}
+{# Pick a tax quarter or year, check the totals, then share it with a private link. #}
+<p><a href="/money">{{ icon("chevron-left", 16) }}Money</a></p>
+<h1>For your accountant</h1>
+<p class="muted">Money in, money out and your receipts, ready to send. Your accountant won't see your customers' phone numbers, addresses or your notes.</p>
+
+<form method="get" action="/accountant" class="field" style="margin-bottom: var(--s4)">
+  <label for="period">Which dates?</label>
+  <div class="row">
+    <select id="period" name="period" onchange="this.form.submit()">
+      <optgroup label="Tax quarters">
+        {% for option in quarters %}<option value="{{ option.key }}"{% if option.key == chosen.key %} selected{% endif %}>{{ option.name }}{% if loop.first %}, so far{% endif %}</option>
+        {% endfor %}
+      </optgroup>
+      <optgroup label="Whole tax years">
+        {% for option in years %}<option value="{{ option.key }}"{% if option.key == chosen.key %} selected{% endif %}>{{ option.name }}{% if loop.first %}, so far{% endif %}</option>
+        {% endfor %}
+      </optgroup>
+    </select>
+    <noscript><button type="submit" class="small light">Show</button></noscript>
+  </div>
+</form>
+
+{% with period = chosen %}{% include "accountant_figures.html" %}{% endwith %}
+
+{% if anything %}
+<form method="post" action="/accountant/share"><input type="hidden" name="period" value="{{ chosen.key }}">
+  <button type="submit">{{ icon("send") }}Share with my accountant</button></form>
+<p class="hint">Makes a private link to send them. They don't need a login. It works for 30 days, always shows the latest, and you can turn it off any time.</p>
+<div class="button-row">
+  <a class="btn light auto" href="/accountant/records.xlsx?period={{ chosen.key }}">{{ icon("download") }}Spreadsheet</a>
+  {% if photos %}<a class="btn light auto" href="/accountant/records.zip?period={{ chosen.key }}">{{ icon("download") }}With {{ photos }} receipt photo{{ "s" if photos != 1 }}</a>{% endif %}
+</div>
+{% else %}
+<div class="card empty">
+  <div class="empty-icon">{{ icon("invoice", 24) }}</div>
+  <h3>Nothing saved for these dates</h3>
+  <p>Invoices marked as paid and receipts you send Jack show here.</p>
+</div>
+{% endif %}
+
+{% if shares %}
+<h2 id="links">Links that work now</h2>
+{% for share in shares %}
+<div class="card">
+  <h3 style="margin: 0">{{ share.period.name }}</h3>
+  <p class="muted" style="margin: 0 0 var(--s3)">Works until {{ share.until }}. {% if share.downloaded %}Last downloaded on {{ share.downloaded }}.{% else %}Not downloaded yet.{% endif %}</p>
+  <div class="copy-box"><input type="text" readonly value="{{ share.link }}" aria-label="Link for {{ share.period.name }}" data-copy-from="link-{{ share.id }}">
+    <button type="button" data-copy="link-{{ share.id }}">Copy</button></div>
+  {% set words = "Here are my records for " ~ share.period.dates ~ ": " ~ share.link %}
+  <div class="button-row">
+    <a class="btn light auto" href="https://wa.me/?text={{ words | urlencode }}" target="_blank" rel="noopener noreferrer">{{ icon("send", 18) }}WhatsApp</a>
+    <a class="btn light auto" href="mailto:?subject={{ ('Records from ' ~ client.business_name) | urlencode }}&amp;body={{ words | urlencode }}">Email</a>
+    <form method="post" action="/accountant/{{ share.id }}/off" data-confirm="Turn this link off? Your accountant won't be able to open it any more.">
+      <input type="hidden" name="period" value="{{ chosen.key }}"><button type="submit" class="light auto">Turn off</button></form>
+  </div>
+</div>
+{% endfor %}
+<p class="hint">Anyone with a link can open it, so only send it to your accountant.</p>
+<script>
+  // The Copy buttons. If the browser won't copy, the text is selected so they can do it by hand.
+  for (const button of document.querySelectorAll("[data-copy]")) {
+    button.addEventListener("click", async () => {
+      const box = document.querySelector(`[data-copy-from="${button.dataset.copy}"]`);
+      box.select();
+      try { await navigator.clipboard.writeText(box.value); button.textContent = "Copied"; } catch { button.textContent = "Selected"; }
+      setTimeout(() => { button.textContent = "Copy"; }, 2500);
+    });
+  }
+</script>
+{% endif %}
+{% endblock %}

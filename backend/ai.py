@@ -134,6 +134,8 @@ Commands, with examples:
 - EXPENSE: save something they bought for the business, with the shop, amount and what it's for.
   "EXPENSE Screwfix 42.50 materials" ("spent 42.50 at screwfix on materials")
 - TAX: their money in and out for this tax quarter, or the last one. "TAX" or "TAX LAST"
+- ACCOUNTANT: a private link to their records, to send to their accountant. "ACCOUNTANT" for this tax quarter,
+  "ACCOUNTANT LAST" for last quarter, "ACCOUNTANT YEAR" for this tax year, "ACCOUNTANT LAST YEAR" for the one before.
 - YEARLY: a job comes round every year, like a gas safety check, boiler service or EICR.
   "YEARLY J4 gas" or "YEARLY Mrs Jones boiler". Only add OK if they say the customer agreed to a reminder.
 - DUE: which yearly checks are due soon. "DUE"
@@ -662,7 +664,7 @@ def read_booking(message, now_uk):
 ROUTABLE = {
     "LOG", "QUOTE", "BOOK", "MOVE", "CANCEL", "DONE", "WEEK", "OWED", "PAID", "REMIND", "CALL", "PHONE", "ADDRESS", "CUSTOMERS", "JOB", "NOTE", "SEND",
     "FINAL", "INVOICE", "CHANGE", "PRICE", "PRICES", "MARKUP", "UNDO", "PAGE", "EXPORT", "EXPENSE", "TAX",
-    "YEARLY", "DUE", "REQUESTS", "DEPOSIT",
+    "ACCOUNTANT", "YEARLY", "DUE", "REQUESTS", "DEPOSIT",
 }
 
 

@@ -1,0 +1,11 @@
+{# A period's totals, the same for the tradesperson and their accountant. #}
+<div class="card money-summary">
+  <span class="label">{{ period.name }}{% if so_far %}, so far{% endif %}</span>
+  <span class="line">{{ period.dates }}</span>
+  <span class="paid-line">Money in <strong class="num">{{ money(figures.income_pence) }}</strong></span>
+  <span class="paid-line">Money out <strong class="num">{{ money(figures.spent_pence) }}</strong></span>
+  {% for label, pence in figures.by_category %}<span class="line">{{ label }}: {{ money(pence) }}</span>{% endfor %}
+  {% if figures.vat_pence %}<span class="line">VAT on receipts: {{ money(figures.vat_pence) }}</span>{% endif %}
+  {% if missing %}<span class="line">{{ missing }} expense{{ "s have" if missing != 1 else " has" }} no receipt photo</span>{% endif %}
+  <span class="line muted">{{ not_hmrc }}</span>
+</div>

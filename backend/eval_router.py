@@ -43,6 +43,11 @@ CASES = [
     ("spent 42.50 at screwfix on materials", "EXPENSE", "42.50"),
     ("filled the van up at shell, 62.17", "EXPENSE", "62.17"),
     ("hows my tax looking this quarter", "TAX", None),
+    # Records for their accountant. The accountant paying, or being paid, is something else.
+    ("send my stuff to my accountant", "ACCOUNTANT", None),
+    ("my accountant wants last quarters receipts", "ACCOUNTANT", "last"),
+    ("need everything for the accountant for last tax year", "ACCOUNTANT", "year"),
+    ("paid my accountant 250", "EXPENSE", "250"),
     ("thanks mate that's great", None, None),
     ("what's the weather like", None, None),
     # Their "Request a visit" page.

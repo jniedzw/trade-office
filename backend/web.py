@@ -115,6 +115,7 @@ templates.env.globals["invoice_label"] = invoice_label
 PROBLEM_FLASHES = frozenset({
     "need_name", "bad_phone", "same_name", "job_limit", "cost_bad", "no_price", "quote_failed", "quote_limit", "no_mobile",
     "not_sent", "customer_not_told", "deposit_bad", "deposit_kept", "invoice_no_mobile", "reminded_recently", "no_address", "no_details", "nothing", "bad_day", "has_invoices", "photo_bad", "photos_full",
+    "accountant_failed",
 })
 templates.env.globals["PROBLEM_FLASHES"] = PROBLEM_FLASHES
 
@@ -145,6 +146,9 @@ def flash_for(request):
         "photos_added": f"{number} photo{'' if number == 1 else 's'} added.",
         "photo_deleted": "Photo deleted.",
         "expense_deleted": "Expense deleted.",
+        "accountant_link": "Your link is ready. Send it to your accountant below.",
+        "accountant_off": "That link is off. It won't open any more.",
+        "accountant_failed": "There's nothing to share for those dates yet, or links aren't working right now.",
         "yearly_saved": "Yearly reminder saved. Jack will ask you about a month before it's due.",
         "yearly_off": "No yearly reminder for this job.",
         "photo_bad": "That photo didn't work. Try a JPG or PNG from your camera.",
