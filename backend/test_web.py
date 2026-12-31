@@ -795,6 +795,28 @@ def test_money_puts_the_most_overdue_first_with_its_due_date(monkeypatch, tmp_pa
     assert f"Due {due.day} {due:%b %Y}" in text
 
 
+def test_money_says_once_when_everything_is_overdue(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    for name in ("Mrs Jones", "Mr Smith"):
+        invoice = database.save_invoice(1, database.save_quote(1, name, "Work", "WK", 10000), "12 Test Road")
+        age_invoice(invoice.id, 20)
+
+    text = client.get("/money", headers=as_cookie(log_in())).text
+
+    assert "All of it is overdue" in text and "£200.00 of it is overdue" not in text
+    # One tag each, not "Overdue" and the days as well.
+    for row in text.split('<li class="inv">')[1:3]:
+        assert row.count("overdue</span>") == 1 and "6 days overdue" in row
+
+
+def test_settings_show_how_many_prices_are_saved(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+    assert "None saved yet" in client.get("/settings", headers=cookie).text
+    client.post("/prices/save", data={"name": "Boiler service", "price": "85"}, headers=cookie)
+    assert "1 saved" in client.get("/settings", headers=cookie).text
+
+
 def test_money_has_one_main_button_per_invoice(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
     database.save_invoice(1, database.save_quote(1, "Mrs Jones", "Work", "WK", 10000), "12 Test Road")
@@ -1068,6 +1090,7 @@ def test_settings_hide_the_bank_details_until_change_is_tapped(monkeypatch, tmp_
 
     # Nothing saved yet: every section is open to fill in, and the bank box is there to type in.
     first = client.get("/settings", headers=cookie).text
+    assert 'class="save-bar dirty"' in first and "Not saved yet" in first
     assert first.count('<details class="fold stack" open>') == 5 and "•••• " not in first
     assert '<textarea id="bank_details" name="bank_details" rows="4" required>' in first
 

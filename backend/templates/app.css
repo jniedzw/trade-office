@@ -185,13 +185,13 @@ button.small, .btn.small { width: auto; padding: 8px 14px; font-size: .875rem; }
 /* A page's own New button: only on computers, because on phones the + is always there */
 @media (max-width: 1023px) { body.app .desk-only { display: none; } }
 /* On My page, buttons in lists are light, so a page of them isn't a wall of orange. */
-body.app button.small, body.app .btn.small { background: #fff; color: var(--accent-strong); border-color: var(--accent-line); border-radius: var(--pill); }
-body.app button.small:hover, body.app .btn.small:hover { background: var(--accent-soft); }
+:is(body.app, body.firm) button.small, :is(body.app, body.firm) .btn.small { background: #fff; color: var(--accent-strong); border-color: var(--accent-line); border-radius: var(--pill); }
+:is(body.app, body.firm) button.small:hover, :is(body.app, body.firm) .btn.small:hover { background: var(--accent-soft); }
 /* The one to tap next, where a row has more than one button */
-body.app button.small.main, body.app .btn.small.main { background: var(--accent-strong); color: #fff; border-color: var(--accent-strong); }
-body.app button.small.main:hover, body.app .btn.small.main:hover { background: var(--accent-hover); }
-body.app button.small.light, body.app .btn.small.light { color: var(--text); border-color: var(--line-strong); }
-body.app button.small.light:hover, body.app .btn.small.light:hover { background: var(--soft); }
+:is(body.app, body.firm) button.small.main, :is(body.app, body.firm) .btn.small.main { background: var(--accent-strong); color: #fff; border-color: var(--accent-strong); }
+:is(body.app, body.firm) button.small.main:hover, :is(body.app, body.firm) .btn.small.main:hover { background: var(--accent-hover); }
+:is(body.app, body.firm) button.small.light, :is(body.app, body.firm) .btn.small.light { color: var(--text); border-color: var(--line-strong); }
+:is(body.app, body.firm) button.small.light:hover, :is(body.app, body.firm) .btn.small.light:hover { background: var(--soft); }
 form.inline { display: inline; margin: 0; }
 .button-row { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
 .button-row > * { margin: 0; }
@@ -268,8 +268,8 @@ a.stat:hover { border-color: var(--line-strong); }
 .empty > :last-child { margin-bottom: 0; }
 
 /* Sections and their headings */
-body.app h2 { font-size: 1.0625rem; font-weight: 700; color: var(--text); margin: var(--s6) 0 var(--s2); }
-body.app h2 .hint { text-transform: none; letter-spacing: 0; }
+:is(body.app, body.firm) h2 { font-size: 1.0625rem; font-weight: 700; color: var(--text); margin: var(--s6) 0 var(--s2); }
+:is(body.app, body.firm) h2 .hint { text-transform: none; letter-spacing: 0; }
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); margin: var(--s6) 0 var(--s2); }
 .section-head h2 { margin: 0 !important; }
 .section-head a { font-size: .875rem; font-weight: 600; text-decoration: none; min-height: var(--tap); display: inline-flex; align-items: center; }
@@ -399,6 +399,7 @@ details.fold > form, details.fold > div { padding: 0 var(--s4) var(--s4); }
 }
 body.app form.card > button[type=submit], body.app details form > button[type=submit] { width: auto; }
 body.app form.card > .fields + button[type=submit] { margin-top: var(--s5); }
+@media (max-width: 600px) { body.app form.card:not(.row) > button[type=submit] { width: 100%; } }
 
 /* A small menu behind a "More" button */
 .menu { position: relative; display: inline-block; }
@@ -536,7 +537,7 @@ body.app .job-group:first-child h2 { margin-top: var(--s3); }
 @media (max-width: 480px) { .inv .acts > form .icon { display: none; } .inv .acts > form button { padding-inline: 8px; } }
 @media (max-width: 360px) { .inv .acts > form button { padding-inline: 2px; font-size: .78rem; } .inv .acts > form { min-width: 0; } }
 /* One with nothing left to do, like a paid invoice: its buttons go beside it, not under it */
-@media (max-width: 1023px) {
+@media (max-width: 1199px) {
   .inv.slim .ref, .inv.slim .status { grid-column: 1; }
   .inv.slim .acts { grid-column: 2; grid-row: 2 / 4; align-self: center; justify-content: flex-end; margin: var(--s1) 0 0; }
 }
@@ -546,8 +547,9 @@ body.app .job-group:first-child h2 { margin-top: var(--s3); }
 .inv .when::before { content: "· "; }
 .card.has-menus { overflow: visible; }
 .page-foot { margin: var(--s6) 0 0; text-align: center; }
-@media (min-width: 1024px) {
-  .inv-head, .inv { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, .8fr) minmax(0, 1.4fr) 330px; align-items: center; gap: var(--s3); }
+/* A table once there's room for every column and its buttons */
+@media (min-width: 1200px) {
+  .inv-head, .inv { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(96px, .6fr) minmax(154px, 1fr) 318px; align-items: center; gap: var(--s3); }
   .inv-head { display: grid; padding: var(--s2) var(--s4); border-bottom: 1px solid var(--line); font-size: .75rem; font-weight: 700;
     text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
   .inv-head .r { text-align: right; }
@@ -557,6 +559,8 @@ body.app .job-group:first-child h2 { margin-top: var(--s3); }
   .inv .when::before { content: none; }
   .inv .acts { justify-content: flex-end; }
   .inv .acts > form, .inv .acts > a { flex: 0 1 auto; }
+  .inv .acts > form .icon { display: none; }
+  .inv .amount { white-space: nowrap; }
 }
 
 /* Customers */
@@ -641,6 +645,8 @@ body.app .profile-about h2 { margin-top: 0; }
 p.hint { font-size: .875rem; margin: var(--s2) 0 var(--s3); }
 .nowrap { white-space: nowrap; }
 
+/* A plain summary that's still easy to tap */
+summary.tap { padding: 10px 0; }
 /* Settings: a list of parts that fold open, in one card */
 .fold-list { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); margin-bottom: var(--s4); }
 .fold-list > details.fold { margin: 0; border: 0; border-radius: 0; box-shadow: none; background: none; }
@@ -648,6 +654,7 @@ p.hint { font-size: .875rem; margin: var(--s2) 0 var(--s3); }
 .fold-list > * + *, .fold-list > details.fold + details.fold { border-top: 1px solid var(--line); }
 .fold-list > details.fold > form, .fold-list > details.fold > div { padding-top: var(--s2); }
 .fold-list .row-link strong { font-weight: 600; }
+.fold-list .row-link > .icon:last-child { margin-right: -6px; }
 .fold-list .row-link .peek { display: block; font-size: .875rem; color: var(--muted); }
 @media (min-width: 768px) { .fold-list .row-link .peek { display: inline; margin-left: var(--s3); } }
 /* Save changes comes up when something's changed, and stays in reach while the form is on screen */
@@ -659,7 +666,7 @@ p.hint { font-size: .875rem; margin: var(--s2) 0 var(--s3); }
 .save-bar .unsaved { display: inline-flex; align-items: center; gap: 6px; font-size: .875rem; color: var(--awaiting-text); font-weight: 600; }
 @media (min-width: 1024px) { .save-bar { bottom: var(--s4); } .save-bar button { flex: none; width: auto; min-width: 200px; margin-left: auto; } }
 /* On or off, as a switch with the word beside it. The whole thing is one button. */
-body.app .toggle { flex: none; display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--s2); width: 106px; min-height: var(--tap); padding: 0;
+:is(body.app, body.firm) .toggle { flex: none; display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--s2); width: 106px; min-height: var(--tap); padding: 0;
   border: 0; border-radius: var(--pill); background: none; color: var(--muted); font-size: .875rem; }
 .toggle.on .state { color: var(--paid-text); }
 .toggle .track { position: relative; flex: none; width: 48px; height: 28px; border-radius: 14px; background: #94A3B8; transition: background-color var(--fast); }
@@ -757,7 +764,7 @@ details.fold.danger-fold > summary, details.fold.danger-fold > summary > .icon {
 .new-link { border-left: 4px solid var(--paid); }
 .new-link h3 { color: var(--paid-text); }
 .form-title { display: block; }
-body.app h2 .count { margin-left: var(--s1); }
+:is(body.app, body.firm) h2 .count { margin-left: var(--s1); }
 .add-from-form { margin: 0 0 var(--s3); padding: var(--s3); background: var(--soft); border-radius: var(--radius-sm); }
 .add-from-form label { display: block; font-size: .9375rem; }
 .answers { display: grid; grid-template-columns: minmax(8rem, 14rem) 1fr; gap: 6px 16px; margin: var(--s3) 0; padding-top: var(--s3);
@@ -892,8 +899,10 @@ body.request .photo-pick { margin: 0; position: relative; display: flex; align-i
 .copy-box button { width: auto; flex: none; }
 
 /* Accountants' pages: one column, a bit wider than a customer's page */
-body.firm main { max-width: 760px; }
-body.firm header { display: flex; align-items: center; gap: var(--s2); }
+body.firm main { max-width: 860px; }
+body.firm main { padding-bottom: calc(env(safe-area-inset-bottom) + var(--s8)); }
+body.firm header { display: flex; align-items: center; gap: var(--s2); min-height: calc(var(--head-h) + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) var(--s4) 0; }
 body.firm header .business { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 body.firm header form { margin: 0; }
 body.firm header button { width: auto; min-height: var(--tap); padding: 0 var(--s2); background: none; border: 0; box-shadow: none; color: inherit; font-weight: 600; }
@@ -906,6 +915,25 @@ body.firm header a.wordmark { text-decoration: none; }
 .login-more button { width: auto; }
 .login-more a { display: inline-flex; align-items: center; min-height: var(--tap); }
 body.firm .period { margin-bottom: var(--s4); }
+.period .row { width: 100%; }
+/* The dates and the download on one row */
+.firm-bar { display: flex; align-items: flex-end; gap: var(--s2); }
+.firm-bar .period { flex: 1; min-width: 0; max-width: 420px; }
+.firm-bar .btn { margin-bottom: var(--s4); }
+.downloads { margin-bottom: var(--s4); }
+@media (max-width: 480px) { .downloads .btn { flex: 1 1 auto; padding-inline: var(--s3); } }
+/* Amounts by what they were for: a list on phones, side by side on computers */
+.split { display: grid; gap: 2px var(--s6); margin: var(--s1) 0 0; }
+.split div { display: flex; justify-content: space-between; gap: var(--s3); font-size: .9375rem; }
+.split dt { color: var(--muted); }
+.split dd { margin: 0; font-weight: 600; }
+@media (min-width: 768px) { .split { grid-template-columns: 1fr 1fr; } }
+.photo-gap { display: flex; align-items: center; gap: 6px; color: var(--awaiting-text); font-size: .9375rem; font-weight: 600; }
+/* A receipt: its photo beside its details when there's room */
+@media (min-width: 768px) {
+  .receipt-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s5); align-items: start; }
+  .receipt-body .shot { position: sticky; top: var(--s4); }
+}
 body.firm .card.needs { padding: 0; overflow: hidden; }
 body.firm .badge { white-space: nowrap; }
 .receipt summary .what { flex: 1; min-width: 0; }
@@ -913,7 +941,7 @@ body.firm .badge { white-space: nowrap; }
 body.firm .field { margin-bottom: var(--s4); }
 body.firm .fields { margin-bottom: var(--s4); }
 body.firm .fields .field { margin-bottom: 0; }
-body.firm details.fold > div > form + form { margin-top: var(--s4); }
+body.firm details.fold > div > form + form, .receipt-forms form + form { margin-top: var(--s4); }
 body.firm h2 .count { font-weight: 400; color: var(--muted); margin-left: var(--s1); }
 details.receipt > summary .peek { display: block; white-space: normal; }
 details.receipt > summary::after { margin-left: 0; }

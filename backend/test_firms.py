@@ -739,3 +739,15 @@ def test_the_reminder_template_starts_and_ends_with_words():
     # Each button sends something Jack understands.
     words = {firm_chat.words_of(button["id"]) for button in create_button_templates.RECEIPTS["actions"]}
     assert words <= firm_chat.DONE | firm_chat.STOP
+
+
+def test_the_home_page_says_how_many_to_look_at_and_finds_people_once_there_are_many(setup):
+    join(setup.firm)
+    text = get("/firm", setup.firm).text
+    # They've joined but not sent anything, so they need a look.
+    assert "1 of 1 to look at" in text and 'id="find"' not in text
+    firms.change_firm(setup.other.id, free_seats=9)
+    other = next(firm for firm in firms.all_firms() if firm.id == setup.other.id)
+    for number in range(9):
+        firms.add_firm_client(other, f"Client {number}")
+    assert 'id="find"' in get("/firm", setup.other).text

@@ -2,9 +2,11 @@
 {% block title %}For your accountant · {{ client.business_name }}{% endblock %}
 {% block content %}
 {# Pick a tax quarter or year, check the totals, then share it with a private link. #}
-<p><a href="/money">{{ icon("chevron-left", 16) }}Money</a></p>
-<h1>For your accountant</h1>
-<p class="muted">Money in, money out and your receipts, ready to send. Your accountant won't see your customers' phone numbers, addresses or your notes.</p>
+<a class="back" href="/money">{{ icon("chevron-left") }}Money</a>
+<div class="page-head"><div>
+  <h1>For your accountant</h1>
+  <p class="sub">They won't see your customers' phone numbers, addresses or your notes.</p>
+</div></div>
 
 <form method="get" action="/accountant" class="field" style="margin-bottom: var(--s4)">
   <label for="period">Which dates?</label>
@@ -27,7 +29,7 @@
 
 {% if anything %}
 <form method="post" action="/accountant/share"><input type="hidden" name="period" value="{{ chosen.key }}">
-  <button type="submit">{{ icon("send") }}Share with my accountant</button></form>
+  <button type="submit" class="share">{{ icon("send") }}Share with my accountant</button></form>
 <p class="hint">Makes a private link to send them. They don't need a login. It works for 30 days, always shows the latest, and you can turn it off any time.</p>
 <div class="button-row">
   <a class="btn light auto" href="/accountant/records.xlsx?period={{ chosen.key }}">{{ icon("download") }}Spreadsheet</a>

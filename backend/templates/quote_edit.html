@@ -2,25 +2,16 @@
 {% block title %}Quote for {{ quote.customer_name }} · {{ client.business_name }}{% endblock %}
 {% block content %}
 {# One quote: a summary with the next step at the top, then parts that open when tapped. #}
-<style>
-  .quote-total { font-size: 2rem; font-weight: 700; margin: 10px 0 2px; }
-  .head-buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
-  .head-buttons > * { flex: 1 1 40%; margin: 0; }
-  .head-buttons button { width: 100%; padding: 12px; }
-  .cost-form { display: grid; grid-template-columns: 1fr 6.5rem; gap: 8px; }
-  .cost-form .wide { grid-column: 1 / -1; }
-  .sub { font-size: .8rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin: 14px 0 6px; }
-</style>
 {% set did = request.query_params.get("did", "") %}
 {% set draft = quote.status == "draft" %}
 
-{% if customer_id %}<p><a href="/customers/{{ customer_id }}" class="muted">← {{ quote.customer_name }}</a></p>{% endif %}
+{% if customer_id %}<a class="back" href="/customers/{{ customer_id }}">{{ icon("chevron-left") }}{{ quote.customer_name }}</a>{% endif %}
 
 <div class="card">
   <div class="money-line">
-    <span><strong style="font-size:1.15rem">{{ quote.title }}</strong><br>
-      <span class="muted">For {{ quote.customer_name }}</span></span>
-    {% if quote.sent_at and not draft %}<span class="badge awaiting">Sent</span>{% elif draft %}<span class="badge draft">Not finished</span>{% else %}<span class="badge draft">Ready to send</span>{% endif %}
+    <div><h1 class="head-title">{{ quote.title }}</h1>
+      <span class="muted">For {{ quote.customer_name }}</span></div>
+    {% if quote.sent_at and not draft %}<span class="badge awaiting">{{ icon("clock", 14) }}Sent</span>{% elif draft %}<span class="badge draft">Not finished</span>{% else %}<span class="badge draft">Ready to send</span>{% endif %}
   </div>
   <p class="quote-total">{{ money(quote.total_pence) if quote.total_pence else "No price yet" }}</p>
   {% if draft and not quote.total_pence %}<p class="muted" style="margin:0">Add a cost below to price it.</p>{% endif %}
@@ -41,7 +32,7 @@
       <a href="{{ pdf_link('/my/quotes/%d.pdf' % quote.id, quote_label(quote.number)) }}"><button type="button" class="light">View PDF</button></a>
     {% endif %}
   </div>
-  {% if not draft %}<p class="hint muted" style="font-size:.8rem; margin:10px 0 0">Changing it makes it a draft again, so you check it before it goes out.</p>{% endif %}
+  {% if not draft %}<p class="hint" style="margin-bottom:0">Changing it makes it a draft again, so you check it before it goes out.</p>{% endif %}
 </div>
 
 <details class="fold"{% if did == "cost_removed" %} open{% endif %}>
@@ -93,7 +84,7 @@
       </div>
       <button type="submit" style="margin-top:10px">Add cost</button>
     </form>
-    {% if not prices %}<p class="hint muted" style="font-size:.8rem">Tip: <a href="/prices">save your usual prices</a> and they'll show here to tap.</p>{% endif %}
+    {% if not prices %}<p class="hint">Tip: <a href="/prices">save your usual prices</a> and they'll show here to tap.</p>{% endif %}
   </div>
 </details>
 

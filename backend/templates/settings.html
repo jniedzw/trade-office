@@ -175,8 +175,8 @@
     <a class="btn light auto" href="{{ request_link }}" target="_blank" rel="noopener">See your page</a>
     <a class="btn light auto" href="https://wa.me/?text={{ ('Tell us about your job here: ' ~ request_link) | urlencode }}" target="_blank" rel="noopener">{{ icon("send", 18) }}Share on WhatsApp</a>
   </div>
-  <details style="margin-top: var(--s4)">
-    <summary><strong>Add a button to your website</strong></summary>
+  <details style="margin-top: var(--s2)">
+    <summary class="tap"><strong>Add a button to your website</strong></summary>
     <p class="hint">Copy this and paste it where you want the button, or send it to whoever looks after your website.</p>
     <div class="copy-box"><input type="text" readonly aria-label="Code for a website button" data-copy-from="button"
       value='&lt;a href="{{ request_link }}" style="display:inline-block;padding:14px 24px;border-radius:10px;background:#0F1B2D;color:#fff;font:600 17px system-ui,sans-serif;text-decoration:none"&gt;Request a visit&lt;/a&gt;'>
