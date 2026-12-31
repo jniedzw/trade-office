@@ -50,15 +50,27 @@
     <p class="hint">You'll get a link to send each one. Jack only messages people who tap it and say yes.</p>
   </form>
 </details>
-{% elif not pay_link %}
-<p class="muted">{% if seats %}You've used all {{ seats }}. {% endif %}To {{ "change how many you have" if seats else "try this" }}, email <a href="mailto:hello@askjack.uk">hello@askjack.uk</a>.</p>
+{% elif seats %}
+<p class="muted">You've used all {{ seats }}. {{ "Choose a package below to add more." if packages else "Move to a bigger package below to add more." }}</p>
 {% endif %}
-{% if pay_link %}
-<div class="card">
-  <h3>£{{ price }} a month for each client</h3>
-  <p class="muted">Pick how many when you pay. Cancel any time.</p>
-  <a class="btn auto" href="{{ pay_link }}">{{ "Pay for clients" if not seats else "Pay for more clients" }}</a>
+{% if packages %}
+<h2 id="packages">{{ "Room for more clients" if seats else "Packages" }}</h2>
+<div class="card flush">
+  {% for option, link in packages %}
+  <div class="list-row package">
+    <span class="grow"><strong>Up to {{ option.clients }} clients</strong><span class="where">£{{ option.pence // 100 }} a month</span></span>
+    <a class="btn small" href="{{ link }}" aria-label="Choose up to {{ option.clients }} clients, £{{ option.pence // 100 }} a month">Choose</a></div>
+  {% endfor %}
 </div>
+<p class="hint">{% if firm.free_seats %}These are on top of your {{ firm.free_seats }} free client{{ "" if firm.free_seats == 1 else "s" }}. {% endif %}You pay by card, and can change package or cancel any time. Need more than {{ packages[-1][0].clients }}? Email <a href="mailto:hello@askjack.uk">hello@askjack.uk</a>.</p>
+{% elif portal %}
+<h2 id="packages">Your package</h2>
+<div class="card flush">
+  <div class="list-row package">
+    <span class="grow"><strong>Up to {{ firm.paid_seats }} clients</strong>{% if package %}<span class="where">£{{ package.pence // 100 }} a month</span>{% endif %}</span>
+    <a class="btn small" href="{{ portal }}">Change or cancel</a></div>
+</div>
+<p class="hint">{% if firm.free_seats %}This is on top of your {{ firm.free_seats }} free client{{ "" if firm.free_seats == 1 else "s" }}. {% endif %}Stripe looks after your payments. Log in there with the email you paid with to change package, change your card or get your invoices.</p>
 {% endif %}
 <p class="hint page-foot">Jack's totals are read from photos by AI, so check them against the receipts before you file anything. <a href="/firm/terms">Terms</a></p>
 {% include "copy_script.html" %}

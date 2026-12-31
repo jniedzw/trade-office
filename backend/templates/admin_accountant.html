@@ -30,7 +30,7 @@
         <div class="stat"><span class="label">{{ icon("job", 16) }}Pro Plus</span><span class="value">{{ trades }}</span>
           <span class="note">Connected for free</span></div>
         <div class="stat"><span class="label">{{ icon("money", 16) }}Pays you</span><span class="value">£{{ pays // 100 }}</span>
-          <span class="note">{% if pays %}A month, for {{ firm.paid_seats }}{% else %}Free clients only{% endif %}</span></div>
+          <span class="note">{% if pays %}A month, for up to {{ firm.paid_seats }}{% else %}Free clients only{% endif %}</span></div>
       </div>
     </div>
   </div>

@@ -5,7 +5,7 @@
 1. Read the terms at `/firm/terms`. They include the data protection contract, so get them checked by someone who knows UK data protection.
 2. Publish the privacy page update on askjack.uk.
 3. Make the reminder template and send it to Meta for approval: `python create_button_templates.py WHATSAPP_RECEIPTS_TEMPLATE`. Put the ID it prints in Render. Until then everything works except reminders.
-4. In Stripe, make a product at £5 a month, then a payment link where the customer can change the quantity. After payment, send them to `https://app.askjack.uk/firm`. Put the link in Render as `STRIPE_FIRM_LINK`. Until then there's no Pay button, and accountants only have the free clients you give them. If the price ever changes, change `FIRM_CLIENT_PRICE` in `billing.py` too.
+4. Nothing to do in Stripe: the five packages (£15, £25, £59, £99 and £169 a month) and the page where accountants change or cancel were made on 30 December 2026. If a price changes, make a new price and payment link in Stripe, add the price to the Accountants portal configuration there, then change `FIRM_PACKAGES` in `billing.py` and the prices on askjack.uk/accountants.
 
 ## For each accountant
 

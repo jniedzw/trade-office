@@ -6,7 +6,8 @@
 <p class="muted">Between your firm and James Niedzwiecki, a sole trader based in Liverpool, trading as Ask Jack ("we"). Last updated 30 December 2026.</p>
 <h2>1. What you get</h2>
 <p>Tradespeople who use Ask Jack Pro Plus can choose to connect to you, so you can see and download their records. That's free for you, and they can stop it any time.</p>
-<p>You can also add your own clients, who send receipts to Jack on WhatsApp for you to check and download. That costs £5 a month for each client you have room for, on top of any we give you to try it with. You pay by card through Stripe, monthly in advance, and you can cancel any time. It then runs to the end of the month you've paid for.</p>
+<p>You can also add your own clients, who send receipts to Jack on WhatsApp for you to check and download. You pay a monthly price for the package you choose, from £{{ packages[0].pence // 100 }} for up to {{ packages[0].clients }} clients to £{{ packages[-1].pence // 100 }} for up to {{ packages[-1].clients }}, on top of any free clients we give you to try it with.</p>
+<p>You pay by card through Stripe, monthly in advance. If you move to a bigger package, you pay the difference for the rest of that month straight away. If you move to a smaller one, it starts from your next month, and if you then have more clients than it covers, the newest ones can't send receipts. You can cancel any time. It then runs to the end of the month you've paid for.</p>
 <h2>2. What Jack doesn't do</h2>
 <p>Jack reads receipts with AI and can get things wrong, or miss a duplicate. He can't know about receipts nobody sent. He gives no tax advice and sends nothing to HMRC. You check everything before you rely on it or file it.</p>
 <h2>3. What we ask of you</h2>

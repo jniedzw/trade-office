@@ -53,11 +53,10 @@
 
 {% if not error %}{{ add_form() }}{% endif %}
 
-{% if not can_pay or not can_remind %}
+{% if not can_remind %}
 <h2>Not switched on yet</h2>
 <div class="card flush needs">
-  {% if not can_remind %}<div class="need">{{ icon("bell") }}<span><strong>Reminders to clients who go quiet.</strong> Meta has to approve the WhatsApp message first.</span></div>{% endif %}
-  {% if not can_pay %}<div class="need">{{ icon("money") }}<span><strong>Paying for more clients.</strong> The £5 a month payment link has to be made in Stripe first.</span></div>{% endif %}
+  <div class="need">{{ icon("bell") }}<span><strong>Reminders to clients who go quiet.</strong> Meta has to approve the WhatsApp message first.</span></div>
 </div>
 {% endif %}
 {% endblock %}

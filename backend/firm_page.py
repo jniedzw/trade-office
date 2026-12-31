@@ -130,7 +130,7 @@ def log_out(request: Request):
 def terms_page(request: Request):
     """The terms and data protection contract. Anyone can read them; a logged-in firm can agree."""
     firm = firms.firm_for_session(request.cookies.get(COOKIE))
-    return private(page(request, "firm_terms.html", firm=firm, agreed=bool(firm and firm.terms_agreed_at)))
+    return private(page(request, "firm_terms.html", firm=firm, packages=billing.FIRM_PACKAGES, agreed=bool(firm and firm.terms_agreed_at)))
 
 
 @router.post("/terms")
@@ -204,7 +204,9 @@ def home(request: Request, period: str = ""):
     return private(page(
         request, "firm_home.html", firm=firm, trades=trades, clients=clients, connect=connect_link(firm),
         seats=firms.seats(firm), used=len(firms.using_seats(people)),
-        pay_link="" if firm.stripe_subscription else billing.firm_pay_link(firm), price=billing.FIRM_CLIENT_PRICE // 100, **dates,
+        # Someone already paying changes package in Stripe. Another payment link would charge them twice.
+        packages=[] if firm.stripe_subscription else [(package, billing.firm_pay_link(firm, package)) for package in billing.FIRM_PACKAGES],
+        package=billing.firm_package(firm), portal=billing.FIRM_PORTAL if firm.stripe_subscription else "", **dates,
     ))
 
 
