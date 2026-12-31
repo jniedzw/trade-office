@@ -9,6 +9,7 @@ It doesn't ask for ID: every number is registered with Twilio under Ask Jack's o
 """
 
 import re
+from datetime import date, timedelta
 
 import requests
 from fastapi import APIRouter, Request
@@ -16,7 +17,8 @@ from fastapi.responses import JSONResponse, RedirectResponse
 
 import settings
 from alerts import try_send
-from database import get_setup_form, save_setup_answers, setup_form_for_payment
+from database import get_setup_form, now_utc, save_setup_answers, setup_form_for_payment
+from diary import uk_now
 from quotes import uk_phone
 from web import page
 
@@ -38,6 +40,8 @@ FIELDS = [
     ("network", "Mobile network", 40, True),
     ("phone", "iPhone or Android", 20, True),
     ("plan", "Plan", 10, True),
+    ("setup_day", "Day for setup", 10, False),
+    ("setup_time", "Time of day", 10, False),
     ("text_back", "Text to missed callers", 320, False),
     ("family_numbers", "Family and friends numbers", 1000, False),
     ("legal_name", "Legal name", 120, False),
@@ -56,6 +60,37 @@ LABELS = {key: label for key, label, _, _ in FIELDS}
 # The plans as the form shows them, and the value each is saved as on the client.
 PLANS = {"Starter": "starter", "Pro": "pro", "Pro Plus": "plus"}
 PHONES = ("iPhone", "Android", "Other")
+
+# When they'd like setting up. It's a request, not a booking: James confirms it with them.
+SETUP_TIMES = ("Morning", "Afternoon", "Evening")
+WORKING_DAYS_AHEAD = 2    # time to buy their number
+SETUP_DAYS_SHOWN = 28
+
+
+def setup_days(today):
+    """Return the first and last day someone can ask to be set up on."""
+    first, left = today, WORKING_DAYS_AHEAD
+    while left:
+        first += timedelta(days=1)
+        if first.weekday() < 5:
+            left -= 1
+    return first, first + timedelta(days=SETUP_DAYS_SHOWN - 1)
+
+
+def day_from(text):
+    """Return the date in text like 2027-01-05, or None."""
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+def setup_slot(answers):
+    """Return when they'd like setting up, like "Tuesday 5 January, evening", or "" if they didn't say."""
+    day = day_from(answers.get("setup_day", ""))
+    if day is None:
+        return ""
+    return f"{day:%A} {day.day} {day:%B}, {answers.get('setup_time', '').lower()}"
 
 
 def check_answers(data):
@@ -82,6 +117,16 @@ def check_answers(data):
         return "Please check your email address.", None
     if answers["plan"] not in PLANS or answers["phone"] not in PHONES:
         return "Please pick a plan, and iPhone or Android.", None
+    if answers["setup_day"]:
+        first, last = setup_days(uk_now(now_utc()).date())
+        day = day_from(answers["setup_day"])
+        if day is None or not first <= day <= last:
+            return f"Please pick a setup day from {first:%A} {first.day} {first:%B}, or leave it for now.", None
+        answers["setup_day"] = day.isoformat()
+        if answers["setup_time"] not in SETUP_TIMES:
+            return "Please pick morning, afternoon or evening for your setup.", None
+    else:
+        answers["setup_time"] = ""
     for key in ("last_invoice", "payment_days"):
         if answers[key] and not answers[key].isdigit():
             return f"{LABELS[key]} must be a number.", None
@@ -147,11 +192,12 @@ def start_after_payment(request: Request, session_id: str = "", plan: str = ""):
 
 @router.get("/{code}")
 def form_status(code: str):
-    """Tell the page whether its link works, and whether the form was already sent."""
+    """Tell the page whether its link works, whether the form was already sent, and the days they can pick."""
     form = get_setup_form(code)
     if form is None:
         return JSONResponse({"error": "This link doesn't work. Please ask us for a new one."}, status_code=404)
-    return {"sent": form.sent_at is not None}
+    first, last = setup_days(uk_now(now_utc()).date())
+    return {"sent": form.sent_at is not None, "first_day": first.isoformat(), "last_day": last.isoformat()}
 
 
 @router.post("/{code}")
@@ -172,7 +218,9 @@ async def send_form(request: Request, code: str):
     # No names in the logs: they're customer details.
     print("A setup form was sent.", flush=True)
     if settings.ALERT_MOBILE and settings.WHATSAPP_NUMBER:
-        message = f"Ask Jack: {answers['business_name']} sent their setup form. It's on the admin page."
+        slot = setup_slot(answers)
+        wanted = f" They'd like setting up on {slot}, so message them to confirm." if slot else ""
+        message = f"Ask Jack: {answers['business_name']} sent their setup form.{wanted} It's on the admin page."
         try_send(settings.ALERT_MOBILE, message, settings.WHATSAPP_NUMBER)
     return {"ok": True}
 
@@ -240,6 +288,8 @@ def still_to_do(answers, details_saved, unread_lines):
     """Return (question, answer) pairs James still needs to deal with by hand."""
     keys = STILL_TO_DO if details_saved else STILL_TO_DO + DETAIL_KEYS
     pairs = [(LABELS[key], answers[key]) for key, _, _, _ in FIELDS if key in keys and answers.get(key)]
+    if setup_slot(answers):
+        pairs.insert(0, ("Setup they asked for", setup_slot(answers)))
     if unread_lines:
         pairs.append(("Family numbers I couldn't read", "\n".join(unread_lines)))
     return pairs

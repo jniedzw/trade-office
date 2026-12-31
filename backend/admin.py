@@ -60,7 +60,7 @@ from database import (
 from details_form import check_details
 from diary import to_uk, uk_now
 from logos import MAX_UPLOAD_BYTES, clean_logo
-from setup_form import FIELDS, FORM_PAGE, default_text_back, details_from, family_numbers, still_to_do
+from setup_form import FIELDS, FORM_PAGE, default_text_back, details_from, family_numbers, setup_slot, still_to_do
 from sample_data import replace_with_samples
 from summary import month_range
 import settings
@@ -219,8 +219,11 @@ def show_setup_forms(request, error="", new_link=""):
 def setup_view(form):
     """A setup form ready for the admin page: its answers as (question, answer) pairs."""
     answers = json.loads(form.answers) if form.answers else {}
-    pairs = [(label, answers[key]) for key, label, _, _ in FIELDS if answers.get(key)]
-    return {"form": form, "answers": pairs, "created": to_uk(form.created_at), "has_id": get_setup_id(form.id) is not None}
+    slot = setup_slot(answers)
+    # The day and time are one answer to read, at the top.
+    pairs = [("Setup they asked for", slot)] if slot else []
+    pairs += [(label, answers[key]) for key, label, _, _ in FIELDS if answers.get(key) and key not in ("setup_day", "setup_time")]
+    return {"form": form, "answers": pairs, "slot": slot, "created": to_uk(form.created_at), "has_id": get_setup_id(form.id) is not None}
 
 
 def form_answers(form):

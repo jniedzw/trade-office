@@ -1,3 +1,5 @@
+from datetime import date, datetime, timezone
+
 import database
 import setup_form
 from setup_form import check_answers
@@ -50,11 +52,11 @@ def test_a_customer_sends_their_form(monkeypatch, tmp_path):
     texted = use_fakes(monkeypatch, tmp_path)
     code = database.create_setup_form("Sam, electrician")
 
-    assert client.get(f"/setup-form/{code}").json() == {"sent": False}
+    assert client.get(f"/setup-form/{code}").json()["sent"] is False
     response = client.post(f"/setup-form/{code}", json=ANSWERS)
 
     assert response.json() == {"ok": True}
-    assert client.get(f"/setup-form/{code}").json() == {"sent": True}
+    assert client.get(f"/setup-form/{code}").json()["sent"] is True
     assert texted == [JAMES]
     assert "+447700900789" in database.get_setup_form(code).answers
 
@@ -305,7 +307,7 @@ def test_paying_goes_straight_to_a_setup_form(monkeypatch, tmp_path):
 
     assert response.status_code == 303
     code = response.headers["location"].split("askjack.uk/setup?code=")[1]
-    assert client.get(f"/setup-form/{code}").json() == {"sent": False}
+    assert client.get(f"/setup-form/{code}").json()["sent"] is False
     assert database.all_setup_forms()[0].label == "Sam Test, Pro, paid online"
     assert stripe.asked == [(f"https://api.stripe.com/v1/checkout/sessions/{PAID}", ("rk_test_fake", ""))]
     assert texted == [JAMES]
@@ -448,3 +450,60 @@ def test_james_can_delete_an_id_himself(monkeypatch, tmp_path):
     add_id_photo(form_id)
     database.delete_setup_form(form_id)
     assert database.get_setup_id(form_id) is None
+
+
+# Choosing a day to be set up. Wednesday 30 December 2026, so the first day is the Friday.
+
+def on(monkeypatch, *when):
+    moment = datetime(*when, tzinfo=timezone.utc)
+    monkeypatch.setattr(setup_form, "now_utc", lambda: moment)
+
+
+def test_the_first_setup_day_is_two_working_days_away():
+    first, last = setup_form.setup_days(date(2026, 12, 30))
+    assert first == date(2027, 1, 1) and (last - first).days == 27
+    # A Friday, Saturday or Sunday doesn't count the weekend.
+    assert setup_form.setup_days(date(2027, 1, 8))[0] == date(2027, 1, 12)
+    assert setup_form.setup_days(date(2027, 1, 9))[0] == date(2027, 1, 12)
+
+
+def test_a_customer_asks_for_a_setup_day(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    on(monkeypatch, 2026, 12, 30, 12)
+    texts = []
+    monkeypatch.setattr(setup_form, "try_send", lambda to, body, number: texts.append(body) or True)
+    code = database.create_setup_form("Sam, electrician")
+    days = client.get(f"/setup-form/{code}").json()
+    assert days == {"sent": False, "first_day": "2027-01-01", "last_day": "2027-01-28"}
+
+    response = client.post(f"/setup-form/{code}", json={**ANSWERS, "setup_day": "2027-01-05", "setup_time": "Evening"})
+
+    assert response.json() == {"ok": True}
+    assert "They'd like setting up on Tuesday 5 January, evening, so message them to confirm." in texts[0]
+    page = client.get("/admin/setup-forms", headers=admin_cookie()).text
+    assert "Setup they asked for" in page and "Tuesday 5 January, evening" in page and "2027-01-05" not in page
+    # Once they're a client it's on their page, first in the list of things to do.
+    answers = setup_form.check_answers({**ANSWERS, "setup_day": "2027-01-05", "setup_time": "Evening"})[1]
+    assert setup_form.still_to_do(answers, True, [])[0] == ("Setup they asked for", "Tuesday 5 January, evening")
+
+
+def test_the_setup_day_can_be_left_for_later(monkeypatch, tmp_path):
+    on(monkeypatch, 2026, 12, 30, 12)
+    problem, answers = check_answers({**ANSWERS, "setup_day": "", "setup_time": "Evening"})
+    assert problem is None and answers["setup_time"] == "" and setup_form.setup_slot(answers) == ""
+
+
+def test_a_setup_day_has_to_be_one_we_offered(monkeypatch, tmp_path):
+    on(monkeypatch, 2026, 12, 30, 12)
+    for day in ("2026-12-31", "2027-01-29", "soon", "2027-02-31"):
+        problem, _ = check_answers({**ANSWERS, "setup_day": day, "setup_time": "Morning"})
+        assert "from Friday 1 January" in problem
+    assert "morning, afternoon or evening" in check_answers({**ANSWERS, "setup_day": "2027-01-05"})[0]
+
+
+def test_setup_days_go_by_the_date_in_the_uk(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    # Half past midnight in London on Thursday 1 July, still 30 June in UTC: Friday, then Monday.
+    on(monkeypatch, 2027, 6, 30, 23, 30)
+    code = database.create_setup_form("Sam, electrician")
+    assert client.get(f"/setup-form/{code}").json()["first_day"] == "2027-07-05"

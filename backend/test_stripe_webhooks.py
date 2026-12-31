@@ -202,7 +202,7 @@ def test_james_makes_a_new_link_and_the_old_one_stops(monkeypatch, tmp_path):
     text = client.post(f"/admin/setup-forms/{form_id}/link", headers=cookie).text
 
     new = text.split("askjack.uk/setup?code=")[1].split('"')[0]
-    assert client.get(f"/setup-form/{new}").json() == {"sent": False}
+    assert client.get(f"/setup-form/{new}").json()["sent"] is False
     assert client.get(f"/setup-form/{old}").status_code == 404
 
 
