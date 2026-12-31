@@ -375,7 +375,8 @@ input[type=search] { margin-bottom: var(--s3); }
 .filters.slide::-webkit-scrollbar { display: none; }
 .filters.slide a { flex: none; padding: 0 12px; white-space: nowrap; }
 @media (max-width: 600px) {
-  .filters.slide a { padding: 0 10px; font-size: .875rem; }
+  .filters.slide { gap: 5px; }
+  .filters.slide a { padding: 0 9px; font-size: .875rem; }
   .filters.slide .count, .filters.slide a[aria-current="page"] .count { min-width: 0; padding: 0; background: none; font-weight: 400; }
 }
 
@@ -524,7 +525,7 @@ body.app .job-group:first-child h2 { margin-top: var(--s3); }
 .inv-head { display: none; }
 .inv { display: grid; grid-template-columns: 1fr auto; gap: 2px var(--s3); padding: var(--s3) var(--s4); border-top: 1px solid var(--line); }
 .inv:first-child { border-top: 0; }
-.inv .who { font-weight: 700; }
+.inv .who { margin: 0; color: var(--text); font-size: 1rem; font-weight: 700; }
 .inv .who a { color: var(--text); text-decoration: none; }
 .inv .ref { grid-column: 1 / -1; color: var(--muted); font-size: .875rem; }
 .inv .amount { grid-row: 1; grid-column: 2; font-weight: 700; text-align: right; }
@@ -538,8 +539,8 @@ body.app .job-group:first-child h2 { margin-top: var(--s3); }
 @media (max-width: 1023px) {
   .inv.slim .ref, .inv.slim .status { grid-column: 1; }
   .inv.slim .acts { grid-column: 2; grid-row: 2 / 4; align-self: center; justify-content: flex-end; margin: var(--s1) 0 0; }
-  .inv.slim .acts > a { flex: none; width: auto; }
 }
+.inv.slim .acts > a { flex: none; width: auto; }
 .inv .acts .menu { flex: none; }
 .inv .when { color: var(--muted); }
 .inv .when::before { content: "· "; }
@@ -640,16 +641,32 @@ body.app .profile-about h2 { margin-top: 0; }
 p.hint { font-size: .875rem; margin: var(--s2) 0 var(--s3); }
 .nowrap { white-space: nowrap; }
 
-/* Settings: the Save button stays in reach at the bottom while the form is on screen */
-.save-bar { position: sticky; bottom: calc(env(safe-area-inset-bottom) + var(--nav-h) + var(--s2)); z-index: 10; display: flex; gap: var(--s3);
-  align-items: center; margin: var(--s4) 0; padding: var(--s3); background: #fff; border: 1px solid var(--line); border-radius: var(--radius);
-  box-shadow: var(--shadow-lg); }
+/* Settings: a list of parts that fold open, in one card */
+.fold-list { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); margin-bottom: var(--s4); }
+.fold-list > details.fold { margin: 0; border: 0; border-radius: 0; box-shadow: none; background: none; }
+.fold-list > details.fold > summary, .fold-list > .row-link { min-height: 56px; padding: var(--s2) var(--s4); }
+.fold-list > * + *, .fold-list > details.fold + details.fold { border-top: 1px solid var(--line); }
+.fold-list > details.fold > form, .fold-list > details.fold > div { padding-top: var(--s2); }
+.fold-list .row-link strong { font-weight: 600; }
+.fold-list .row-link .peek { display: block; font-size: .875rem; color: var(--muted); }
+@media (min-width: 768px) { .fold-list .row-link .peek { display: inline; margin-left: var(--s3); } }
+/* Save changes comes up when something's changed, and stays in reach while the form is on screen */
+.save-bar { position: sticky; bottom: calc(env(safe-area-inset-bottom) + var(--nav-h) + var(--s2)); z-index: 10; display: none; gap: var(--s3);
+  align-items: center; margin: var(--s4) 0; padding: var(--s2) var(--s2) var(--s2) var(--s4); background: #fff; border: 1px solid var(--awaiting-line);
+  border-radius: var(--radius); box-shadow: var(--shadow-lg); }
+.save-bar.dirty { display: flex; }
 .save-bar button { flex: 1; }
-.save-bar .unsaved { display: none; align-items: center; gap: 6px; font-size: .875rem; color: var(--awaiting-text); font-weight: 600; }
-.save-bar.dirty .unsaved { display: inline-flex; }
-.save-bar .all-saved { display: none; align-items: center; gap: 6px; font-size: .875rem; color: var(--muted); }
-@media (min-width: 1024px) { .save-bar { bottom: var(--s4); } .save-bar button { flex: none; width: auto; min-width: 200px; margin-left: auto; }
-  .save-bar:not(.dirty) .all-saved { display: inline-flex; } }
+.save-bar .unsaved { display: inline-flex; align-items: center; gap: 6px; font-size: .875rem; color: var(--awaiting-text); font-weight: 600; }
+@media (min-width: 1024px) { .save-bar { bottom: var(--s4); } .save-bar button { flex: none; width: auto; min-width: 200px; margin-left: auto; } }
+/* On or off, as a switch with the word beside it. The whole thing is one button. */
+body.app .toggle { flex: none; display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--s2); width: 106px; min-height: var(--tap); padding: 0;
+  border: 0; border-radius: var(--pill); background: none; color: var(--muted); font-size: .875rem; }
+.toggle.on .state { color: var(--paid-text); }
+.toggle .track { position: relative; flex: none; width: 48px; height: 28px; border-radius: 14px; background: #94A3B8; transition: background-color var(--fast); }
+.toggle .track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 2px rgba(15, 27, 45, .3); transition: transform var(--fast); }
+.toggle.on .track { background: var(--paid); }
+.toggle.on .track::after { transform: translateX(20px); }
 .masked { white-space: pre-line; font-variant-numeric: tabular-nums; }
 .masked-box { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: var(--tap);
   padding: var(--s1) var(--s1) var(--s1) var(--s3); border: 1px solid var(--line-strong); border-radius: 10px; background: var(--soft); }
@@ -661,12 +678,12 @@ fieldset.choices legend { padding: 0; margin-bottom: 6px; font-size: .875rem; fo
 .logo-preview { display: block; max-height: 80px; max-width: 100%; margin-bottom: var(--s2); padding: var(--s2); border: 1px solid var(--line);
   border-radius: 8px; background: #fff; }
 /* A setting on one line: what it is on the left, its button on the right */
-.pref { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 64px; padding: var(--s3) var(--s4);
+.pref { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 60px; margin: 0; padding: var(--s2) var(--s4);
   border-top: 1px solid var(--line); }
 .pref:first-child { border-top: 0; }
 .pref > div { min-width: 0; }
 .pref > div > strong { display: block; }
-.pref > div > span { display: block; color: var(--muted); font-size: .875rem; }
+.pref > div > span { display: block; color: var(--muted); font-size: .875rem; line-height: 1.4; }
 .pref form { margin: 0; flex: none; }
 .pref > .btn { flex: none; }
 .card.row-link { padding: var(--s3) var(--s4); }

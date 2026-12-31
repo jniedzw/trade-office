@@ -1097,14 +1097,14 @@ def test_notification_switches(monkeypatch, tmp_path):
     database.set_plan(1, "plus")
 
     text = client.get("/settings", headers=cookie).text
-    assert "By text message" in text and "Use WhatsApp" in text and "Turn off" in text
+    assert "By text message" in text and "Use WhatsApp" in text and 'aria-checked="true" aria-labelledby="reminders-title"' in text
 
     alerts = flash_after(client.post("/settings/preferences", data={"setting": "alerts", "on": "yes"},
                                      headers=cookie, follow_redirects=False), cookie)
     assert database.whatsapp_alerts_on(1) and "Missed-call alerts will come on WhatsApp" in alerts and "Use texts instead" in alerts
     reminders = flash_after(client.post("/settings/preferences", data={"setting": "reminders", "on": "no"},
                                         headers=cookie, follow_redirects=False), cookie)
-    assert database.get_client(1).reminders_on is False and "reminders to customers are off" in reminders and "Turn on" in reminders
+    assert database.get_client(1).reminders_on is False and "reminders to customers are off" in reminders and 'aria-checked="false" aria-labelledby="reminders-title"' in reminders
     for name, flash in (("text_back", "Text-back is paused"), ("nudges", "ask about chasing quotes."),
                         ("reviews", "Review requests are off")):
         text = flash_after(client.post("/settings/preferences", data={"setting": name, "on": "no"},

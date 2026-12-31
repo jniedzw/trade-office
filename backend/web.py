@@ -1470,7 +1470,7 @@ def settings_page(request, client, form=None, problem=""):
         next_invoice=invoice_label(next_invoice), next_quote=quote_label(next_quote),
         # Shown hidden until Change is tapped, but never after a mistake, so they can see what they typed.
         bank_ending="" if problem else bank_ending(form["bank_details"]),
-        alerts_on=whatsapp_alerts_on(client.id), features=features_for(client),
+        alerts_on=whatsapp_alerts_on(client.id), features=features_for(client), price_count=len(database.get_prices(client.id)),
         request_link=visit_requests.page_link(client) if visit_requests.page_is_on(client) else "",
     )
 
@@ -1479,19 +1479,19 @@ def settings_page(request, client, form=None, problem=""):
 # Starter is missed calls only, so it only sees the first one; the texts Jack sends by himself are Pro Plus.
 FEATURES = [
     ("text_back", "Missed-call text-back",
-     "When you miss a call, Jack texts the caller from your business so they don't ring someone else.", "starter"),
+     "Texts callers you miss, so they don't ring someone else", "starter"),
     ("reminders", "Day-before reminders",
-     "Jack texts customers the day before a booked job, saying when you're coming.", "plus"),
+     "Texts customers the day before a booked job", "plus"),
     ("nudges", "Quote follow-ups",
-     "If a customer hasn't answered a quote after 3 days, Jack asks if you'd like him to chase it.", "plus"),
+     "Asks if you want to chase a quote after 3 days", "plus"),
     ("reviews", "Review requests",
-     "The day after a job's done, Jack asks for a Google review, only if the customer said yes on their quote.", "plus"),
+     "Asks the day after a job, if the customer agreed to it", "plus"),
     ("chasing", "Payment reminders",
-     "When an invoice you've sent is a week overdue, Jack texts the customer one polite reminder. Off until you turn it on.", "plus"),
+     "Texts customers once when an invoice is a week overdue", "plus"),
     ("requests", "Job request page",
-     "A page where customers tell you about a job and when suits them. Jack sends each one straight to you. Off until you turn it on.", "pro"),
+     "Customers tell you about a job, and Jack sends it to you", "pro"),
     ("request_link", "Request page in missed-call texts",
-     "Adds your request page's link to the text missed callers get, so they can tell you about the job straight away.", "pro"),
+     "Adds your page's link to the text missed callers get", "pro"),
 ]
 
 
