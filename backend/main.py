@@ -12,6 +12,9 @@ from twilio.twiml.voice_response import VoiceResponse
 
 import admin
 import accountant_page
+import firm_chat
+import firm_page
+import firms
 import request_page
 import settings
 import setup_form
@@ -69,6 +72,7 @@ def run_cleanup():
     print(f"Cleanup: deleted {delete_old_calls()} old calls", flush=True)
     gone = delete_expired(now_utc())
     print(f"Cleanup: deleted {sum(gone.values())} expired logins, questions and the like", flush=True)
+    print(f"Cleanup: forgot {firms.forget_unanswered()} mobiles that never answered an accountant's invite", flush=True)
     messages, calls = delete_old_twilio_records(retention_cutoff())
     print(f"Cleanup: deleted {messages} old messages and {calls} old calls from Twilio", flush=True)
 
@@ -104,6 +108,8 @@ async def lifespan(app):
     scheduler.add_job(chase_overdue_invoices, "interval", hours=1)
     # About a month before a yearly check is due, ask the owner whether to remind the customer.
     scheduler.add_job(ask_about_yearly, "interval", hours=1)
+    # Accountants' clients who've gone quiet: twice at most, and only in the daytime.
+    scheduler.add_job(firm_chat.send_receipt_reminders, "interval", hours=1)
     # 9am UK time on the 1st: last month's round-up.
     scheduler.add_job(
         send_monthly_summaries, "cron", day=1, hour=9,
@@ -121,6 +127,8 @@ app.include_router(web.router)
 app.include_router(request_page.router)
 # Records for a tradesperson's accountant, opened from a private link.
 app.include_router(accountant_page.router)
+# Accountants' own pages, with their own login.
+app.include_router(firm_page.router)
 # The home screen icons. Nothing private goes in static/.
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 app.include_router(admin.router)

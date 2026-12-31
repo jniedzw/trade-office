@@ -94,6 +94,27 @@ def plan_of(subscription):
     return PLAN_BY_PRICE.get(price.get("unit_amount"))
 
 
+# What an accountant pays a month for each client, in pence.
+FIRM_CLIENT_PRICE = 500
+
+
+def firm_clients_paid_for(subscription):
+    """Return how many clients an accountant's subscription covers, or None if it isn't an accountant's."""
+    count = None
+    for item in ((subscription or {}).get("items") or {}).get("data") or []:
+        price = item.get("price") or {}
+        if price.get("currency") == "gbp" and price.get("unit_amount") == FIRM_CLIENT_PRICE:
+            count = (count or 0) + (item.get("quantity") or 0)
+    return count
+
+
+def firm_pay_link(firm):
+    """Return where an accountant pays, or "". The reference tells the webhook which firm paid."""
+    if not settings.STRIPE_FIRM_LINK:
+        return ""
+    return f"{settings.STRIPE_FIRM_LINK}?client_reference_id=firm-{firm.id}"
+
+
 def monthly_amount(subscription):
     """Return what a subscription brings in each month, in pence, after any discount.
 

@@ -3,6 +3,7 @@ from datetime import date, timedelta
 from sqlmodel import Session, SQLModel, select
 
 import database
+import firms
 from database import AiCall
 from test_main import OWNER, use_fakes
 from test_web import add_other_client, log_in
@@ -42,6 +43,7 @@ def fill_up(client_id):
                           photo_id=database.hold_receipt_photo(client_id, b"a receipt"))
     database.set_yearly(client_id, job_id, "gas", "gas safety check", date(2027, 12, 14))
     database.add_accountant_share(client_id, date(2026, 10, 6), date(2027, 1, 6), database.now_utc() + timedelta(days=30))
+    firms.connect_trade(1, client_id)
 
 
 def rows_for(client_id):

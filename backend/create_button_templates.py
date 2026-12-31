@@ -3,7 +3,7 @@
 Then put the IDs it prints in .env and in Render's Environment.
 
 Most are only sent as replies inside WhatsApp's 24-hour window, which Twilio
-says needs no approval. The weekly, quote-accepted, monthly, nudge, yearly and job-request ones are the exceptions:
+says needs no approval. The weekly, quote-accepted, monthly, nudge, yearly, job-request and receipts ones are the exceptions:
 name each on its own (python create_button_templates.py WHATSAPP_ACCEPTED_TEMPLATE)
 to create it and submit it to Meta.
 """
@@ -157,6 +157,23 @@ def request_template():
     }
 
 
+# Reminds an accountant's client to send receipts. {{1}} is the accountant's firm, so they know who it's for.
+RECEIPTS = {
+    "body": "Hi, it's Jack, collecting receipts for {{1}}. Have you got any to send? Just reply with a photo of each one.",
+    "actions": [{"title": "That's everything", "id": "DONE"}, {"title": "Stop reminders", "id": "REMINDERS OFF"}],
+}
+
+
+def receipts_template():
+    """Return what the Content API needs to create the receipts-reminder template."""
+    return {
+        "friendly_name": "receipts_reminder_jack",
+        "language": "en",
+        "variables": {"1": "Example Accountants"},
+        "types": {"twilio/quick-reply": RECEIPTS},
+    }
+
+
 def monthly_template():
     """Return what the Content API needs to create the monthly round-up template."""
     return {
@@ -196,6 +213,7 @@ NEEDS_APPROVAL = {
     "WHATSAPP_NUDGE_TEMPLATE": ("quote_nudge_jack", nudge_template),
     "WHATSAPP_YEARLY_TEMPLATE": ("yearly_due_jack", yearly_template),
     "WHATSAPP_REQUEST_TEMPLATE": ("job_request_jack", request_template),
+    "WHATSAPP_RECEIPTS_TEMPLATE": ("receipts_reminder_jack", receipts_template),
 }
 
 

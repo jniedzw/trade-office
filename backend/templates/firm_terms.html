@@ -1,0 +1,43 @@
+{% extends "firm_base.html" %}
+{# The contract with an accountant, including what UK GDPR Article 28 says it must have. #}
+{% block title %}Terms for accountants · Ask Jack{% endblock %}
+{% block content %}
+<h1>Terms for accountants</h1>
+<p class="muted">Between your firm and James Niedzwiecki, a sole trader based in Liverpool, trading as Ask Jack ("we"). Last updated 30 December 2026.</p>
+<h2>1. What you get</h2>
+<p>Tradespeople who use Ask Jack Pro Plus can choose to connect to you, so you can see and download their records. That's free for you, and they can stop it any time.</p>
+<p>You can also add your own clients, who send receipts to Jack on WhatsApp for you to check and download. That costs £5 a month for each client you have room for, on top of any we give you to try it with. You pay by card through Stripe, monthly in advance, and you can cancel any time. It then runs to the end of the month you've paid for.</p>
+<h2>2. What Jack doesn't do</h2>
+<p>Jack reads receipts with AI and can get things wrong, or miss a duplicate. He can't know about receipts nobody sent. He gives no tax advice and sends nothing to HMRC. You check everything before you rely on it or file it.</p>
+<h2>3. What we ask of you</h2>
+<ul>
+  <li>Only add your own clients, and only send each link to the person it's for.</li>
+  <li>Only use what you see here for work you do for that client.</li>
+  <li>Keep your login to people in your firm who need it, and tell us straight away if you lose the phone it uses.</li>
+  <li>Tell your clients how you use their information, as you do already.</li>
+</ul>
+<h2>4. Data protection</h2>
+<p>For your own clients' receipts, you decide how the information is used (you're the controller) and we handle it for you (we're your processor). When a tradesperson connects to you, you each decide how you use what you see.</p>
+<p><strong>What we handle for you:</strong> your clients' names and mobile numbers, their messages to Jack, and photos and details of their receipts. We use it only to collect, read, remind and pass on receipts, for as long as you use the service.</p>
+<p>As your processor, we:</p>
+<ul>
+  <li>only do what these terms and your instructions on this site say, unless the law makes us do something else, and tell you if we think an instruction breaks the law</li>
+  <li>keep it confidential and secure: encrypted connections and backups, one-time login codes, and access only for people who need it and must keep it private</li>
+  <li>use these suppliers: Twilio and Meta (WhatsApp messages), Anthropic (AI that reads receipts) and Render (hosting). Each has its own data protection contract with us, and some handle data outside the UK with legal safeguards. We stay responsible for what they do. We'll tell you at least 14 days before adding or changing one, so you can object or leave</li>
+  <li>help you answer your clients' requests about their information, and with security, risk assessments and the ICO if you need it</li>
+  <li>tell you without delay, and within 48 hours, if we find out your clients' information has been lost, stolen or seen by someone it shouldn't</li>
+  <li>give you what you need to check we're doing all this, and allow a reasonable audit</li>
+  <li>delete it when you tell us to. When you stop using Ask Jack you have 30 days to download what you need, then we delete it. Our encrypted backups are gone within four weeks after that</li>
+</ul>
+<h2>5. If something goes wrong</h2>
+<p>We're not responsible for penalties, interest, or lost profit or clients from receipts that were missing, late or read wrongly. The most we'll pay for anything to do with this service is what you paid us in the 12 months before it happened. Nothing here limits liability the law doesn't allow to be limited, such as for fraud.</p>
+<h2>6. Ending and changing this</h2>
+<p>You can stop any time. We can stop with 30 days' notice, or straight away if the service is used to break the law. We'll give you 30 days' notice of a change to the price or these terms. The law of England and Wales applies.</p>
+<p>Questions: <a href="mailto:hello@askjack.uk">hello@askjack.uk</a></p>
+{% if firm and not agreed %}
+<form method="post" action="/firm/terms" class="card">
+  <label class="check-row"><input type="checkbox" name="agree" value="yes" required> I agree to these terms for {{ firm.name }}, and I'm allowed to.</label>
+  <button type="submit">Agree and carry on</button>
+</form>
+{% elif agreed %}<p class="muted">{{ firm.name }} agreed to these terms.</p>{% endif %}
+{% endblock %}

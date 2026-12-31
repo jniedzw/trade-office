@@ -13,10 +13,11 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response, Streamin
 
 import accountant
 import database
+import firms
 import settings
 from diary import to_uk, uk_now
 from expenses import NOT_HMRC
-from export import XLSX, make_accountant_export, write_receipts_zip
+from export import XLSX, make_accountant_export, receipt_file, write_zip
 from plans import plan_includes
 from quotes import link_is_valid, money, uk_date
 from web import logged_in_client, logged_out, page
@@ -45,24 +46,30 @@ def file_name(records):
     return f"{business or 'Records'}-{period.start}-to-{period.last_day}"
 
 
-def records_file(client, period, kind):
-    """Return the download: the spreadsheet on its own ("xlsx"), or with the receipt photos ("zip")."""
+def record_parts(client, period, folder=""):
+    """Yield the files in a client's zip as (name, bytes): the spreadsheet, then each receipt photo."""
     records = accountant.records_for(client, period)
-    spreadsheet, name = make_accountant_export(records), file_name(records)
-    headers = {"Content-Disposition": f'attachment; filename="{name}.{kind}"'}
-    if kind == "xlsx":
-        return private(Response(spreadsheet, media_type=XLSX, headers=headers))
+    yield f"{folder}{file_name(records)}.xlsx", make_accountant_export(records)
+    for expense in records["expenses"]:
+        if expense.id in records["photo_ids"]:
+            data = database.receipt_photo_for(client.id, expense.id)
+            # A photo deleted a moment ago comes back as None, so it's left out.
+            if data:
+                yield folder + receipt_file(expense), data
 
+
+def spreadsheet_file(name, data):
+    """Return a spreadsheet as a download."""
+    return private(Response(data, media_type=XLSX, headers={"Content-Disposition": f'attachment; filename="{name}.xlsx"'}))
+
+
+def zip_file(name, parts):
+    """Return a zip of (name, bytes) pairs as a download."""
     # Built on disk and sent in pieces: a year of receipt photos could be more than the server's memory.
     file = tempfile.TemporaryFile()
     try:
-        photos = (
-            (expense, database.receipt_photo_for(client.id, expense.id))
-            for expense in records["expenses"] if expense.id in records["photo_ids"]
-        )
-        # A photo deleted a moment ago comes back as None, so it's left out.
-        write_receipts_zip(file, spreadsheet, f"{name}.xlsx", ((expense, data) for expense, data in photos if data))
-        headers["Content-Length"] = str(file.tell())
+        write_zip(file, parts)
+        size = file.tell()
         file.seek(0)
     except Exception:
         file.close()
@@ -74,7 +81,17 @@ def records_file(client, period, kind):
             while piece := file.read(CHUNK):
                 yield piece
 
-    return private(StreamingResponse(pieces(), media_type="application/zip", headers=headers))
+    return private(StreamingResponse(pieces(), media_type="application/zip", headers={
+        "Content-Disposition": f'attachment; filename="{name}.zip"', "Content-Length": str(size),
+    }))
+
+
+def records_file(client, period, kind):
+    """Return the download: the spreadsheet on its own ("xlsx"), or with the receipt photos ("zip")."""
+    records = accountant.records_for(client, period)
+    if kind == "xlsx":
+        return spreadsheet_file(file_name(records), make_accountant_export(records))
+    return zip_file(file_name(records), record_parts(client, period))
 
 
 def plus_client(request):
@@ -110,6 +127,7 @@ def accountant_screen(request: Request, period: str = ""):
         quarters=accountant.quarters(day), years=accountant.years(day), figures=records["figures"],
         photos=len(records["photo_ids"]), missing=len(records["expenses"]) - len(records["photo_ids"]),
         anything=accountant.has_records(records), shares=shares, money=money, not_hmrc=NOT_HMRC,
+        firm=firms.firm_of_trade(client.id),
     ))
 
 
@@ -136,6 +154,16 @@ def make_link(request: Request, period: str = Form("")):
         accountant.share_for(client.id, chosen)
         did = "accountant_link"
     return RedirectResponse(f"/accountant?period={chosen.key}&did={did}#links", status_code=303)
+
+
+@router.post("/accountant/disconnect")
+def disconnect(request: Request):
+    """Stop their accountant seeing their records."""
+    client, elsewhere = plus_client(request)
+    if client is None:
+        return elsewhere
+    firms.disconnect_trade(client.id)
+    return RedirectResponse("/accountant?did=accountant_gone", status_code=303)
 
 
 @router.post("/accountant/{share_id}/off")

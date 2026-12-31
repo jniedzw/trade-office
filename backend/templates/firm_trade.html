@@ -1,0 +1,15 @@
+{% extends "firm_base.html" %}
+{% block title %}{{ trade.business_name }} · Ask Jack{% endblock %}
+{% block content %}
+<p><a href="/firm?period={{ chosen.key }}">{{ icon("chevron-left", 16) }}Your clients</a></p>
+<h1>{{ trade.business_name }}</h1>
+{% include "firm_period.html" %}
+{% with period = chosen %}{% include "accountant_figures.html" %}{% endwith %}
+{% if anything %}
+<div class="button-row">
+  <a class="btn auto" href="/firm/trades/{{ trade.id }}/records.xlsx?period={{ chosen.key }}">{{ icon("download") }}Spreadsheet</a>
+  {% if photos %}<a class="btn light auto" href="/firm/trades/{{ trade.id }}/records.zip?period={{ chosen.key }}">{{ icon("download") }}With {{ photos }} receipt photo{{ "s" if photos != 1 }}</a>{% endif %}
+</div>
+{% else %}<p class="muted">They haven't saved anything for these dates yet.</p>{% endif %}
+<p class="muted">Money in counts on the day it was paid, not the day it was invoiced. Jack can't tell if they've left something out, so ask them if it looks short.</p>
+{% endblock %}
