@@ -203,7 +203,7 @@ def test_today_shows_todays_jobs_with_map_and_phone_links(monkeypatch, tmp_path)
 
     text = client.get("/me", headers=as_cookie(log_in())).text
 
-    assert "Mrs Jones</strong>: Leaking radiator" in text
+    assert "<strong>Mrs Jones</strong>" in text and '<span class="what">Leaking radiator</span>' in text
     assert "maps/search/?api=1&query=12%20Test%20Road%2C%20Liverpool" in text
     assert 'href="tel:+447700900123"' in text
     # Tapping the name and the work opens the job.
@@ -226,9 +226,10 @@ def test_today_shows_only_the_essentials(monkeypatch, tmp_path):
     assert "Mrs Jones" in text and "Owed to you" in text
     # The job counts went: the lists underneath already show them.
     assert "Jobs today" not in text and "Next 7 days" not in text
-    # An accepted quote needs booking in, so it shows. One still waiting for an answer doesn't.
-    assert "<strong>Ms Brown</strong> said yes to your quote" in text
-    assert "Mr Smith" not in text
+    # An accepted quote needs booking in. One the customer hasn't answered shows apart from it, further down.
+    assert "<strong>Ms Brown</strong> said yes" in text
+    waiting = text[text.index("Waiting for an answer"):]
+    assert "<strong>Mr Smith</strong>" in waiting and "Boiler service · sent today" in waiting and "Ms Brown" not in waiting
     # New job and New quote are in the + menu on every page, not big buttons on Today.
     assert text.count('href="/new/quote"') == 1
     assert 'href="/me" aria-current="page"' in text
@@ -269,7 +270,25 @@ def test_today_with_nothing_booked_offers_to_schedule_a_job(monkeypatch, tmp_pat
     text = client.get("/me", headers=as_cookie(log_in())).text
 
     assert "Nothing booked today" in text and f'href="/new/job?day={today.isoformat()}"' in text
-    assert "Nothing else booked in the next 7 days." in text
+    assert "Nothing else in the next 7 days" in text
+    # Parts with nothing in them are left out.
+    shown = text[text.index("<main>"):]
+    for part in ("to finish off", "Waiting for an answer", "To book in", "Missed calls", "New requests"):
+        assert part not in shown
+
+
+def test_today_counts_jobs_to_finish_off(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    today = diary.uk_now(database.now_utc())
+    for name, days_ago, last_day in [("Mrs Late", 2, None), ("Mrs Still On", 2, today.date()), ("Mrs Today", 0, None)]:
+        database.book_job(database.save_job(1, name, "New tap"), today - timedelta(days=days_ago), last_day)
+    done = database.save_job(1, "Mr Done", "New tap")
+    database.book_job(done, today - timedelta(days=3))
+    database.mark_job_done(done)
+
+    text = client.get("/me", headers=as_cookie(log_in())).text
+
+    assert "1 job to finish off" in text and 'href="/jobs#needs-finishing"' in text
 
 
 def test_coming_up_shows_a_long_job_once_with_its_last_day(monkeypatch, tmp_path):

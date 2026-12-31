@@ -1,7 +1,7 @@
 from datetime import date, datetime, time, timezone
 
 from database import Job
-from diary import UK, check_booking, days_late, due_day, start_time, week_ahead, when
+from diary import UK, check_booking, days_late, due_day, open_job_groups, start_time, week_ahead, when
 
 
 def test_when_shows_day_time_and_end_day():
@@ -73,3 +73,21 @@ def test_overdue_days_change_at_midnight_in_the_uk_in_summer():
     assert due_day(made, 14) == date(2026, 7, 15)
     assert days_late(made, 14, datetime(2026, 7, 15, 22, 59, tzinfo=timezone.utc)) == 0
     assert days_late(made, 14, datetime(2026, 7, 15, 23, 1, tzinfo=timezone.utc)) == 1
+
+
+def test_open_jobs_are_grouped_by_what_to_do_with_them():
+    today = date(2026, 11, 9)
+
+    def job(job_id, day=None, last_day=None):
+        return Job(id=job_id, client_id=1, customer_name="Mr Smith", work="Tap", ends_on=last_day,
+                   starts_at=start_time(day, time(23, 0)) if day else None)
+
+    jobs = [job(6), job(5, date(2026, 11, 12)), job(4), job(3, date(2026, 11, 9)), job(2, date(2026, 11, 6), date(2026, 11, 9)),
+            job(1, date(2026, 11, 8)), job(7, date(2026, 11, 2), date(2026, 11, 4))]
+
+    needs_finishing, coming_up, not_booked = open_job_groups(jobs, today)
+
+    assert [job.id for job in needs_finishing] == [7, 1]
+    # One that runs until today, and one later today, aren't late yet.
+    assert [job.id for job in coming_up] == [2, 3, 5]
+    assert [job.id for job in not_booked] == [4, 6]

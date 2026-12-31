@@ -168,6 +168,44 @@ def tidy_address(text):
     return "\n".join(parts)
 
 
+# Joining words stay small in the middle of a place name, like "Newton-le-Willows" or "Stoke on Trent".
+SMALL_WORDS = {"on", "upon", "le", "la", "de", "in", "by", "under", "and", "the", "of", "cum", "next"}
+COUNTRY = {"england", "uk", "u.k.", "united kingdom", "great britain"}
+
+
+def shown_address(text):
+    """Return the parts of an address as they look best on a page. What's saved is never changed.
+
+    The country goes, as every job is here, the postcode is in capitals, and an address typed all in
+    small letters gets its capitals. One with any capitals already is left as they typed it.
+    """
+    parts = [part for part in tidy_address(text or "").splitlines() if part.lower() not in COUNTRY]
+    # With the country gone, a postcode that was before it is last, so it's found this time.
+    parts = tidy_address(", ".join(parts)).splitlines()
+    return [with_capitals(part) if part == part.lower() else part for part in parts]
+
+
+def with_capitals(part):
+    """Return "12a mill lane" as "12A Mill Lane"."""
+    if POSTCODE_AT_END.fullmatch(part):
+        return part.upper()
+    words = []
+    for n, word in enumerate(part.split(" ")):
+        if n and word in SMALL_WORDS:
+            words.append(word)
+        elif re.fullmatch(r"\d+[a-z]", word):
+            words.append(word.upper())
+        else:
+            words.append("-".join(bit if i and bit in SMALL_WORDS else bit[:1].upper() + bit[1:] for i, bit in enumerate(word.split("-"))))
+    return " ".join(words)
+
+
+def short_address(text):
+    """Return just enough of an address to know where it is: the first line and the postcode, or the town without one."""
+    parts = shown_address(text)
+    return ", ".join(parts if len(parts) < 3 else [parts[0], parts[-1]])
+
+
 def parse_job(details):
     """Read "Mrs Jones | 12 Elm Road, Liverpool | Leaking radiator" into a dict, or None.
 

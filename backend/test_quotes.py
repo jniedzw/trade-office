@@ -137,6 +137,20 @@ def test_tidy_address_puts_each_part_on_its_own_line():
     assert tidy_address("") == ""
 
 
+def test_an_address_is_tidied_for_showing_only():
+    from quotes import shown_address, short_address
+
+    # All small letters: capitals go in, the country goes, and the postcode is found behind it.
+    assert shown_address("4 test lane, liverpool, england, l17 4aa") == ["4 Test Lane", "Liverpool", "L17 4AA"]
+    assert shown_address("Flat 2, 10 Test St, London SW1A 1AA, UK") == ["Flat 2", "10 Test St", "London", "SW1A 1AA"]
+    assert shown_address("12a st mary's road\nnewton-le-willows") == ["12A St Mary's Road", "Newton-le-Willows"]
+    # Any capitals already there, and it's left as they typed it.
+    assert shown_address("8 McAllister Way, Stoke-on-Trent") == ["8 McAllister Way", "Stoke-on-Trent"]
+    assert short_address("4 test lane, liverpool, england, l17 4aa") == "4 Test Lane, L17 4AA"
+    assert short_address("4 Test Lane, Liverpool") == "4 Test Lane, Liverpool"
+    assert shown_address(None) == [] and short_address("") == ""
+
+
 def test_the_job_code_can_be_left_out():
     quote = parse_quote("Mrs Jones | Bathroom refit | 1250.50")
 

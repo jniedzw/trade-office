@@ -22,6 +22,7 @@
   --paid: #16A34A;     --paid-text: #15803D;     --paid-bg: #F0FDF4;     --paid-line: #BBF7D0;
   --awaiting: #D97706; --awaiting-text: #B45309; --awaiting-bg: #FFFBEB; --awaiting-line: #FDE68A;
   --overdue: #DC2626;  --overdue-text: #B91C1C;  --overdue-bg: #FEF2F2;  --overdue-line: #FECACA;
+  --booked: #2563EB;   --booked-text: #1D4ED8;   --booked-bg: #EFF6FF;   --booked-line: #BFDBFE;
   /* Spacing on a 4 and 8 pixel scale */
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s8: 32px;
   --radius: 12px; --radius-sm: 8px; --pill: 999px;
@@ -214,7 +215,9 @@ form.inline { display: inline; margin: 0; }
 .badge.paid { background: var(--paid-bg); color: var(--paid-text); box-shadow: inset 0 0 0 1px var(--paid-line); }
 .badge.awaiting { background: var(--awaiting-bg); color: var(--awaiting-text); box-shadow: inset 0 0 0 1px var(--awaiting-line); }
 .badge.overdue { background: var(--overdue-bg); color: var(--overdue-text); box-shadow: inset 0 0 0 1px var(--overdue-line); }
+.badge.booked { background: var(--booked-bg); color: var(--booked-text); box-shadow: inset 0 0 0 1px var(--booked-line); }
 .badge.draft { color: var(--muted); }
+.badge.cancelled { color: var(--muted); text-decoration: line-through; }
 /* Small labels like J4 and Q12, and the older status tags */
 .tag { display: inline-block; font-size: .8125rem; font-weight: 700; color: var(--muted); background: var(--soft); border-radius: 6px;
   padding: 2px 7px; line-height: 1.4; white-space: nowrap; }
@@ -229,6 +232,11 @@ a.tag { text-decoration: none; color: var(--muted); }
 .stat { display: flex; flex-direction: column; gap: 2px; min-height: 0; padding: var(--s3) var(--s4); background: #fff;
   border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); color: inherit; text-decoration: none;
   transition: border-color var(--fast); }
+/* Shorter ones, for Today */
+.stat-grid.slim { gap: var(--s2); }
+.stat-grid.slim .stat { padding: 10px var(--s3); }
+.stat-grid.slim .value { font-size: 1.25rem; }
+@media (min-width: 1024px) { .stat-grid.slim { grid-template-columns: 1fr 1fr; } }
 a.stat:hover { border-color: var(--line-strong); }
 .stat .label { display: flex; align-items: center; gap: 6px; font-size: .875rem; font-weight: 600; color: var(--muted); }
 .stat .label .icon { width: 16px; height: 16px; }
@@ -268,7 +276,18 @@ body.app h2 .hint { text-transform: none; letter-spacing: 0; }
 .job:first-of-type { border-top: 0; padding-top: 0; }
 .job:last-child { padding-bottom: 0; }
 .job a { color: var(--text); }
-.time { font-weight: 700; display: inline-block; min-width: 56px; font-variant-numeric: tabular-nums; }
+.job-link { display: block; }
+.job-link .what, .row-link .what { display: block; }
+.job-link .where { display: block; margin-top: 2px; }
+.job-line { display: flex; align-items: flex-start; gap: var(--s2); }
+.job-line .job-link { flex: 1; min-width: 0; }
+.job.later { padding: var(--s3) 0; }
+/* A button that's only an icon, for a tight row. It always has words for screen readers. */
+.icon-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--tap); height: var(--tap);
+  border: 1px solid var(--line-strong); border-radius: 50%; background: #fff; color: var(--accent-strong); }
+.icon-btn:hover { background: var(--soft); }
+.job a.icon-btn { color: var(--accent-strong); }
+.time { font-weight: 700; margin-right: var(--s2); color: var(--accent-strong); font-variant-numeric: tabular-nums; }
 .where { font-size: .9375rem; color: var(--muted); margin-top: 4px; }
 .money-line { display: flex; justify-content: space-between; gap: var(--s3); align-items: baseline; }
 .money-line > :last-child { text-align: right; }
@@ -283,7 +302,9 @@ a.plain { color: var(--text); text-decoration: none; }
 a.job-row { display: block; text-decoration: none; color: inherit; }
 .row-link { display: flex; align-items: center; gap: var(--s3); text-decoration: none; color: inherit; min-height: var(--tap); }
 .row-link .grow { flex: 1; min-width: 0; }
-.row-link > .icon { color: var(--line-strong); }
+.row-link > .icon { color: var(--muted); }
+.row-link > .icon:first-child { color: var(--accent-strong); }
+.see-all { justify-content: center; font-weight: 600; color: var(--accent-strong); }
 .chevron-sm { color: var(--muted); font-size: 1.3rem; line-height: 1; }
 .tip { font-size: .875rem; color: var(--muted); text-align: center; margin: var(--s6) 0 var(--s2); }
 .hello { font-size: 1.5rem; margin: var(--s2) 0 2px; }
@@ -384,6 +405,11 @@ body.app form.card > .fields + button[type=submit] { margin-top: var(--s5); }
 .greeting { margin: var(--s1) 0 var(--s4); }
 .greeting h1 { margin: 0; }
 .greeting p { margin: 2px 0 0; color: var(--muted); }
+body.app .today-main > h2:first-child, body.app .today-side > h2:first-child { margin-top: var(--s4); }
+@media (min-width: 1024px) {
+  .today-cols { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--s6); align-items: start; }
+  .today-main, .today-side { min-width: 0; }
+}
 
 /* The Calendar: a list of days on phones, seven columns on computers */
 .week-nav { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; margin-bottom: var(--s4); }
@@ -687,6 +713,7 @@ body.app h2 .count { margin-left: var(--s1); }
 .call-row .btn { flex: none; }
 
 /* A one-line card for "nothing here", with its button beside it, instead of a big empty box. */
+.quiet-link { font-weight: 600; text-decoration: none; white-space: nowrap; min-height: var(--tap); display: inline-flex; align-items: center; padding: 0 var(--s2); }
 .card.quiet-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s2) var(--s2) var(--s2) var(--s4); }
 
 /* Money's summary: what's owed, big, with the overdue part in red and this month's payments under it. */

@@ -71,7 +71,7 @@ from database import (
     use_login_link,
 )
 from details_form import check_details
-from diary import NO_TIME, calendar_days, day_name, days_late, due_day, start_time, to_uk, uk_now, week_days, when
+from diary import NO_TIME, calendar_days, day_name, days_late, due_day, open_job_groups, start_time, to_uk, uk_now, week_days, when
 from export import XLSX, make_bundle, make_export
 from logos import MAX_UPLOAD_BYTES, clean_logo
 import photos as job_photos
@@ -90,7 +90,7 @@ from quotes import (
     shown_name,
     invoice_label, job_label, link_is_valid, money, quote_label, read_number, read_price_line, signed_link,
     uk_phone,
-    tidy_address, to_pence,
+    shown_address, short_address, tidy_address, to_pence,
 )
 
 router = APIRouter()
@@ -399,6 +399,8 @@ def me(request: Request):
     now = uk_now(now_utc())
     today = now.date()
     week = calendar_days(booked_jobs(client.id, now_utc()), today)
+    figures = money_figures(client)
+    to_finish, _, _ = open_job_groups([job for job in figures["jobs"] if job.status in JOB_GROUPS["open"][1]], today)
     # Each job once, on the first day it shows: a three-day job isn't listed three times.
     upcoming, seen = [], {job.id for _, job in week[0][1]}
     for day, jobs in week[1:]:
@@ -410,11 +412,19 @@ def me(request: Request):
         request, "me.html", client=client, today=today, todays=week[0][1], upcoming=upcoming, tab="today",
         missed=missed_calls(client, now), withheld=is_withheld,
         hello="Morning" if now.hour < 12 else "Afternoon" if now.hour < 17 else "Evening",
-        figures=money_figures(client), money=money,
+        figures=figures, money=money, to_finish=to_finish,
+        # The same quotes as Money's Quotes list, but only the ones a customer has.
+        waiting=[(quote, days_ago(quote.sent_at, today)) for quote in database.open_quotes(client.id) if quote.sent_at],
         to_book=[(quote, book_link(client, quote)) for quote in quotes_to_book(client.id)],
         requests=[(request_, job, visit_requests.when_suits(request_)) for request_, job in database.new_requests(client.id)],
         quote_label=quote_label, day_name=day_name, long_day=lambda day: f"{day:%A} {day.day} {day:%B}",
     )
+
+
+def days_ago(moment, today):
+    """Return how long ago a time was, in UK days: "today", "yesterday" or "5 days ago"."""
+    days = (today - to_uk(moment).date()).days
+    return "today" if days <= 0 else "yesterday" if days == 1 else f"{days} days ago"
 
 
 def is_withheld(caller):
@@ -470,6 +480,7 @@ def money_figures(client):
             quote.total_pence for invoice, quote in invoices if to_uk(invoice.time).strftime("%Y-%m") == this_month
         ),
         "invoices": invoices,
+        "jobs": data["jobs"],
     }
 
 
@@ -571,6 +582,9 @@ def pretty_phone(phone):
 
 
 templates.env.filters["phone"] = pretty_phone
+# How an address looks on a page: all of it, or the first line and the postcode.
+templates.env.filters["tidy_shown"] = lambda address: ", ".join(shown_address(address))
+templates.env.filters["short_address"] = short_address
 
 
 @router.get("/customers/{customer_id}", response_class=HTMLResponse)

@@ -1,0 +1,11 @@
+{# Small parts that more than one page draws. Import them: {% from "parts.html" import job_status %} #}
+
+{# A job's status, looking the same on every page: grey for logged, amber for quoted, blue for booked,
+   green for finished, and grey with a line through for cancelled. Always the word as well as the colour. #}
+{% macro job_status(job) %}
+{%- set look, symbol = {
+  "logged": ("draft", "job"), "quoted": ("awaiting", "quote"), "booked": ("booked", "calendar"),
+  "done": ("paid", "check"), "invoiced": ("paid", "invoice"), "paid": ("paid", "check"), "cancelled": ("cancelled", "close"),
+}[job.status] -%}
+<span class="badge {{ look }}">{{ icon(symbol, 14) }}{{ job.status | capitalize }}</span>
+{%- endmacro %}

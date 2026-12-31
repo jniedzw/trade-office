@@ -46,6 +46,19 @@ def clock(moment):
     return f"{moment.hour % 12 or 12}{minutes}{'am' if moment.hour < 12 else 'pm'}"
 
 
+def open_job_groups(jobs, today):
+    """Split open jobs into (needs finishing, coming up, not booked yet), each in the order to deal with them.
+
+    A job needs finishing once the last day it was booked for has gone. Jobs with a date go
+    soonest first, and jobs without one go oldest first, as they've waited longest.
+    """
+    booked = sorted((job for job in jobs if job.starts_at), key=lambda job: to_uk(job.starts_at))
+    needs_finishing = [job for job in booked if days_of(job)[-1] < today]
+    coming_up = [job for job in booked if days_of(job)[-1] >= today]
+    not_booked = sorted((job for job in jobs if not job.starts_at), key=lambda job: job.id)
+    return needs_finishing, coming_up, not_booked
+
+
 def when(starts_at, ends_on=None):
     """Return a booking for people to read, like "Mon 9 Nov, 9am" or "Mon 9 Nov to Fri 13 Nov"."""
     start = to_uk(starts_at)
