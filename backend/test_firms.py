@@ -96,27 +96,78 @@ SCREWFIX = {"spent_on": date(2026, 12, 14), "shop": "Screwfix", "total_pence": 4
 
 
 def test_logging_in_with_a_texted_code(setup):
-    page = client.post("/firm/login", data={"mobile": "07700 900601"})
+    asked = client.post("/firm/login", data={"mobile": "07700 900601"}, follow_redirects=False)
+    # On to a page that can be refreshed without sending another code. No mobile in the address.
+    assert asked.headers["location"] == "/firm/login?step=sent"
+    page = client.get("/firm/login?step=sent", headers={"cookie": f"firm_mobile={asked.cookies['firm_mobile']}"})
+    assert "07700 900601" in page.text and "Check your texts" in page.text
     to, body = setup.texts[0]
     code = re.match(r"\d{6}", body)[0]
     response = client.post("/firm/login/code", data={"mobile": "07700 900601", "code": code}, follow_redirects=False)
 
-    assert page.status_code == 200 and to == FIRM_MOBILE
+    assert len(setup.texts) == 1 and to == FIRM_MOBILE
     assert response.headers["location"] == "/firm"
     assert all(word in response.headers["set-cookie"] for word in ("HttpOnly", "Secure", "SameSite=strict", "Path=/firm"))
     assert "Bright Books" in client.get("/firm", headers={"cookie": f"firm={response.cookies['firm']}"}).text
     # A code works once, and only hashes are saved.
-    assert client.post("/firm/login/code", data={"mobile": "07700 900601", "code": code}).status_code == 403
+    again = client.post("/firm/login/code", data={"mobile": "07700 900601", "code": code}, follow_redirects=False)
+    assert again.headers["location"] == "/firm/login?step=wrong" and "firm" not in again.cookies
     with Session(database.engine) as session:
         assert all(code not in row.token_hash and len(row.token_hash) == 64 for row in session.exec(select(FirmLogin)))
 
 
+def test_a_double_tap_on_log_in_still_logs_them_in(setup):
+    code = firms.make_login_code(setup.firm)
+    tap = {"data": {"mobile": "07700 900601", "code": code}, "follow_redirects": False}
+    first = client.post("/firm/login/code", **tap)
+    # The browser follows the second tap's answer, but by then it has the cookie from the first.
+    second = client.post("/firm/login/code", **tap)
+    then = client.get(second.headers["location"], headers={"cookie": f"firm={first.cookies['firm']}"}, follow_redirects=False)
+    assert then.headers["location"] == "/firm"
+
+
+def test_the_login_page_says_what_happened(setup):
+    def show(step="", mobile="+447700900601", **headers):
+        cookie = f"firm_mobile={mobile}" if mobile else "x=1"
+        return client.get(f"/firm/login?step={step}", headers={"cookie": cookie, **headers}).text
+
+    assert "code didn't work" in show("wrong") and "code didn't work" not in show("sent")
+    assert "Either one works" in show("again")
+    assert "Text me a code" in show("new") and "Text me a code" in show("wrong", mobile="")
+    # Something odd in the cookie is ignored.
+    assert "Text me a code" in show("sent", mobile="<script>")
+    # A link in an email or WhatsApp Web arrives without the login cookie, so the page loads once more.
+    again = 'location.replace("/firm")'
+    assert again in show(**{"sec-fetch-site": "cross-site"}) and again not in show(**{"sec-fetch-site": "same-origin"})
+    # An iPhone can fill in their mobile without the +44.
+    assert client.post("/firm/login", data={"mobile": "7700900699"}, follow_redirects=False).cookies["firm_mobile"].strip('"') == "+447700900699"
+    bad = client.post("/firm/login", data={"mobile": "0770"})
+    assert "look like a UK mobile" in bad.text and 'value="0770"' in bad.text and setup.texts == []
+
+
 def test_an_unknown_mobile_gets_the_same_page_and_no_text(setup):
-    known = client.post("/firm/login", data={"mobile": "07700 900601"}).text
-    unknown = client.post("/firm/login", data={"mobile": "07700 900699"}).text
+    answers = []
+    for mobile in ("07700 900601", "07700 900699"):
+        asked = client.post("/firm/login", data={"mobile": mobile}, follow_redirects=False)
+        shown = client.get(asked.headers["location"], headers={"cookie": f"firm_mobile={asked.cookies['firm_mobile']}"})
+        answers.append((asked.headers["location"], shown.text.replace(mobile[-6:], "X")))
 
     assert len(setup.texts) == 1
-    assert known.replace("900601", "X") == unknown.replace("900699", "X")
+    assert answers[0] == answers[1]
+
+
+def test_asking_again_straight_away_sends_one_text(setup):
+    ask = lambda: client.post("/firm/login", data={"mobile": "07700 900601"}, follow_redirects=False)
+    ask()
+    ask()
+    assert len(setup.texts) == 1
+    set_now(setup, NOW + timedelta(seconds=30))
+    ask()
+    assert len(setup.texts) == 2
+    # Once a code's used, there's no wait for the next.
+    assert firms.use_login_code(FIRM_MOBILE, setup.texts[1][1][:6])
+    ask()
+    assert len(setup.texts) == 3
 
 
 def test_a_code_cant_be_guessed(setup):
@@ -130,14 +181,26 @@ def test_a_code_cant_be_guessed(setup):
     assert len([1 for _ in range(30) if firms.make_login_code(setup.firm)]) == firms.MAX_CODES_A_DAY - 1
 
 
+def test_more_codes_dont_mean_more_guesses(setup):
+    codes = {firms.make_login_code(setup.firm) for _ in range(3)}
+    wrong = next(guess for guess in ("000000", "111111", "222222", "333333") if guess not in codes)
+    for _ in range(firms.MAX_TRIES):
+        assert firms.use_login_code(FIRM_MOBILE, wrong) is None
+    assert not any(firms.use_login_code(FIRM_MOBILE, code) for code in codes)
+
+
+def test_a_text_that_arrives_late_still_works_but_only_once(setup):
+    first, second = firms.make_login_code(setup.firm), firms.make_login_code(setup.firm)
+    assert firms.use_login_code(FIRM_MOBILE, first)
+    # Logging in uses up every code they had.
+    assert firms.use_login_code(FIRM_MOBILE, first) is None and firms.use_login_code(FIRM_MOBILE, second) is None
+
+
 def test_old_codes_and_other_firms_codes_dont_work(setup):
-    first = firms.make_login_code(setup.firm)
-    second = firms.make_login_code(setup.firm)
-    if first != second:
-        assert firms.use_login_code(FIRM_MOBILE, first) is None
-    assert firms.use_login_code(OTHER_MOBILE, second) is None
+    code = firms.make_login_code(setup.firm)
+    assert firms.use_login_code(OTHER_MOBILE, code) is None
     set_now(setup, NOW + timedelta(minutes=11))
-    assert firms.use_login_code(FIRM_MOBILE, second) is None
+    assert firms.use_login_code(FIRM_MOBILE, code) is None
 
 
 def test_a_session_ends_when_paused_logged_out_or_old(setup):
@@ -589,26 +652,82 @@ def test_admin_adds_changes_and_deletes_an_accountant(setup):
     def send(path, **data):
         return client.post(f"/admin/accountants{path}", headers=admin, data=data, follow_redirects=False).headers["location"]
 
-    assert "firm_added" in send("", name="New & Co", contact_name="Jo", mobile="07700 900603", free_seats="5")
+    def refused(path, **data):
+        response = client.post(f"/admin/accountants{path}", headers=admin, data=data, follow_redirects=False)
+        assert response.status_code == 200
+        return response.text
+
+    added = send("", name="New & Co", contact_name="Jo", mobile="07700 900603", free_seats="5")
     new = firms.firm_by_mobile("+447700900603")
+    assert added == f"/admin/accountants/{new.id}?did=firm_added"
     assert "New &amp; Co" in client.get("/admin/accountants", headers=admin).text
-    # A landline can't get codes, and two firms can't share a login.
-    assert "firm_bad" in send("", name="X", mobile="0151 496 0123")
-    assert "firm_bad" in send("", name="X", mobile="07700 900601")
-    assert "firm_bad" in send(f"/{new.id}", name="X", mobile="07700 900601", active="yes")
-    assert "firm_saved" in send(f"/{new.id}", name="New & Co", mobile="07700 900603", free_seats="1")
+    # A landline can't get codes, and two firms can't share a login. What was typed is still there to put right.
+    problem = refused("", name="Typed Once", mobile="0151 496 0123")
+    assert "Use a UK mobile" in problem and 'value="Typed Once"' in problem
+    assert "Bright Books already logs in" in refused("", name="X", mobile="07700 900601")
+    assert "Bright Books already logs in" in refused(f"/{new.id}", name="X", mobile="07700 900601")
+    assert "Type the firm" in refused("", name=" ", mobile="07700 900604")
+    assert "from 0 to 500" in refused("", name="X", mobile="07700 900604", free_seats="501")
+    assert len(firms.all_firms()) == 3 and firms.get_firm(new.id).name == "New & Co"
+    assert "firm_paused" in send(f"/{new.id}/active")
     assert firms.get_firm(new.id).active is False
+    # Saving their details doesn't turn a paused firm back on.
+    assert "firm_saved" in send(f"/{new.id}", name="New & Co", mobile="07700 900603", free_seats="1")
+    assert firms.get_firm(new.id).active is False and firms.get_firm(new.id).free_seats == 1
+    assert "firm_on" in send(f"/{new.id}/active", active="yes")
+    assert firms.get_firm(new.id).active is True
     join(setup.firm)
     say(DAN, "Shell 60 fuel")
-    assert "firm_bad" in send(f"/{setup.firm.id}/delete", confirm="wrong")
+    assert "Type the firm&#39;s name exactly" in refused(f"/{setup.firm.id}/delete", confirm="wrong")
+    assert firms.get_firm(setup.firm.id) is not None
     assert "firm_deleted" in send(f"/{setup.firm.id}/delete", confirm="Bright Books")
     with Session(database.engine) as session:
         assert session.exec(select(FirmReceipt)).all() == [] and session.exec(select(FirmClient)).all() == []
     assert database.get_client(1) is not None
 
 
+def test_admin_shows_how_each_accountant_is_doing(setup):
+    admin = {"cookie": f"admin={database.start_admin_session(database.create_admin_link())}"}
+
+    def show(path=""):
+        return client.get(f"/admin/accountants{path}", headers=admin, follow_redirects=False)
+
+    one = f"/{setup.firm.id}"
+    # Not started yet: the message to send, ready to open in WhatsApp.
+    firms.change_firm(setup.firm.id, terms_agreed_at=None)
+    text = show(one).text
+    assert "Not started yet" in text and "Hi Asha, your Ask Jack login is ready" in text
+    assert "https://wa.me/447700900601?text=Hi%20Asha" in text
+    firms.change_firm(setup.firm.id, terms_agreed_at=NOW, paid_seats=2)
+    text = show(one).text
+    assert "help them add a client" in text and "login is ready" not in text
+    join(setup.firm)
+    say(DAN, "Shell 60 fuel")
+    counts = firms.numbers(firms.get_firm(setup.firm.id))
+    assert counts == {"trades": 0, "used": 1, "seats": 5, "receipts": 1, "joined": 1}
+    text = show(one).text
+    assert "Up and running" in text and "Next:" not in text and "£10" in text
+    # The admin pages count a firm's clients, but never name them.
+    name = firms.clients_of(setup.firm.id)[0].name
+    assert name not in text and name not in show().text
+    # What isn't switched on yet is listed until it is.
+    assert "Not switched on yet" in show().text
+    setup.setattr(settings, "STRIPE_FIRM_LINK", "https://buy.example.test/firm")
+    setup.setattr(settings, "WHATSAPP_RECEIPTS_TEMPLATE", "HXtest")
+    assert "Not switched on yet" not in show().text
+    firms.change_firm(setup.firm.id, active=False)
+    assert "Turn Bright Books back on" in show(one).text
+    assert show("/999").headers["location"] == "/admin/accountants"
+    for firm in firms.all_firms():
+        firms.delete_firm(firm.id)
+    assert "No accountants yet" in show().text
+
+
 def test_admin_accountants_needs_admin(setup):
     assert client.get("/admin/accountants").status_code == 401
+    assert client.get(f"/admin/accountants/{setup.firm.id}").status_code == 401
+    assert client.post(f"/admin/accountants/{setup.firm.id}", data={"name": "X", "mobile": "07700 900609"}).status_code == 401
+    assert client.post(f"/admin/accountants/{setup.firm.id}/active").status_code == 401
     assert client.post("/admin/accountants", data={"name": "X", "mobile": "07700 900609"}).status_code == 401
     assert client.post(f"/admin/accountants/{setup.firm.id}/delete", data={"confirm": "Bright Books"}).status_code == 401
     assert len(firms.all_firms()) == 2

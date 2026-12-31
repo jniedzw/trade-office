@@ -27,6 +27,8 @@ from web import page
 router = APIRouter(prefix="/firm")
 
 COOKIE = "firm"
+# The mobile we've just texted a code to, so the page that asks for the code can be refreshed.
+MOBILE_COOKIE = "firm_mobile"
 # A pasted list of clients can be this long at once.
 MAX_NAMES = 200
 
@@ -60,31 +62,46 @@ def not_found(request):
 def send_code(mobile):
     """Text a login code, if a firm uses this mobile."""
     firm = firms.firm_by_mobile(mobile)
-    if firm is None or not firm.active or not settings.WHATSAPP_NUMBER:
+    if firm is None or not firm.active or not settings.WHATSAPP_NUMBER or firms.code_just_sent(firm):
         return
     code = firms.make_login_code(firm)
     if code is None:
         note_problem(None, f"{firm.name} asked for too many login codes today.")
         return
-    text = f"{code} is your Ask Jack login code. It works for 10 minutes. We'll never ask you for it."
+    text = f"{code} is your Ask Jack login code. It works for 10 minutes. Don't share it with anyone."
     if not try_send(mobile, text, settings.WHATSAPP_NUMBER):
         note_problem(None, f"A login code to {firm.name} didn't send.")
 
 
 @router.get("/login", response_class=HTMLResponse)
-def login_page(request: Request):
-    return private(page(request, "firm_login.html", mobile="", error=""))
+def login_page(request: Request, step: str = ""):
+    """Ask for their mobile, then for the code we texted. step says what just happened: sent, again, wrong or new."""
+    if firms.firm_for_session(request.cookies.get(COOKIE)):
+        # Already in, like after a double tap on Log in: the first one worked.
+        return private(RedirectResponse("/firm", status_code=303))
+    mobile = "" if step == "new" else uk_phone(request.cookies.get(MOBILE_COOKIE) or "") or ""
+    return private(page(
+        request, "firm_login.html", mobile=mobile, step=step, error="",
+        # Following a link from another site leaves the login cookie behind. Loading once more brings it.
+        from_elsewhere=request.headers.get("sec-fetch-site") == "cross-site",
+    ))
 
 
 @router.post("/login", response_class=HTMLResponse)
-def ask_for_code(request: Request, background: BackgroundTasks, mobile: str = Form("")):
+def ask_for_code(request: Request, background: BackgroundTasks, mobile: str = Form(""), again: str = Form("")):
     """Send a code. The answer's the same whether or not we know the mobile, so nobody can find out who uses Ask Jack."""
     number = uk_phone(mobile)
     if not number:
-        return private(page(request, "firm_login.html", mobile="", error="That doesn't look like a UK mobile, like 07700 900123."))
+        return private(page(
+            request, "firm_login.html", mobile="", step="", typed=mobile, error="That doesn't look like a UK mobile, like 07700 900123.",
+        ))
     # In the background, so a mobile we know doesn't take longer to answer.
     background.add_task(send_code, number)
-    return private(page(request, "firm_login.html", mobile=number, error=""))
+    # On to a page of its own, so refreshing it doesn't send another code.
+    response = RedirectResponse(f"/firm/login?step={'again' if again else 'sent'}", status_code=303)
+    response.set_cookie(MOBILE_COOKIE, number, max_age=int(firms.LOGIN_CODE_LASTS.total_seconds()), path="/firm/login",
+                        httponly=True, secure=True, samesite="strict")
+    return response
 
 
 @router.post("/login/code", response_class=HTMLResponse)
@@ -92,14 +109,12 @@ def log_in(request: Request, mobile: str = Form(""), code: str = Form("")):
     number = uk_phone(mobile) or ""
     token = firms.use_login_code(number, code.replace(" ", ""))
     if token is None:
-        return private(page(
-            request, "firm_login.html", status_code=403, mobile=number,
-            error="That code didn't work. Check it, or ask for a new one: only the newest works, for 10 minutes.",
-        ))
+        return RedirectResponse("/firm/login?step=wrong", status_code=303)
     response = RedirectResponse("/firm", status_code=303)
     # strict: never sent from another site, even by following a link, as this opens many people's records.
     response.set_cookie(COOKIE, token, max_age=int(firms.SESSION_LASTS.total_seconds()), path="/firm",
                         httponly=True, secure=True, samesite="strict")
+    response.delete_cookie(MOBILE_COOKIE, path="/firm/login")
     return response
 
 

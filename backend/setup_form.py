@@ -15,9 +15,9 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
 import settings
-from ai import uk_mobile
 from alerts import try_send
 from database import get_setup_form, save_setup_answers, setup_form_for_payment
+from quotes import uk_phone
 from web import page
 
 router = APIRouter(prefix="/setup-form")
@@ -74,8 +74,8 @@ def check_answers(data):
         if len(value) > most:
             return f"{label} is too long. Please shorten it.", None
         answers[key] = value
-    mobile = uk_mobile(answers["mobile"], answers["mobile"])
-    if mobile is None:
+    mobile = uk_phone(answers["mobile"]) or ""
+    if not mobile.startswith("+447"):
         return "Please give your mobile as a UK number, like 07700 900123.", None
     answers["mobile"] = mobile
     if "@" not in answers["email"] or "." not in answers["email"].split("@")[-1]:
@@ -201,7 +201,7 @@ def family_numbers(text):
         if not line.strip():
             continue
         digits = "".join(c for c in line if c.isdigit())
-        number = uk_mobile(digits, line)
+        number = uk_phone(line) or None
         if number is None and digits.startswith("44") and len(digits) == 12:
             number = "+" + digits
         elif number is None and digits.startswith("0") and len(digits) == 11:

@@ -65,7 +65,7 @@ from sample_data import replace_with_samples
 from summary import month_range
 import settings
 from quotes import invoice_label, money, quote_label, uk_phone
-from web import bank_ending, page, pdf_response, sample_quote_pdf
+from web import bank_ending, page, pretty_phone, pdf_response, sample_quote_pdf
 
 router = APIRouter(prefix="/admin")
 
@@ -613,25 +613,67 @@ def delete(request: Request, client_id: int, confirm: str = Form("")):
 # Accountants, who have their own pages at /firm (firm_page.py)
 
 
+def firm_row(firm):
+    """Return what the admin pages show about a firm."""
+    counts = firms.numbers(firm)
+    return {"firm": firm, "status": firms.firm_status(firm, counts), "pays": firm.paid_seats * billing.FIRM_CLIENT_PRICE, **counts}
+
+
 @router.get("/accountants", response_class=HTMLResponse)
-def accountants_page(request: Request):
+def accountants(request: Request):
     if (blocked := admin_only(request)) is not None:
         return blocked
-    rows = [{
-        "firm": firm, "trades": len(firms.trades_of(firm.id)), "seats": firms.seats(firm),
-        "used": len(firms.using_seats(firms.clients_of(firm.id))),
-    } for firm in firms.all_firms()]
-    return page(request, "admin_accountants.html", tab="accountants", firms=rows, login=f"{settings.PUBLIC_URL}/firm")
+    return accountants_page(request)
 
 
-def firm_details(name, contact_name, mobile, free_seats, firm_id=None):
-    """Return a firm's details ready to save, or None if they're no good or the mobile's taken."""
+def accountants_page(request, error="", typed=None):
+    return page(
+        request, "admin_accountants.html", tab="accountants", rows=[firm_row(firm) for firm in firms.all_firms()],
+        # What was typed, so a mistake doesn't mean typing it all again.
+        error=error, typed=typed or {"free_seats": 3},
+        can_pay=bool(settings.STRIPE_FIRM_LINK), can_remind=bool(settings.WHATSAPP_RECEIPTS_TEMPLATE),
+    )
+
+
+@router.get("/accountants/{firm_id}", response_class=HTMLResponse)
+def accountant(request: Request, firm_id: int):
+    if (blocked := admin_only(request)) is not None:
+        return blocked
+    return accountant_page(request, firm_id)
+
+
+def accountant_page(request, firm_id, error="", typed=None):
+    """One firm: how they're doing, the message to send them, their details and Delete."""
+    firm = firms.get_firm(firm_id)
+    if firm is None:
+        return back_to("/admin/accountants")
+    hello = (
+        f"Hi{' ' + firm.contact_name if firm.contact_name else ''}, your Ask Jack login is ready. "
+        f"Go to {settings.PUBLIC_URL}/firm and type in your mobile, {pretty_phone(firm.mobile)}. We'll text you a code."
+    )
+    return page(
+        request, "admin_accountant.html", tab="accountants", hello=hello, error=error,
+        typed=typed or firm.model_dump(), added=to_uk(firm.time).strftime("%-d %b %Y"), **firm_row(firm),
+    )
+
+
+def firm_problem(name, mobile, free_seats, firm_id=None):
+    """Return what's wrong with a firm's details, or "" if they can be saved."""
+    if not name.strip():
+        return "Type the firm's name."
     number = uk_phone(mobile) or ""
-    taken = firms.firm_by_mobile(number) if number else None
-    # Codes go by text, so it has to be a mobile.
-    if not name.strip() or not number.startswith("+447") or not 0 <= free_seats <= 500 or (taken and taken.id != firm_id):
-        return None
-    return {"name": name.strip()[:80], "contact_name": contact_name.strip()[:60], "mobile": number, "free_seats": free_seats}
+    if not number.startswith("+447"):
+        return "Use a UK mobile, like 07700 900123. We text their login codes to it."
+    taken = firms.firm_by_mobile(number)
+    if taken and taken.id != firm_id:
+        return f"{taken.name} already logs in with that mobile."
+    if not 0 <= free_seats <= 500:
+        return "Free clients has to be a number from 0 to 500."
+    return ""
+
+
+def firm_details(name, contact_name, mobile, free_seats):
+    return {"name": name.strip()[:80], "contact_name": contact_name.strip()[:60], "mobile": uk_phone(mobile), "free_seats": free_seats}
 
 
 @router.post("/accountants")
@@ -640,25 +682,34 @@ def add_accountant(
 ):
     if (blocked := admin_only(request)) is not None:
         return blocked
-    details = firm_details(name, contact_name, mobile, free_seats)
-    if details is None:
-        return back_to("/admin/accountants?did=firm_bad")
-    firm = firms.add_firm(**details)
-    return back_to(f"/admin/accountants?did=firm_added&open={firm.id}#firm-{firm.id}")
+    if problem := firm_problem(name, mobile, free_seats):
+        typed = {"name": name, "contact_name": contact_name, "mobile": mobile, "free_seats": free_seats}
+        return accountants_page(request, error=problem, typed=typed)
+    firm = firms.add_firm(**firm_details(name, contact_name, mobile, free_seats))
+    return back_to(f"/admin/accountants/{firm.id}?did=firm_added")
 
 
 @router.post("/accountants/{firm_id}")
 def change_accountant(
     request: Request, firm_id: int, name: str = Form(""), contact_name: str = Form(""), mobile: str = Form(""),
-    free_seats: int = Form(0), active: str = Form(""),
+    free_seats: int = Form(0),
 ):
     if (blocked := admin_only(request)) is not None:
         return blocked
-    details = firm_details(name, contact_name, mobile, free_seats, firm_id)
-    if details is None or firms.get_firm(firm_id) is None:
-        return back_to("/admin/accountants?did=firm_bad")
-    firms.change_firm(firm_id, **details, active=active == "yes")
-    return back_to(f"/admin/accountants?did=firm_saved&open={firm_id}#firm-{firm_id}")
+    if problem := firm_problem(name, mobile, free_seats, firm_id):
+        typed = {"name": name, "contact_name": contact_name, "mobile": mobile, "free_seats": free_seats}
+        return accountant_page(request, firm_id, error=problem, typed=typed)
+    firms.change_firm(firm_id, **firm_details(name, contact_name, mobile, free_seats))
+    return back_to(f"/admin/accountants/{firm_id}?did=firm_saved")
+
+
+@router.post("/accountants/{firm_id}/active")
+def pause_accountant(request: Request, firm_id: int, active: str = Form("")):
+    """Pause a firm, which logs them out and stops their clients sending receipts, or turn them back on."""
+    if (blocked := admin_only(request)) is not None:
+        return blocked
+    firms.change_firm(firm_id, active=active == "yes")
+    return back_to(f"/admin/accountants/{firm_id}?did={'firm_on' if active == 'yes' else 'firm_paused'}")
 
 
 @router.post("/accountants/{firm_id}/delete")
@@ -666,7 +717,9 @@ def delete_accountant(request: Request, firm_id: int, confirm: str = Form("")):
     if (blocked := admin_only(request)) is not None:
         return blocked
     firm = firms.get_firm(firm_id)
-    if firm is None or confirm.strip() != firm.name:
-        return back_to("/admin/accountants?did=firm_bad")
+    if firm is None:
+        return back_to("/admin/accountants")
+    if confirm.strip() != firm.name:
+        return accountant_page(request, firm_id, error="Nothing was deleted. Type the firm's name exactly as it's written here.")
     firms.delete_firm(firm_id)
     return back_to("/admin/accountants?did=firm_deleted")

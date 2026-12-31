@@ -381,6 +381,8 @@ def test_uk_phone():
     assert web.uk_phone("07700 900123") == "+447700900123"
     assert web.uk_phone("+44 151 496 0000") == "+441514960000"
     assert web.uk_phone("0151 496 0000") == "+441514960000"
+    for way in ("7700900123", "7700 900123", "447700900123", "0044 7700 900123", "+44 (0)7700 900123"):
+        assert web.uk_phone(way) == "+447700900123", way
     assert web.uk_phone("  ") == ""
     for bad in ["12345", "0800 123 4567", "+1 212 555 0100"]:
         assert web.uk_phone(bad) is None, bad

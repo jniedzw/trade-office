@@ -624,6 +624,8 @@ details.fold.danger-fold > summary, details.fold.danger-fold > summary > .icon {
 .add-row { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
 .add-row input { flex: 1 1 180px; min-width: 0; margin: 0; }
 .add-row button { flex: 0 0 auto; }
+.firm-form > .fields { margin-bottom: var(--s4); }
+@media (max-width: 480px) { .wide-only { display: none; } }
 /* Setup forms */
 .new-link { border-left: 4px solid var(--paid); }
 .new-link h3 { color: var(--paid-text); }
@@ -754,6 +756,13 @@ body.firm header .business { flex: 1; min-width: 0; overflow: hidden; text-overf
 body.firm header form { margin: 0; }
 body.firm header button { width: auto; min-height: var(--tap); padding: 0 var(--s2); background: none; border: 0; box-shadow: none; color: inherit; font-weight: 600; }
 body.firm header a.wordmark { text-decoration: none; }
+.login-card { max-width: 440px; margin-inline: auto; }
+.code-box { font-size: 1.75rem; font-weight: 700; letter-spacing: .3em; text-align: center; font-variant-numeric: tabular-nums; }
+.code-box::placeholder { color: var(--line-strong); font-weight: 400; }
+.login-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); margin-top: var(--s4); }
+.login-more form { margin: 0; }
+.login-more button { width: auto; }
+.login-more a { display: inline-flex; align-items: center; min-height: var(--tap); }
 body.firm .period { margin-bottom: var(--s4); }
 body.firm .card.needs { padding: 0; overflow: hidden; }
 body.firm .badge { white-space: nowrap; }

@@ -30,7 +30,7 @@
 
 <h2 id="clients">Clients who send you receipts{% if seats %} <span class="count">{{ used }} of {{ seats }}</span>{% endif %}</h2>
 {% if clients %}{{ rows(clients) }}{% else %}
-<p class="muted">Any client can send their receipts to Jack on WhatsApp. He reads them, reminds anyone who goes quiet, and you download the lot. They don't need to be a tradesperson or use Ask Jack.</p>{% endif %}
+<p class="muted">Any client can send their receipts to Jack on WhatsApp. He reads them, reminds anyone who goes quiet, and you download everything in one go. They don't need to be a tradesperson or use Ask Jack.</p>{% endif %}
 {% if used < seats %}
 <details class="fold"{% if not clients %} open{% endif %}>
   <summary>{{ icon("user-plus") }}Add clients</summary>

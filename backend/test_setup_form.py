@@ -28,6 +28,9 @@ def test_good_answers_are_cleaned_up():
 def test_bad_answers_are_turned_away():
     assert check_answers({**ANSWERS, "your_name": " "})[0] == "Please fill in: Your name."
     assert "UK number" in check_answers({**ANSWERS, "mobile": "12345"})[0]
+    assert "UK number" in check_answers({**ANSWERS, "mobile": "0151 496 0000"})[0]
+    # An iPhone can fill it in without the +44.
+    assert check_answers({**ANSWERS, "mobile": "7700900789"})[1]["mobile"] == "+447700900789"
     assert "email" in check_answers({**ANSWERS, "email": "sam"})[0]
     assert "plan" in check_answers({**ANSWERS, "plan": "Gold"})[0]
     assert "number" in check_answers({**ANSWERS, "last_invoice": "INV1"})[0]

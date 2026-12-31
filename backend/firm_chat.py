@@ -200,10 +200,10 @@ def typed(client, body):
 
 
 def undo(client):
-    """Take back the last receipt they sent, if it was today."""
+    """Take back the last receipt they sent, if it was in the last day."""
     recent = [r for r in firms.receipts_of(client.id) if database.as_utc(r.time) > database.now_utc() - UNDO_LASTS]
     if not recent:
-        return "There's nothing from today to take back. For anything older, ask your accountant."
+        return "There's nothing from the last day to take back. For anything older, ask your accountant."
     last = max(recent, key=lambda receipt: receipt.id)
     firms.delete_receipt(client.id, last.id)
     what = f"{last.shop or 'the last one'}" + (f", {money(last.total_pence)}" if last.total_pence is not None else "")
@@ -250,7 +250,7 @@ def why_not_remind(client, now):
     if client.status != "joined":
         return "They haven't joined yet, so send them their link again."
     if not firms.covered(client):
-        return "They're over the number of clients you pay for."
+        return "You have more clients than you have room for, so Jack can't remind this one."
     if not client.reminders_on:
         return "They've turned reminders off, so give them a ring."
     if not daytime(now):

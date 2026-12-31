@@ -1,0 +1,96 @@
+{% extends "admin_base.html" %}
+{% block title %}{{ firm.name }} · Admin · Ask Jack{% endblock %}
+{% block content %}
+{# One firm, laid out like a client's page: who they are and their numbers, then what to do next, their details and Delete.
+   It counts their clients but never names them: they're the firm's to look after. #}
+{% set here = "/admin/accountants/" ~ firm.id %}
+<a class="back" href="/admin/accountants">{{ icon("chevron-left") }}All accountants</a>
+{% if error %}<div class="problem" role="alert">{{ error }}</div>{% endif %}
+
+<div class="client-layout">
+  <div class="side">
+    <div class="card profile-head">
+      <h1>{{ firm.name }}</h1>
+      <p class="badges"><span class="badge {{ status[1] }}">{{ status[0] }}</span></p>
+      <ul class="contact-lines">
+        <li>{{ icon("user", 18) }}<span>{{ firm.contact_name or "No name yet" }}</span></li>
+        <li>{{ icon("phone", 18) }}<a class="num" href="tel:{{ firm.mobile }}">{{ firm.mobile | phone }}</a></li>
+        <li>{{ icon("calendar", 18) }}<span>Added {{ added }}</span></li>
+      </ul>
+      <div class="toolbar compact"><a href="tel:{{ firm.mobile }}">{{ icon("phone") }}Call</a></div>
+    </div>
+
+    <div class="month">
+      <h2>How they're doing</h2>
+      <div class="stat-grid">
+        <div class="stat"><span class="label">{{ icon("customers", 16) }}Clients</span><span class="value">{{ used }}</span>
+          <span class="note">Room for {{ seats }}, {{ joined }} joined</span></div>
+        <div class="stat"><span class="label">{{ icon("invoice", 16) }}Receipts</span><span class="value">{{ receipts }}</span>
+          <span class="note">Last 30 days</span></div>
+        <div class="stat"><span class="label">{{ icon("job", 16) }}Pro Plus</span><span class="value">{{ trades }}</span>
+          <span class="note">Connected for free</span></div>
+        <div class="stat"><span class="label">{{ icon("money", 16) }}Pays you</span><span class="value">£{{ pays // 100 }}</span>
+          <span class="note">{% if pays %}A month, for {{ firm.paid_seats }}{% else %}Free clients only{% endif %}</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="parts">
+    {% if firm.active and not firm.terms_agreed_at %}
+    <div class="card todo">
+      <h3>{{ icon("send") }}Next: tell them how to log in</h3>
+      <textarea readonly rows="4" aria-label="Message to send them" data-copy-from="hello">{{ hello }}</textarea>
+      <div class="add-row">
+        <a class="btn auto" href="https://wa.me/{{ firm.mobile | replace("+", "") }}?text={{ hello | urlencode }}" target="_blank" rel="noopener noreferrer">{{ icon("send", 18) }}Send on WhatsApp</a>
+        <button type="button" class="light auto" data-copy="hello">Copy</button>
+      </div>
+      <p class="hint">WhatsApp opens with the message typed in, ready for you to send. This box goes once they've logged in and agreed to the terms.</p>
+    </div>
+    {% elif firm.active and not used and not trades %}
+    <div class="card todo">
+      <h3>{{ icon("phone") }}Next: help them add a client</h3>
+      <p>They've logged in but don't have any clients yet. Give them a call and add the first one together.</p>
+    </div>
+    {% endif %}
+
+    <details class="fold stack" id="details" open>
+      <summary>{{ icon("edit") }}Their details</summary>
+      <form method="post" action="{{ here }}" class="firm-form">
+        {% include "admin_firm_fields.html" %}
+        {% if firm.stripe_subscription %}<p class="hint">Paid clients come from Stripe: <span class="num">{{ firm.stripe_subscription }}</span></p>{% endif %}
+        <button type="submit">Save</button>
+      </form>
+    </details>
+
+    <details class="fold stack" id="pause">
+      {% if firm.active %}
+      <summary>{{ icon("pause") }}Pause <span class="peek">Logs them out, keeps everything</span></summary>
+      <form method="post" action="{{ here }}/active">
+        <p class="hint">They can't log in, and their clients can't send receipts, until you turn them back on. Stripe keeps charging them unless you cancel it there.</p>
+        <button type="submit" class="light auto">{{ icon("pause") }}Pause {{ firm.name }}</button>
+      </form>
+      {% else %}
+      <summary>{{ icon("check") }}Turn back on <span class="peek">They're paused</span></summary>
+      <form method="post" action="{{ here }}/active">
+        <input type="hidden" name="active" value="yes">
+        <p class="hint">They can log in again, and their clients can send receipts.</p>
+        <button type="submit" class="auto">{{ icon("check") }}Turn {{ firm.name }} back on</button>
+      </form>
+      {% endif %}
+    </details>
+
+    <details class="fold stack danger-fold" id="delete">
+      <summary>{{ icon("trash") }}Delete accountant <span class="peek">Can't be undone</span></summary>
+      <form method="post" action="{{ here }}/delete">
+        <p class="hint">This deletes the firm, their clients and every receipt those clients sent. Check they've downloaded what they need. It doesn't stop their Stripe payments, so cancel those first. Then type the firm's name to confirm.</p>
+        <div class="add-row">
+          <label class="visually-hidden" for="confirm">Type the firm's name to confirm</label>
+          <input id="confirm" name="confirm" placeholder="{{ firm.name }}" autocomplete="off" required>
+          <button type="submit" class="danger auto">{{ icon("trash") }}Delete for good</button>
+        </div>
+      </form>
+    </details>
+  </div>
+</div>
+{% include "copy_script.html" %}
+{% endblock %}

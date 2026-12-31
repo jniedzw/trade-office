@@ -1,27 +1,78 @@
 {% extends "firm_base.html" %}
 {% block title %}Accountant login · Ask Jack{% endblock %}
 {% block content %}
-<div class="card">
-  {% if error %}<div class="problem" role="alert">{{ error }}</div>{% endif %}
+{# Two steps: their mobile, then the code we texted. Each says the same whether or not we know the mobile. #}
+{% if from_elsewhere %}<script>location.replace("/firm");</script>{% endif %}
+<div class="card login-card">
   {% if mobile %}
-  <h1>Type your code</h1>
-  <p class="muted">If {{ mobile | phone }} is the mobile you gave us, we've just texted it a 6-digit code.</p>
-  <form method="post" action="/firm/login/code">
+  <h1>Check your texts</h1>
+  <p class="muted">If <strong class="num">{{ mobile | phone }}</strong> is the mobile you gave us, we've {{ "texted it another code. Either one works" if step == "again" else "texted it a 6-digit code" }}. It can take a minute.</p>
+  {% if step == "wrong" %}<div class="problem" role="alert">That code didn't work. Check the numbers, or send a new one below. Codes last 10 minutes.</div>{% endif %}
+  <form method="post" action="/firm/login/code" data-once="Logging in…">
     <input type="hidden" name="mobile" value="{{ mobile }}">
-    <div class="field"><label for="code">Code</label>
-      <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required autofocus></div>
+    <div class="field"><label for="code">6-digit code</label>
+      <input id="code" name="code" class="code-box" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000000" required autofocus></div>
     <button type="submit">Log in</button>
   </form>
-  <p class="hint"><a href="/firm/login">Didn't get one? Start again</a>, or email hello@askjack.uk.</p>
+  <div class="login-more">
+    <form method="post" action="/firm/login" data-once="Sending…">
+      <input type="hidden" name="mobile" value="{{ mobile }}"><input type="hidden" name="again" value="yes">
+      <button type="submit" class="light" id="again">Send a new code</button>
+    </form>
+    <a href="/firm/login?step=new">Use a different mobile</a>
+  </div>
+  <p class="hint">Still nothing? Email <a href="mailto:hello@askjack.uk">hello@askjack.uk</a>.</p>
   {% else %}
   <h1>Accountant login</h1>
-  <p class="muted">We'll text you a code to log in with.</p>
-  <form method="post" action="/firm/login">
+  <p class="muted">Type the mobile you gave us. We'll text you a code, so there's no password.</p>
+  {% if error %}<div class="problem" role="alert">{{ error }}</div>{% endif %}
+  <form method="post" action="/firm/login" data-once="Sending…">
     <div class="field"><label for="mobile">Your mobile</label>
-      <input id="mobile" name="mobile" type="tel" autocomplete="tel" placeholder="07700 900123" required></div>
+      <input id="mobile" name="mobile" type="tel" autocomplete="tel" placeholder="07700 900123" value="{{ typed }}" required autofocus></div>
     <button type="submit">Text me a code</button>
   </form>
   <p class="hint">Are you a tradesperson? Message Jack on WhatsApp and tap My page instead.</p>
   {% endif %}
 </div>
+<script>
+  (() => {
+    // Each button works once, so a double tap can't send two codes, or use a code up and then say it's wrong.
+    const forms = [...document.querySelectorAll("form[data-once]")];
+    for (const form of forms) {
+      const button = form.querySelector("button"), words = button.textContent;
+      form.addEventListener("submit", (event) => {
+        if (form.dataset.sent) return event.preventDefault();
+        form.dataset.sent = "yes";
+        button.disabled = true;
+        button.textContent = form.dataset.once;
+      });
+      // Coming back with the Back button: ready to use again.
+      addEventListener("pageshow", (event) => {
+        if (!event.persisted) return;
+        delete form.dataset.sent;
+        button.disabled = false;
+        button.textContent = words;
+      });
+    }
+    // Logs in by itself once all six numbers are in, typed, pasted or filled in from the text.
+    const code = document.getElementById("code");
+    if (code) code.addEventListener("input", () => {
+      code.value = code.value.replace(/\D/g, "").slice(0, 6);
+      if (code.value.length === 6) code.form.requestSubmit();
+    });
+    // Give the text time to arrive before offering another.
+    const again = document.getElementById("again");
+    if (again) {
+      const words = again.textContent, ends = Date.now() + 30000;
+      const tick = () => {
+        const left = Math.ceil((ends - Date.now()) / 1000);
+        again.disabled = left > 0;
+        again.textContent = left > 0 ? `${words} in ${left}s` : words;
+        if (left <= 0) clearInterval(timer);
+      };
+      const timer = setInterval(tick, 500);
+      tick();
+    }
+  })();
+</script>
 {% endblock %}

@@ -115,7 +115,7 @@ templates.env.globals["invoice_label"] = invoice_label
 PROBLEM_FLASHES = frozenset({
     "need_name", "bad_phone", "same_name", "job_limit", "cost_bad", "no_price", "quote_failed", "quote_limit", "no_mobile",
     "not_sent", "customer_not_told", "deposit_bad", "deposit_kept", "invoice_no_mobile", "reminded_recently", "no_address", "no_details", "nothing", "bad_day", "has_invoices", "photo_bad", "photos_full",
-    "accountant_failed", "no_room", "no_names", "receipt_bad", "reminder_failed", "firm_bad",
+    "accountant_failed", "no_room", "no_names", "receipt_bad", "reminder_failed",
 })
 templates.env.globals["PROBLEM_FLASHES"] = PROBLEM_FLASHES
 
@@ -164,13 +164,14 @@ def flash_for(request):
         "receipt_bad": "Nothing was saved. It needs a real date and a total like 42.50, and the VAT has to be less than the total.",
         "receipt_deleted": "Receipt deleted.",
         "reminder_sent": "Reminder sent.",
-        "reminder_failed": "That reminder didn't go. Best to give them a ring.",
-        "new_link": "New link made. Their old one has stopped working.",
+        "reminder_failed": "That reminder didn't send. Try giving them a ring.",
+        "new_link": "New link made. The old one has stopped working.",
         "client_deleted": "Client deleted, with their receipts.",
         "firm_saved": "Saved.",
-        "firm_added": "Accountant added. Send them the message below.",
+        "firm_added": "Accountant added. Now tell them how to log in.",
+        "firm_paused": "Paused. They're logged out, and their clients can't send receipts.",
+        "firm_on": "Turned back on. They can log in again.",
         "firm_deleted": "Accountant deleted.",
-        "firm_bad": "Nothing was saved. It needs a name, and a UK mobile no other accountant uses.",
         "logo": "Your logo is saved.",
         "logo_removed": "Your logo is removed.",
         "alerts_on": "Missed-call alerts will come on WhatsApp.",

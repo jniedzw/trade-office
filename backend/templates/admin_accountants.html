@@ -1,46 +1,63 @@
 {% extends "admin_base.html" %}
 {% block title %}Accountants · Admin · Ask Jack{% endblock %}
-{% macro fields(firm) %}
-{% set id = firm.id if firm else "new" %}
-<div class="fields" style="margin-bottom: var(--s4)">
-  <div class="field"><label for="name-{{ id }}">Firm</label><input id="name-{{ id }}" name="name" value="{{ firm.name if firm }}" maxlength="80" required></div>
-  <div class="field"><label for="contact-{{ id }}">Who you deal with</label><input id="contact-{{ id }}" name="contact_name" value="{{ firm.contact_name if firm }}" maxlength="60"></div>
-  <div class="field"><label for="mobile-{{ id }}">Their mobile, for login codes</label><input id="mobile-{{ id }}" name="mobile" type="tel" value="{{ firm.mobile if firm }}" required></div>
-  <div class="field"><label for="free-{{ id }}">Free clients to try it with</label><input id="free-{{ id }}" name="free_seats" type="number" min="0" max="500" value="{{ firm.free_seats if firm else 3 }}" required></div>
-</div>
+{% macro add_form() %}
+<details class="fold stack" id="add-accountant"{% if error or not rows %} open{% endif %}>
+  <summary>{{ icon("plus") }}Add an accountant <span class="peek">Their firm and the mobile they log in with</span></summary>
+  <form method="post" action="/admin/accountants" class="firm-form">
+    {% include "admin_firm_fields.html" %}
+    <p class="hint">Next, you'll get a message to send them, telling them how to log in.</p>
+    <button type="submit">Add accountant</button>
+  </form>
+</details>
 {% endmacro %}
 {% block content %}
-<div class="page-head"><div>
+{# Laid out like Clients: the numbers, every firm as a card that opens its own page, then adding one. #}
+<div class="page-head">
   <h1>Accountants</h1>
-  <p class="sub">They log in at {{ login }} with the mobile you give here.</p>
-</div></div>
-{% for item in firms %}
-<details class="fold stack" id="firm-{{ item.firm.id }}"{% if request.query_params.get("open") == item.firm.id | string %} open{% endif %}>
-  <summary>{{ icon("building") }}{{ item.firm.name }} <span class="peek">{{ item.trades }} connected · {{ item.used }} of {{ item.seats }} clients{% if not item.firm.active %} · paused{% elif not item.firm.terms_agreed_at %} · not logged in yet{% endif %}</span></summary>
-  <div>
-    {% if not item.firm.terms_agreed_at %}
-    <div class="card"><p>Send them this:</p>
-      <textarea readonly rows="4" aria-label="Message to send {{ item.firm.name }}" data-copy-from="hello-{{ item.firm.id }}">Hi{{ " " ~ item.firm.contact_name if item.firm.contact_name }}, your Ask Jack login is ready. Go to {{ login }} and type this mobile number. We'll text you a code.</textarea>
-      <button type="button" class="light auto" data-copy="hello-{{ item.firm.id }}">Copy</button></div>
-    {% endif %}
-    <form method="post" action="/admin/accountants/{{ item.firm.id }}">
-      {{ fields(item.firm) }}
-      <label class="check-row"><input type="checkbox" name="active" value="yes"{% if item.firm.active %} checked{% endif %}> Active. Unticked, they can't log in and their clients can't send receipts.</label>
-      <button type="submit" class="auto">Save</button>
-    </form>
-    <p class="hint">Paying for {{ item.firm.paid_seats }}{% if item.firm.stripe_subscription %} through {{ item.firm.stripe_subscription }}{% endif %}.</p>
-    <form method="post" action="/admin/accountants/{{ item.firm.id }}/delete" class="field">
-      <label for="confirm-{{ item.firm.id }}">To delete them, their clients and all those receipts, type their name. This doesn't cancel anything in Stripe.</label>
-      <div class="add-row"><input id="confirm-{{ item.firm.id }}" name="confirm" autocomplete="off" required>
-        <button type="submit" class="light auto">{{ icon("trash", 18) }}Delete</button></div>
-    </form>
-  </div>
-</details>
-{% endfor %}
-<form method="post" action="/admin/accountants" class="card" id="add-accountant">
-  <h2>Add an accountant</h2>
-  {{ fields(none) }}
-  <button type="submit" class="auto">{{ icon("user-plus") }}Add</button>
-</form>
-{% include "copy_script.html" %}
+  {% if rows %}<a class="btn" href="#add-accountant">{{ icon("plus") }}<span>Add<span class="wide-only"> an accountant</span></span></a>{% endif %}
+</div>
+{% if error %}<div class="problem" role="alert">{{ error }}</div>
+{{ add_form() }}{% endif %}
+
+{% if rows %}
+<div class="stat-grid">
+  <div class="stat"><span class="label">{{ icon("building", 16) }}Accountants</span><span class="value">{{ rows | length }}</span>
+    <span class="note">{{ rows | selectattr("status.1", "equalto", "paid") | list | length }} up and running</span></div>
+  <div class="stat"><span class="label">{{ icon("customers", 16) }}Their clients</span><span class="value">{{ rows | sum(attribute="used") }}</span>
+    <span class="note">{{ rows | sum(attribute="joined") }} joined</span></div>
+  <div class="stat"><span class="label">{{ icon("invoice", 16) }}Receipts</span><span class="value">{{ rows | sum(attribute="receipts") }}</span>
+    <span class="note">Last 30 days</span></div>
+  <div class="stat"><span class="label">{{ icon("money", 16) }}They pay you</span><span class="value">£{{ rows | sum(attribute="pays") // 100 }}</span>
+    <span class="note">A month</span></div>
+</div>
+
+<div class="client-grid">
+  {% for row in rows %}
+  <a class="card client-card" href="/admin/accountants/{{ row.firm.id }}">
+    <span class="name-line"><strong>{{ row.firm.name }}</strong>{{ icon("chevron-right", 18) }}</span>
+    <span class="line">{% if row.firm.contact_name %}{{ row.firm.contact_name }} · {% endif %}<span class="num">{{ row.firm.mobile | phone }}</span></span>
+    <span class="foot">
+      <span class="calls"><strong>{{ row.used }}</strong> of {{ row.seats }} clients added</span>
+      <span class="badge {{ row.status[1] }}">{{ row.status[0] }}</span>
+    </span>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card empty">
+  <div class="empty-icon">{{ icon("building", 24) }}</div>
+  <h3>No accountants yet</h3>
+  <p>Add one below and send them their login. They add their own clients and see the receipts those clients send.</p>
+</div>
+{% endif %}
+
+{% if not error %}{{ add_form() }}{% endif %}
+
+{% if not can_pay or not can_remind %}
+<h2>Not switched on yet</h2>
+<div class="card flush needs">
+  {% if not can_remind %}<div class="need">{{ icon("bell") }}<span><strong>Reminders to clients who go quiet.</strong> Meta has to approve the WhatsApp message first.</span></div>{% endif %}
+  {% if not can_pay %}<div class="need">{{ icon("money") }}<span><strong>Paying for more clients.</strong> The £5 a month payment link has to be made in Stripe first.</span></div>{% endif %}
+</div>
+{% endif %}
 {% endblock %}
