@@ -28,6 +28,10 @@ Every route the app serves. The main ones are in the [README](../README.md#key-e
 | GET | `/accountant`, `/accountant/records.xlsx`, `/accountant/records.zip` | Pro Plus: a tax quarter or year for their accountant (`?period=`), and the same files the accountant gets |
 | POST | `/accountant/share`, `/accountant/{id}/off` | Makes a private link for the accountant, or turns one off |
 | GET | `/a/{code}`, `/a/{code}/records.xlsx`, `/a/{code}/records.zip` | What the accountant opens, with no login (signed link, 30 days, can be turned off) |
+| POST | `/accountant/disconnect` | Stops their accountant seeing their records |
+| GET, POST | `/firm/login`, `/firm/login/code`, `/firm/logout`, `/firm/terms` | Accountants log in with a code sent by text, and agree to the terms before anything opens |
+| GET | `/firm`, `/firm/trades/{id}`, `/firm/clients/{id}`, `/firm/everyone.zip`, `.../records.xlsx`, `.../records.zip` | Everyone an accountant can see, how each is doing, and the downloads |
+| POST | `/firm/clients/...` | Adds an accountant's clients, checks or deletes their receipts, reminds them, makes a new invite link |
 | GET | `/download` | All the tradesperson's data as a spreadsheet, or a zip with their job photos too |
 | GET, POST | `/settings`, `/settings/details`, `/settings/logo`, `/settings/logo/remove`, `/settings/preview.pdf` | Settings: save their details, add or remove a logo, preview a made-up quote in their style |
 | POST | `/settings/preferences` | The feature switches (text-back, reminders, quote follow-ups, review requests) and WhatsApp or texts for missed-call alerts |

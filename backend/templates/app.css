@@ -746,3 +746,23 @@ body.request .photo-pick { margin: 0; position: relative; display: flex; align-i
 .copy-box { display: flex; gap: var(--s2); align-items: center; }
 .copy-box input { flex: 1; min-width: 0; background: var(--soft); }
 .copy-box button { width: auto; flex: none; }
+
+/* Accountants' pages: one column, a bit wider than a customer's page */
+body.firm main { max-width: 760px; }
+body.firm header { display: flex; align-items: center; gap: var(--s2); }
+body.firm header .business { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.firm header form { margin: 0; }
+body.firm header button { width: auto; min-height: var(--tap); padding: 0 var(--s2); background: none; border: 0; box-shadow: none; color: inherit; font-weight: 600; }
+body.firm header a.wordmark { text-decoration: none; }
+body.firm .period { margin-bottom: var(--s4); }
+body.firm .card.needs { padding: 0; overflow: hidden; }
+body.firm .badge { white-space: nowrap; }
+.receipt summary .what { flex: 1; min-width: 0; }
+.receipt img { display: block; max-width: 100%; max-height: 420px; border-radius: var(--radius); margin-bottom: var(--s4); }
+body.firm .field { margin-bottom: var(--s4); }
+body.firm .fields { margin-bottom: var(--s4); }
+body.firm .fields .field { margin-bottom: 0; }
+body.firm details.fold > div > form + form { margin-top: var(--s4); }
+body.firm h2 .count { font-weight: 400; color: var(--muted); margin-left: var(--s1); }
+details.receipt > summary .peek { display: block; white-space: normal; }
+details.receipt > summary::after { margin-left: 0; }

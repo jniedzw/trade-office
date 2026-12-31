@@ -24,6 +24,7 @@ Three plans, each with everything in the one before (`plans.py`):
 - **Starter:** missed-call text-back, an alert for every missed call, and customers' replies forwarded to the tradesperson. Family and friends are never texted.
 - **Pro:** Jack on WhatsApp. Jobs and a diary, quotes from a message, voice note or photo, PDF quotes and invoices with the trade's own logo, deposits, who owes what, payment reminders, a public page where customers can request a visit, and My page, a private web app for phones.
 - **Pro Plus:** the texts Jack sends by himself: day-before reminders, quote follow-ups, review requests (only with the customer's consent) and an optional payment reminder a week after an invoice is overdue. Plus receipts and expenses for the tax return: a photo of a receipt is read by the AI and saved only after a YES, and TAX adds up each UK tax quarter, and a private link shares a quarter or year with their accountant, without customers' phone numbers or addresses (Jack never files anything with HMRC). And yearly reminders: a gas safety check, boiler service or EICR marked as yearly comes back round 11 months later, when Jack asks the trade whether to text the customer (only if the customer agreed, once per due date).
+- **For accountants:** their own login, showing every Pro Plus tradesperson who chose to connect to them. They can also pay for clients of any kind who send Jack receipts on WhatsApp: the AI reads each one, the accountant checks anything unclear against the photo, and Jack reminds people who go quiet.
 
 ![A sample quote PDF in the trade's own colours](docs/images/quote.png)
 
@@ -73,6 +74,7 @@ sequenceDiagram
 | POST | `/stripe/webhook` | Plan switches, cancellations and failed payments from Stripe |
 | GET, POST | `/q/{id}` | The customer's quote page: view and accept (signed link) |
 | GET | `/me`, `/calendar`, `/customers`, `/money`, `/settings` | My page, the tradesperson's own web app |
+| GET, POST | `/firm/...` | The accountants' pages, opened with a code sent by text |
 | GET, POST | `/admin/...` | My admin pages, opened from a one-time link sent to my phone |
 
 All of them: [docs/endpoints.md](docs/endpoints.md).
@@ -111,6 +113,9 @@ backend/
   expenses.py      # receipts and expenses (Pro Plus): categories, typed EXPENSE, UK tax quarters
   accountant.py    # records for their accountant (Pro Plus): the periods, the figures and the private links
   accountant_page.py # the pages for sharing records, and what the accountant opens
+  firms.py         # accountants with a login: who they can see, codes, their clients and receipts
+  firm_page.py     # the accountants' own pages at /firm
+  firm_chat.py     # what Jack says to accountants' clients on WhatsApp, and when he reminds them
   followups.py     # one nudge about an unanswered quote, and day-before booking reminders
   reviews.py       # one review request after a job, only with the customer's consent
   yearly.py        # yearly checks (Pro Plus): ask the trade, then text the customer, with consent
@@ -156,7 +161,7 @@ To receive real calls, expose the app with ngrok and set your Twilio number's "A
 
 - Secrets live in `.env`, which is never committed.
 - `/voice` rejects any request without a valid Twilio signature, so the public URL can't be used to send texts.
-- No public endpoint can send a text on demand: an earlier `/test-sms` endpoint was removed once the app went live, because anyone could have triggered texts at our cost. The API docs pages are switched off too.
+- No public endpoint can send a text on demand: an earlier `/test-sms` endpoint was removed once the app went live, because anyone could have triggered texts at our cost. The one exception is the accountants' login code, which only ever goes to an accountant I've added, at most 10 times a day. The API docs pages are switched off too.
 - The job request page is public, so it's careful: it only ever alerts the tradesperson, never the number typed into it. It turns away spam programs (a hidden box and a signed timer), takes at most 5 requests an hour from one sender and 20 a day in all, checks every upload is really a photo, calls no AI, and keeps no internet addresses.
 - The call log contains callers' numbers, so it is gitignored. Customers are only ever texted about their own enquiry (UK GDPR).
 - If a text fails, the caller still gets a clean message, the tradesperson is told to ring back, and I get an alert text plus a line in the logs. The logs never include a customer's number.
@@ -164,13 +169,14 @@ To receive real calls, expose the app with ngrok and set your Twilio number's "A
 - Each number gets one text-back in 24 hours, and alerts to the tradesperson stop after three calls from that number, so repeated scam calls can't run up costs.
 - The web pages only ever show the logged-in tradesperson's own data. Every page and button looks things up by that client, and tests try to reach another client's customers, PDFs, jobs and invoices to prove they can't. Customer names never go in web addresses.
 - Logins come from one-time links that work for 15 minutes, and only a hash of each token is stored. My page logins last 30 days from their last use, so a phone that opens it at least once a month stays logged in, and Log out ends one at once. Admin logins last 12 hours.
+- Accountants only see people who said yes to them, and a tradesperson who disconnects, pauses or leaves Pro Plus disappears from their page at once. Every page looks people up by accountant as well as by ID, and tests try each address as another accountant. Login codes last 10 minutes and 5 guesses, and the pages stay locked until the accountant agrees to the data protection terms.
 - Setup form links hold a random code, and only its hash is stored. Each link is shown once, never put in a web address on my side, and the form is deleted once I've copied the answers in.
 - Receipt photos are cleaned like job photos (made smaller, location removed). One waiting for a YES is deleted after a day if the YES never comes. Saved receipts stay while someone is a client, since HMRC asks for records to be kept for about 5 years; Jack tells them to keep their own copy with Download my data, because leaving still deletes everything.
 - Call records are deleted after 12 months by a background job (APScheduler) that runs nightly and at every start. Opt-outs are kept, so a STOP is never forgotten. The same job deletes Twilio's own copies of texts, WhatsApps and calls once they're a year old, at most 500 a night. It refuses any date less than a year ago, so a bug can't wipe recent records.
 
 ## Setting up a client
 
-The step-by-step checklist for onboarding a new tradesperson, from buying their Twilio number to the live test call, is in [docs/new-client-setup.md](docs/new-client-setup.md).
+The step-by-step checklist for onboarding a new tradesperson, from buying their Twilio number to the live test call, is in [docs/new-client-setup.md](docs/new-client-setup.md). For an accountant, it's [docs/new-accountant-setup.md](docs/new-accountant-setup.md).
 
 ## Roadmap
 

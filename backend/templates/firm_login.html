@@ -1,0 +1,27 @@
+{% extends "firm_base.html" %}
+{% block title %}Accountant login · Ask Jack{% endblock %}
+{% block content %}
+<div class="card">
+  {% if error %}<div class="problem" role="alert">{{ error }}</div>{% endif %}
+  {% if mobile %}
+  <h1>Type your code</h1>
+  <p class="muted">If {{ mobile | phone }} is the mobile you gave us, we've just texted it a 6-digit code.</p>
+  <form method="post" action="/firm/login/code">
+    <input type="hidden" name="mobile" value="{{ mobile }}">
+    <div class="field"><label for="code">Code</label>
+      <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required autofocus></div>
+    <button type="submit">Log in</button>
+  </form>
+  <p class="hint"><a href="/firm/login">Didn't get one? Start again</a>, or email hello@askjack.uk.</p>
+  {% else %}
+  <h1>Accountant login</h1>
+  <p class="muted">We'll text you a code to log in with.</p>
+  <form method="post" action="/firm/login">
+    <div class="field"><label for="mobile">Your mobile</label>
+      <input id="mobile" name="mobile" type="tel" autocomplete="tel" placeholder="07700 900123" required></div>
+    <button type="submit">Text me a code</button>
+  </form>
+  <p class="hint">Are you a tradesperson? Message Jack on WhatsApp and tap My page instead.</p>
+  {% endif %}
+</div>
+{% endblock %}

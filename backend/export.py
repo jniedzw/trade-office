@@ -251,16 +251,39 @@ def add_accountant_quarters(book, records):
     )
 
 
-def write_receipts_zip(target, spreadsheet, spreadsheet_name, receipts):
-    """Write a zip of the spreadsheet and receipt photos into an open file.
+def make_firm_client_export(name, period, receipts, photo_ids):
+    """Return one of an accountant's clients' receipts as a spreadsheet: just what they sent, so no money in."""
+    book = Workbook()
+    book.remove(book.active)
+    add_sheet(
+        book, "Receipts", ["Date", "Shop", "For", "Total", "VAT", "To check", "Receipt photo"],
+        [[receipt.spent_on, receipt.shop, CATEGORIES.get(receipt.category, "Other"),
+          pounds(receipt.total_pence) if receipt.total_pence is not None else None, pounds(receipt.vat_pence), receipt.check,
+          receipt_file(receipt) if receipt.id in photo_ids else ""] for receipt in receipts],
+        {0: DAY, 3: MONEY, 4: MONEY},
+    )
+    by_category = [
+        [label, pounds(sum(r.total_pence or 0 for r in receipts if r.category == key))] for key, label in CATEGORIES.items()
+    ]
+    add_sheet(
+        book, "Totals", [f"{name}, {period.dates}", "Total"],
+        [*by_category, ["Everything", pounds(sum(r.total_pence or 0 for r in receipts))],
+         ["VAT on receipts (included above)", pounds(sum(r.vat_pence for r in receipts))]],
+        {1: MONEY},
+    )
+    buffer = BytesIO()
+    book.save(buffer)
+    return buffer.getvalue()
 
-    receipts can be a generator of (expense, JPEG bytes), so a year of photos is never all
-    in memory at once.
+
+def write_zip(target, parts):
+    """Write (file name, bytes) pairs into an open file as a zip.
+
+    parts can be a generator, so a year of photos is never all in memory at once.
     """
     with ZipFile(target, "w", ZIP_STORED) as bundle:
-        bundle.writestr(spreadsheet_name, spreadsheet)
-        for expense, data in receipts:
-            bundle.writestr(receipt_file(expense), data)
+        for name, data in parts:
+            bundle.writestr(name, data)
 
 
 def safe_name(text):

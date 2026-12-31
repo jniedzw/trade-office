@@ -12,6 +12,8 @@ from typing import NamedTuple
 
 import accountant
 import ai
+import firm_chat
+import firms
 import expenses
 import export
 import yearly
@@ -22,7 +24,7 @@ from ai import (
     change_quote, read_booking, read_enquiry, read_invoice_details, read_job, read_price_list, read_quote,
     read_receipt, explain_reply, is_answer, route_message, uk_mobile,
 )
-from alerts import alert_james, try_send, warn_bank_change
+from alerts import alert_james, note_problem, try_send, warn_bank_change
 from database import (
     LOGIN_LINK_MINUTES,
     SESSION_DAYS,
@@ -793,6 +795,8 @@ def answer_question(client, question, answer, card_name=""):
         return expense_answer(client, asked.removeprefix("expense:"), answer)
     if asked.startswith("setup_details:"):
         return save_setup(client, asked.removeprefix("setup_details:"), answer)
+    if asked == "connect":
+        return connect_answer(client, quote_id, answer)
     if asked.startswith("confirm:"):
         meant = asked.removeprefix("confirm:")
         if answer.strip().upper().strip(".!") not in YES:
@@ -2252,6 +2256,51 @@ def accountant_reply(client, details):
     )
 
 
+def connect_reply(client, body):
+    """Handle CONNECT and an accountant's code, or DISCONNECT ACCOUNTANT. Return None for anything else.
+
+    Only exactly those, so "Connect the cooker at Mrs Jones's" is still a job.
+    """
+    words = body.upper().strip(" .!").split()
+    if words == ["DISCONNECT", "ACCOUNTANT"]:
+        firm = firms.firm_of_trade(client.id)
+        firms.disconnect_trade(client.id)
+        if firm is None:
+            return Reply("You're not connected to an accountant.")
+        return Reply(f"Done. {firm.name} can't see your records any more. They keep anything they've already downloaded.")
+    if len(words) != 2 or words[0] != "CONNECT":
+        return None
+    firm = firms.firm_by_code(words[1])
+    if firm is None:
+        # A code always looks like one. Anything else is probably a job, like "connect cooker".
+        if len(words[1]) == 6 and any(letter.isdigit() for letter in words[1]):
+            return Reply("That code isn't working. Please ask your accountant to send their link again.")
+        return None
+    if not plan_includes(client.plan, "plus"):
+        return Reply(PLUS_ONLY_RECEIPTS)
+    now_with = firms.firm_of_trade(client.id)
+    if now_with and now_with.id == firm.id:
+        return Reply(f"You're already connected to {firm.name}. To stop, send DISCONNECT ACCOUNTANT.")
+    ask_question(client.id, "connect", firm.id)
+    instead = f" instead of {now_with.name}" if now_with else ""
+    return Reply(
+        f"Connect to {firm.name}{instead}?\n\nThey'll see your money in, money out and receipts, now and from now on, "
+        "with your customers' names and what they paid. They won't see customers' phone numbers, addresses or your notes.\n\n"
+        "You can stop any time. Reply YES to connect."
+    )
+
+
+def connect_answer(client, firm_id, answer):
+    """Connect them to their accountant, only if they said YES."""
+    firm = firms.get_firm(firm_id)
+    if answer.strip().upper().strip(".!") not in YES:
+        return Reply("OK, I haven't connected you.")
+    if firm is None or not firm.active or not plan_includes(client.plan, "plus"):
+        return Reply("Sorry, I couldn't connect you. Please ask your accountant to send their link again.")
+    firms.connect_trade(firm.id, client.id)
+    return Reply(f"Done, {firm.name} can see your records now. To stop, send DISCONNECT ACCOUNTANT.")
+
+
 # Yearly checks (Pro Plus), like gas safety checks. yearly.py has the rules.
 
 # Every job but a cancelled one can be a yearly one: usually it's already done.
@@ -2880,6 +2929,9 @@ def moved_on(client, question, body):
         photo_id = read["photo_id"]
         asking = "Shall I save this receipt? Reply YES, or say what it was for."
         left = "You didn't say YES, so I didn't save that receipt."
+    elif asked == "connect":
+        asking = "Shall I let your accountant see your records? Reply YES."
+        left = "You didn't say YES, so I haven't connected you to your accountant."
     elif asked.startswith("setup_details:"):
         asking = "Shall I save these invoice details from your photo? Reply YES to save them."
         left = "You didn't say YES, so I didn't save the details from your photo."
@@ -2917,7 +2969,11 @@ def reply_to(sender, body="", media=(), forwarded=False):
         return Reply(f"Admin login: {settings.PUBLIC_URL}/admin/login/{token}\nWorks once, for 15 minutes.")
     client = get_client_by_owner(number)
     if client is None or not client.active:
-        return Reply(WHATSAPP_NOT_A_CLIENT)
+        # Perhaps they send receipts to an accountant who uses Ask Jack.
+        return Reply(firm_chat.reply_for(number, body, media) or WHATSAPP_NOT_A_CLIENT)
+    if firm_chat.invite_code(body):
+        return Reply("You already use Jack for your own business, so you don't need that link. "
+                     "Ask your accountant for their connect link instead, and they'll see your records.")
     mark_client_seen(client.id)
     # Starter is missed calls only: no jobs, quotes or AI.
     if client.plan == "starter":
@@ -2966,6 +3022,9 @@ def reply_to(sender, body="", media=(), forwarded=False):
     # A menu choice may arrive as its title, like "New quote", so use its command.
     body = with_known_names(client.id, command_for_title(body) or body.strip())
     command = body.upper()
+    connecting = connect_reply(client, body)
+    if connecting:
+        return connecting
     # "Why?" explains his last reply. Any question he asked stays waiting for its answer.
     if is_why(body):
         return why_reply(client)
@@ -3079,6 +3138,8 @@ def answer(sender, body="", media=(), forwarded=False):
         client = get_client_by_owner(sender.removeprefix("whatsapp:"))
         if client is not None:
             alert_james(client, f"Jack couldn't answer a WhatsApp message ({type(error).__name__}).")
+        else:
+            note_problem(None, f"Jack couldn't answer someone who isn't a client ({type(error).__name__}).")
         try:
             send_whatsapp(sender, body=SOMETHING_WENT_WRONG)
         except Exception:

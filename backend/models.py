@@ -325,6 +325,102 @@ class AccountantShare(SQLModel, table=True):
     downloaded_at: datetime | None = None
 
 
+class Firm(SQLModel, table=True):
+    """An accountant's or bookkeeper's firm, with its own login. firms.py has the rules.
+
+    They see two kinds of people: Pro Plus tradespeople who chose to connect (FirmTrade, free), and
+    clients the firm pays for, who only send Jack receipts (FirmClient).
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    name: str
+    contact_name: str = ""
+    # How they log in: a code is texted to it.
+    mobile: str = Field(unique=True, index=True)
+    # What a tradesperson sends Jack to connect: CONNECT and this. Not a secret.
+    code: str = Field(unique=True, index=True)
+    active: bool = True
+    # How many clients they can have: ones James gives them to try it, plus ones they pay for in Stripe.
+    free_seats: int = 0
+    paid_seats: int = 0
+    stripe_subscription: str = ""
+    # When they agreed to the terms, which they do the first time they log in.
+    terms_agreed_at: datetime | None = None
+    time: datetime = Field(default_factory=now_utc)
+
+
+class FirmLogin(SQLModel, table=True):
+    """A firm's login code, or a logged-in browser. Only hashes are kept."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    firm_id: int = Field(foreign_key="firm.id", index=True)
+    # "code" (six digits, by text) or "session" (a browser's cookie).
+    kind: str
+    token_hash: str = Field(index=True)
+    expires_at: datetime
+    # Wrong guesses at a code. After a few it stops working.
+    tries: int = 0
+    time: datetime = Field(default_factory=now_utc)
+
+
+class FirmTrade(SQLModel, table=True):
+    """A Pro Plus tradesperson who chose to let a firm see their records. Disconnecting deletes the row."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    firm_id: int = Field(foreign_key="firm.id", index=True)
+    # One accountant each.
+    client_id: int = Field(foreign_key="client.id", unique=True, index=True)
+    time: datetime = Field(default_factory=now_utc)
+
+
+class FirmClient(SQLModel, table=True):
+    """Someone a firm pays for, who sends Jack receipts for the firm to see. Not a Client: they have no
+    Twilio number, quotes or jobs, and none of the tradesperson features touch them.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    firm_id: int = Field(foreign_key="firm.id", index=True)
+    # What the firm calls them, like "Dan Webb Joinery".
+    name: str
+    # In the invite link the firm sends them. Their first message is JOIN and this.
+    code: str = Field(unique=True, index=True)
+    # "invited", then "joined" once they say YES, or "left".
+    status: str = "invited"
+    # None until they say YES. The one that sent JOIN waits in asked_mobile until then.
+    mobile: str | None = Field(default=None, index=True)
+    asked_mobile: str | None = Field(default=None, index=True)
+    asked_at: datetime | None = None
+    joined_at: datetime | None = None
+    # They can turn reminders off by sending STOP. The firm can't turn them back on.
+    reminders_on: bool = True
+    last_sent_at: datetime | None = None
+    # When they last said "that's everything".
+    done_at: datetime | None = None
+    reminded_at: datetime | None = None
+    # Reminders since they last answered. Jack gives up after a couple.
+    reminders_sent: int = 0
+    time: datetime = Field(default_factory=now_utc)
+
+
+class FirmReceipt(SQLModel, table=True):
+    """A receipt a firm's client sent. Saved straight away, for the firm to check against the photo."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    firm_client_id: int = Field(foreign_key="firmclient.id", index=True)
+    # The day on the receipt, or the day it was sent if that couldn't be read.
+    spent_on: date = Field(index=True)
+    shop: str = ""
+    # None if the total couldn't be read, so it's never mistaken for £0.
+    total_pence: int | None = None
+    vat_pence: int = 0
+    category: str = "other"
+    # Why the firm should look at it, like "Couldn't read the date". Empty once they've checked it.
+    check: str = ""
+    # A cleaned JPEG, like ReceiptPhoto. None if they typed it.
+    photo: bytes | None = Field(default=None, sa_column=Column(LargeBinary, nullable=True))
+    time: datetime = Field(default_factory=now_utc)
+
+
 class YearlyCheck(SQLModel, table=True):
     """A job that comes round every year, like a gas safety check, so Jack can offer a reminder (Pro Plus).
 

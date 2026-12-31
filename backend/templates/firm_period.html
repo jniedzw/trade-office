@@ -1,0 +1,17 @@
+{# Which tax quarter or year to show. #}
+<form method="get" class="field period">
+  <label for="period">Which dates?</label>
+  <div class="row">
+    <select id="period" name="period" onchange="this.form.submit()">
+      <optgroup label="Tax quarters">
+        {% for option in quarters %}<option value="{{ option.key }}"{% if option.key == chosen.key %} selected{% endif %}>{{ option.name }}{% if loop.first %}, so far{% endif %}</option>
+        {% endfor %}
+      </optgroup>
+      <optgroup label="Whole tax years">
+        {% for option in years %}<option value="{{ option.key }}"{% if option.key == chosen.key %} selected{% endif %}>{{ option.name }}{% if loop.first %}, so far{% endif %}</option>
+        {% endfor %}
+      </optgroup>
+    </select>
+    <noscript><button type="submit" class="small light">Show</button></noscript>
+  </div>
+</form>

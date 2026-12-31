@@ -115,7 +115,7 @@ templates.env.globals["invoice_label"] = invoice_label
 PROBLEM_FLASHES = frozenset({
     "need_name", "bad_phone", "same_name", "job_limit", "cost_bad", "no_price", "quote_failed", "quote_limit", "no_mobile",
     "not_sent", "customer_not_told", "deposit_bad", "deposit_kept", "invoice_no_mobile", "reminded_recently", "no_address", "no_details", "nothing", "bad_day", "has_invoices", "photo_bad", "photos_full",
-    "accountant_failed",
+    "accountant_failed", "no_room", "no_names", "receipt_bad", "reminder_failed", "firm_bad",
 })
 templates.env.globals["PROBLEM_FLASHES"] = PROBLEM_FLASHES
 
@@ -148,6 +148,7 @@ def flash_for(request):
         "expense_deleted": "Expense deleted.",
         "accountant_link": "Your link is ready. Send it to your accountant below.",
         "accountant_off": "That link is off. It won't open any more.",
+        "accountant_gone": "Done. Your accountant can't see your records any more.",
         "accountant_failed": "There's nothing to share for those dates yet, or links aren't working right now.",
         "yearly_saved": "Yearly reminder saved. Jack will ask you about a month before it's due.",
         "yearly_off": "No yearly reminder for this job.",
@@ -156,6 +157,20 @@ def flash_for(request):
         "customer_deleted": "Customer deleted, with their jobs and quotes.",
         "has_invoices": "They have invoices or a deposit paid, which you need to keep for your records, so they can't be deleted.",
         "details": "Your details are saved.",
+        "clients_added": f"{number} client{'' if number == 1 else 's'} added. Send each one their link below.",
+        "no_room": "That's more clients than you have room for, so none were added.",
+        "no_names": "Type at least one name.",
+        "receipt_saved": "Saved, and marked as checked.",
+        "receipt_bad": "Nothing was saved. It needs a real date and a total like 42.50, and the VAT has to be less than the total.",
+        "receipt_deleted": "Receipt deleted.",
+        "reminder_sent": "Reminder sent.",
+        "reminder_failed": "That reminder didn't go. Best to give them a ring.",
+        "new_link": "New link made. Their old one has stopped working.",
+        "client_deleted": "Client deleted, with their receipts.",
+        "firm_saved": "Saved.",
+        "firm_added": "Accountant added. Send them the message below.",
+        "firm_deleted": "Accountant deleted.",
+        "firm_bad": "Nothing was saved. It needs a name, and a UK mobile no other accountant uses.",
         "logo": "Your logo is saved.",
         "logo_removed": "Your logo is removed.",
         "alerts_on": "Missed-call alerts will come on WhatsApp.",

@@ -1,0 +1,5 @@
+{% extends "base.html" %}
+{# Every page an accountant sees. Not My page's navigation: they only have one list to go back to. #}
+{% block body_class %}firm{% endblock %}
+{% block header %}<a class="wordmark" href="/firm">Ask <span>Jack</span></a>{% if firm %} <span class="business">· {{ firm.name }}</span>
+<form method="post" action="/firm/logout"><button type="submit">Log out</button></form>{% endif %}{% endblock %}

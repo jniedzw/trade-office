@@ -1,0 +1,46 @@
+{% extends "admin_base.html" %}
+{% block title %}Accountants · Admin · Ask Jack{% endblock %}
+{% macro fields(firm) %}
+{% set id = firm.id if firm else "new" %}
+<div class="fields" style="margin-bottom: var(--s4)">
+  <div class="field"><label for="name-{{ id }}">Firm</label><input id="name-{{ id }}" name="name" value="{{ firm.name if firm }}" maxlength="80" required></div>
+  <div class="field"><label for="contact-{{ id }}">Who you deal with</label><input id="contact-{{ id }}" name="contact_name" value="{{ firm.contact_name if firm }}" maxlength="60"></div>
+  <div class="field"><label for="mobile-{{ id }}">Their mobile, for login codes</label><input id="mobile-{{ id }}" name="mobile" type="tel" value="{{ firm.mobile if firm }}" required></div>
+  <div class="field"><label for="free-{{ id }}">Free clients to try it with</label><input id="free-{{ id }}" name="free_seats" type="number" min="0" max="500" value="{{ firm.free_seats if firm else 3 }}" required></div>
+</div>
+{% endmacro %}
+{% block content %}
+<div class="page-head"><div>
+  <h1>Accountants</h1>
+  <p class="sub">They log in at {{ login }} with the mobile you give here.</p>
+</div></div>
+{% for item in firms %}
+<details class="fold stack" id="firm-{{ item.firm.id }}"{% if request.query_params.get("open") == item.firm.id | string %} open{% endif %}>
+  <summary>{{ icon("building") }}{{ item.firm.name }} <span class="peek">{{ item.trades }} connected · {{ item.used }} of {{ item.seats }} clients{% if not item.firm.active %} · paused{% elif not item.firm.terms_agreed_at %} · not logged in yet{% endif %}</span></summary>
+  <div>
+    {% if not item.firm.terms_agreed_at %}
+    <div class="card"><p>Send them this:</p>
+      <textarea readonly rows="4" aria-label="Message to send {{ item.firm.name }}" data-copy-from="hello-{{ item.firm.id }}">Hi{{ " " ~ item.firm.contact_name if item.firm.contact_name }}, your Ask Jack login is ready. Go to {{ login }} and type this mobile number. We'll text you a code.</textarea>
+      <button type="button" class="light auto" data-copy="hello-{{ item.firm.id }}">Copy</button></div>
+    {% endif %}
+    <form method="post" action="/admin/accountants/{{ item.firm.id }}">
+      {{ fields(item.firm) }}
+      <label class="check-row"><input type="checkbox" name="active" value="yes"{% if item.firm.active %} checked{% endif %}> Active. Unticked, they can't log in and their clients can't send receipts.</label>
+      <button type="submit" class="auto">Save</button>
+    </form>
+    <p class="hint">Paying for {{ item.firm.paid_seats }}{% if item.firm.stripe_subscription %} through {{ item.firm.stripe_subscription }}{% endif %}.</p>
+    <form method="post" action="/admin/accountants/{{ item.firm.id }}/delete" class="field">
+      <label for="confirm-{{ item.firm.id }}">To delete them, their clients and all those receipts, type their name. This doesn't cancel anything in Stripe.</label>
+      <div class="add-row"><input id="confirm-{{ item.firm.id }}" name="confirm" autocomplete="off" required>
+        <button type="submit" class="light auto">{{ icon("trash", 18) }}Delete</button></div>
+    </form>
+  </div>
+</details>
+{% endfor %}
+<form method="post" action="/admin/accountants" class="card" id="add-accountant">
+  <h2>Add an accountant</h2>
+  {{ fields(none) }}
+  <button type="submit" class="auto">{{ icon("user-plus") }}Add</button>
+</form>
+{% include "copy_script.html" %}
+{% endblock %}

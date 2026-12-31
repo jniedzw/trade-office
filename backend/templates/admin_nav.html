@@ -15,6 +15,7 @@
   </details>
   <ul>
     {% for key, label, href, symbol in [("clients", "Clients", "/admin", "customers"), ("setup", "Setup forms", "/admin/setup-forms", "form"),
+                                        ("accountants", "Accountants", "/admin/accountants", "invoice"),
                                         ("stats", "Stats", "/admin/stats", "chart")] %}
     <li><a class="tab" href="{{ href }}"{% if tab == key %} aria-current="page"{% endif %}>{{ icon(symbol) }}<span>{{ label }}</span></a></li>
     {% endfor %}

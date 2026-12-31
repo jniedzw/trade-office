@@ -1,0 +1,93 @@
+{% extends "firm_base.html" %}
+{% block title %}{{ person.name }} · Ask Jack{% endblock %}
+{% macro receipt_card(receipt) %}
+<details class="fold receipt"{% if receipt.check %} open{% endif %}>
+  <summary><span class="what">{{ receipt.shop or "Shop not clear" }} <span class="peek">{{ uk_date(receipt.spent_on) }} · {{ categories[receipt.category] }}</span>
+    {%- if receipt.check %} <b class="badge awaiting">{{ receipt.check }}</b>{% endif %}</span>
+    <strong class="num">{{ money(receipt.total_pence) if receipt.total_pence is not none else "No total" }}</strong></summary>
+  <div>
+    {% if receipt.id in photos %}
+    <a href="/firm/clients/{{ person.id }}/receipts/{{ receipt.id }}.jpg" target="_blank" rel="noopener">
+      <img loading="lazy" src="/firm/clients/{{ person.id }}/receipts/{{ receipt.id }}.jpg" alt="Photo of the receipt. Opens full size."></a>
+    {% else %}<p class="muted">Typed in, with no photo.</p>{% endif %}
+    <form method="post" action="/firm/clients/{{ person.id }}/receipts/{{ receipt.id }}">
+      <input type="hidden" name="period" value="{{ chosen.key }}">
+      <div class="fields">
+        <div class="field"><label for="day-{{ receipt.id }}">Date</label><input id="day-{{ receipt.id }}" type="date" name="spent_on" value="{{ receipt.spent_on }}" required></div>
+        <div class="field"><label for="shop-{{ receipt.id }}">Shop</label><input id="shop-{{ receipt.id }}" name="shop" value="{{ receipt.shop }}" maxlength="60"></div>
+        <div class="field"><label for="total-{{ receipt.id }}">Total, £</label><input id="total-{{ receipt.id }}" name="total" inputmode="decimal" required value="{% if receipt.total_pence is not none %}{{ '%.2f' | format(receipt.total_pence / 100) }}{% endif %}"></div>
+        <div class="field"><label for="vat-{{ receipt.id }}">VAT, £</label><input id="vat-{{ receipt.id }}" name="vat" inputmode="decimal" value="{{ '%.2f' | format(receipt.vat_pence / 100) if receipt.vat_pence }}"></div>
+        <div class="field"><label for="for-{{ receipt.id }}">For</label><select id="for-{{ receipt.id }}" name="category">
+          {% for key, label in categories.items() %}<option value="{{ key }}"{% if key == receipt.category %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+      </div>
+      <button type="submit" class="auto">{{ "Save as checked" if receipt.check else "Save" }}</button>
+    </form>
+    <form method="post" action="/firm/clients/{{ person.id }}/receipts/{{ receipt.id }}/delete" data-confirm="Delete this receipt and its photo? This can't be undone.">
+      <input type="hidden" name="period" value="{{ chosen.key }}"><button type="submit" class="small light">{{ icon("trash", 16) }}Delete</button></form>
+  </div>
+</details>
+{% endmacro %}
+{% block content %}
+<p><a href="/firm?period={{ chosen.key }}">{{ icon("chevron-left", 16) }}Your clients</a></p>
+<h1>{{ person.name }}</h1>
+
+{% if person.status == "invited" %}
+<div class="card new-link">
+  <h3>Send them this</h3>
+  <p class="muted">It opens WhatsApp. Jack asks them to say yes, then tells them how to send receipts. The link works for one phone.</p>
+  {% set words = "Hi, please send me your receipts by WhatsApp from now on. Tap this link, press send, and Jack will explain: " ~ invite %}
+  <textarea readonly rows="5" aria-label="The message to send" data-copy-from="invite">{{ words }}</textarea>
+  <div class="button-row">
+    <button type="button" class="auto" data-copy="invite">Copy</button>
+    <a class="btn light auto" href="mailto:?subject=Your%20receipts&amp;body={{ words | urlencode }}">Email</a>
+    <a class="btn light auto" href="https://wa.me/?text={{ words | urlencode }}" target="_blank" rel="noopener noreferrer">{{ icon("send", 18) }}WhatsApp</a>
+  </div>
+</div>
+{% elif person.status == "left" %}
+<p class="muted">They've stopped sharing with you, so Jack won't take any more receipts from them. You can still download what they sent, and they can ask you to delete it.</p>
+{% else %}
+<p class="muted">{{ person.mobile | phone }} · last heard from on {{ heard }}{% if reminded %} · last reminded on {{ reminded }}{% endif %}</p>
+{% if why_not_remind %}<p class="hint">{{ why_not_remind }}</p>{% else %}
+<form method="post" action="/firm/clients/{{ person.id }}/remind"><button type="submit" class="light auto">{{ icon("bell") }}Remind them now</button></form>
+{% endif %}
+{% endif %}
+
+{% if to_check %}
+<h2>To check <span class="count">{{ to_check | length }}</span></h2>
+{% for receipt in to_check %}{{ receipt_card(receipt) }}{% endfor %}
+{% endif %}
+
+{% if person.status != "invited" or count %}
+<h2>Receipts</h2>
+{% include "firm_period.html" %}
+<div class="card money-summary">
+  <span class="label">{{ chosen.name }}{% if so_far %}, so far{% endif %}</span>
+  <span class="line">{{ chosen.dates }}</span>
+  <span class="paid-line">Receipts <strong class="num">{{ money(total) }}</strong></span>
+  {% for label, pence in totals %}<span class="line">{{ label }}: {{ money(pence) }}</span>{% endfor %}
+  {% if vat %}<span class="line">VAT on receipts: {{ money(vat) }}</span>{% endif %}
+</div>
+{% if count %}
+<div class="button-row">
+  <a class="btn auto" href="/firm/clients/{{ person.id }}/records.xlsx?period={{ chosen.key }}">{{ icon("download") }}Spreadsheet</a>
+  <a class="btn light auto" href="/firm/clients/{{ person.id }}/records.zip?period={{ chosen.key }}">{{ icon("download") }}With photos</a>
+</div>
+{% for receipt in receipts %}{{ receipt_card(receipt) }}{% endfor %}
+{% else %}<p class="muted">Nothing for these dates yet.</p>{% endif %}
+{% endif %}
+
+<details class="fold">
+  <summary>{{ icon("settings") }}Change or delete</summary>
+  <div>
+    <form method="post" action="/firm/clients/{{ person.id }}/name">
+      <div class="field"><label for="name">Name</label><input id="name" name="name" value="{{ person.name }}" maxlength="80" required></div>
+      <button type="submit" class="light auto">Save name</button></form>
+    <form method="post" action="/firm/clients/{{ person.id }}/invite" data-confirm="Make a new link? Their old one stops working, and they'll need to say yes again. Their receipts stay.">
+      <p class="hint">New phone, or sent the link to the wrong person?</p>
+      <button type="submit" class="light auto">Make a new link</button></form>
+    <form method="post" action="/firm/clients/{{ person.id }}/delete" data-confirm="Delete {{ person.name }} and every receipt they've sent? This can't be undone, so download anything you need first.">
+      <button type="submit" class="light auto">{{ icon("trash", 18) }}Delete client and receipts</button></form>
+  </div>
+</details>
+{% include "copy_script.html" %}
+{% endblock %}

@@ -41,6 +41,15 @@
 </div>
 {% endif %}
 
+{% if firm %}
+<div class="card" style="margin-top: var(--s4)">
+  <h3>Connected to {{ firm.name }}</h3>
+  <p class="muted">They can see your money in, money out and receipts any time, so you don't need to send a link.</p>
+  <form method="post" action="/accountant/disconnect" data-confirm="Disconnect? {{ firm.name }} won't be able to see your records any more.">
+    <button type="submit" class="light auto">Disconnect</button></form>
+</div>
+{% endif %}
+
 {% if shares %}
 <h2 id="links">Links that work now</h2>
 {% for share in shares %}
@@ -59,16 +68,6 @@
 </div>
 {% endfor %}
 <p class="hint">Anyone with a link can open it, so only send it to your accountant.</p>
-<script>
-  // The Copy buttons. If the browser won't copy, the text is selected so they can do it by hand.
-  for (const button of document.querySelectorAll("[data-copy]")) {
-    button.addEventListener("click", async () => {
-      const box = document.querySelector(`[data-copy-from="${button.dataset.copy}"]`);
-      box.select();
-      try { await navigator.clipboard.writeText(box.value); button.textContent = "Copied"; } catch { button.textContent = "Selected"; }
-      setTimeout(() => { button.textContent = "Copy"; }, 2500);
-    });
-  }
-</script>
+{% include "copy_script.html" %}
 {% endif %}
 {% endblock %}

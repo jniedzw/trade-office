@@ -12,6 +12,9 @@ What happens for each kind of event:
 - customer.subscription.deleted: the subscription has ended, so pause their service.
 - invoice.payment_failed: tell James. Stripe tries again by itself, so the service stays on.
 
+Accountants pay through their own link, £5 for each client. They never get a setup form: the
+same events set how many clients they can have.
+
 Stripe can send the same event twice, so each step must be safe to repeat.
 """
 
@@ -25,6 +28,7 @@ from fastapi import APIRouter, Request, Response
 from starlette.concurrency import run_in_threadpool
 
 import billing
+import firms
 import settings
 from alerts import note_problem, try_send
 from database import client_by_subscription, set_active, set_plan, setup_form_exists, setup_form_for_payment
@@ -81,16 +85,61 @@ def checkout_completed(checkout, before):
     subscription = checkout.get("subscription") or ""
     if not isinstance(subscription, str):
         subscription = ""
+    paid_for = billing.get_subscription(subscription)
+    reference = str(checkout.get("client_reference_id") or "")
+    if reference.startswith("firm-") or billing.firm_clients_paid_for(paid_for) is not None:
+        firm_paid(reference, subscription, paid_for)
+        return
     name = ((checkout.get("customer_details") or {}).get("name") or "").strip()[:60] or "New customer"
-    plan_name = PLANS.get(billing.plan_of(billing.get_subscription(subscription)), "plan not known")
+    plan_name = PLANS.get(billing.plan_of(paid_for), "plan not known")
     # The code is thrown away: James makes them a fresh link in admin if they need one.
     setup_form_for_payment(session_id, f"{name}, {plan_name}, paid online", subscription)
     tell_james(f"{name} signed up to {plan_name} online. If they don't send their setup form, "
                "make them a new link on the setup forms page.")
 
 
+def firm_paid(reference, subscription, paid_for):
+    """An accountant paid for clients. reference is "firm-3", from the Pay button on their page."""
+    number = reference.removeprefix("firm-")
+    firm = firms.get_firm(int(number)) if number.isdigit() else None
+    if firm is None:
+        tell_james(f"an accountant paid, but I can't tell which one ({subscription}). Check Stripe.", problem=True)
+        return
+    if firm.stripe_subscription == subscription:
+        return  # Stripe sent this twice.
+    if firm.stripe_subscription:
+        tell_james(f"{firm.name} has paid twice: {subscription} as well as {firm.stripe_subscription}. "
+                   "Cancel one in Stripe.", problem=True)
+        return
+    count = billing.firm_clients_paid_for(paid_for)
+    firms.change_firm(firm.id, stripe_subscription=subscription, paid_seats=count or 0)
+    if count is None:
+        tell_james(f"{firm.name} paid, but I couldn't read how many clients for ({subscription}). "
+                   "Give them that many free clients in admin for now.", problem=True)
+    else:
+        tell_james(f"{firm.name} is now paying for {count} client{'' if count == 1 else 's'}.")
+
+
+def firm_subscription_updated(firm, subscription, before):
+    """An accountant changed how many clients they pay for, or cancelled."""
+    count = billing.firm_clients_paid_for(subscription)
+    if count is not None and count != firm.paid_seats:
+        firms.change_firm(firm.id, paid_seats=count)
+        tell_james(f"{firm.name} now pays for {count} client{'' if count == 1 else 's'}, was {firm.paid_seats}.")
+    if "cancel_at_period_end" in before or "cancel_at" in before:
+        if subscription.get("cancel_at"):
+            tell_james(f"{firm.name} cancelled. Their clients can send receipts until {uk_date(subscription['cancel_at'])}.",
+                       problem=True)
+        else:
+            tell_james(f"{firm.name} changed their mind and isn't cancelling any more.")
+
+
 def subscription_updated(subscription, before):
     """A plan switch or a cancellation in Stripe's customer portal."""
+    firm = firms.firm_by_subscription(subscription.get("id"))
+    if firm is not None:
+        firm_subscription_updated(firm, subscription, before)
+        return
     client = client_by_subscription(subscription.get("id"))
     cancel_changed = "cancel_at_period_end" in before or "cancel_at" in before
     if client is None:
@@ -115,6 +164,12 @@ def subscription_updated(subscription, before):
 
 def subscription_deleted(subscription, before):
     """The subscription has ended, so pause their service."""
+    firm = firms.firm_by_subscription(subscription.get("id"))
+    if firm is not None:
+        # They can still log in, to download what they have and see connected tradespeople.
+        firms.change_firm(firm.id, stripe_subscription="", paid_seats=0)
+        tell_james(f"{firm.name}'s subscription has ended, so their clients can't send receipts any more.", problem=True)
+        return
     client = client_by_subscription(subscription.get("id"))
     if client is None:
         tell_james(f"a subscription ended for a customer who isn't set up yet ({subscription.get('id')}).",
@@ -139,7 +194,8 @@ def invoice_subscription(invoice):
 def payment_failed(invoice, before):
     """A payment didn't go through. Stripe tries again by itself, and ends the subscription if it never works."""
     client = client_by_subscription(invoice_subscription(invoice))
-    who = client.business_name if client else "A customer who isn't set up yet"
+    firm = firms.firm_by_subscription(invoice_subscription(invoice))
+    who = client.business_name if client else firm.name if firm else "A customer who isn't set up yet"
     amount = f"£{invoice.get('amount_due', 0) / 100:.2f}"
     tell_james(f"{who}'s payment of {amount} failed. Stripe will try again, "
                "and their service stays on for now.", client.id if client else None, problem=True)

@@ -1,0 +1,56 @@
+{% extends "firm_base.html" %}
+{% block title %}Your clients · Ask Jack{% endblock %}
+{% macro rows(people) %}
+<div class="card needs">
+  {% for row in people %}
+  <a class="need" href="{{ row.path }}?period={{ chosen.key }}">
+    <span><strong>{{ row.name }}</strong>{% if row.line %}<br><span class="muted">{{ row.line }}</span>{% endif %}</span>
+    <b class="badge {{ row.colour }}">{{ row.status }}</b>{{ icon("chevron-right", 18) }}</a>
+  {% endfor %}
+</div>
+{% endmacro %}
+{% block content %}
+<h1>Your clients</h1>
+{% include "firm_period.html" %}
+{% if trades or clients %}
+<p><a class="btn light auto" href="/firm/everyone.zip?period={{ chosen.key }}">{{ icon("download") }}Download everyone</a></p>
+{% endif %}
+
+<h2>Tradespeople using Ask Jack</h2>
+{% if trades %}{{ rows(trades) }}{% else %}
+<p class="muted">Nobody's connected yet. If any of your clients use Ask Jack Pro Plus, send them your link.</p>{% endif %}
+<details class="fold"{% if not trades %} open{% endif %}>
+  <summary>{{ icon("user-plus") }}Connect a tradesperson</summary>
+  <div>
+    <p>Send this to any client who already uses Ask Jack Pro Plus. It opens WhatsApp, and Jack asks them to say yes before you see anything. It's free for you.</p>
+    <div class="copy-box"><input type="text" readonly value="{{ connect }}" aria-label="Your connect link" data-copy-from="connect">
+      <button type="button" data-copy="connect">Copy</button></div>
+  </div>
+</details>
+
+<h2 id="clients">Clients who send you receipts{% if seats %} <span class="count">{{ used }} of {{ seats }}</span>{% endif %}</h2>
+{% if clients %}{{ rows(clients) }}{% else %}
+<p class="muted">Any client can send their receipts to Jack on WhatsApp. He reads them, reminds anyone who goes quiet, and you download the lot. They don't need to be a tradesperson or use Ask Jack.</p>{% endif %}
+{% if used < seats %}
+<details class="fold"{% if not clients %} open{% endif %}>
+  <summary>{{ icon("user-plus") }}Add clients</summary>
+  <form method="post" action="/firm/clients">
+    <div class="field"><label for="names">Their names, one on each line</label>
+      <textarea id="names" name="names" rows="4" required placeholder="One Joinery&#10;Two Landscapes"></textarea></div>
+    <button type="submit" class="auto">Add</button>
+    <p class="hint">You'll get a link to send each one. Jack only messages people who tap it and say yes.</p>
+  </form>
+</details>
+{% elif not pay_link %}
+<p class="muted">{% if seats %}You've used all {{ seats }}. {% endif %}To {{ "change how many you have" if seats else "try this" }}, email <a href="mailto:hello@askjack.uk">hello@askjack.uk</a>.</p>
+{% endif %}
+{% if pay_link %}
+<div class="card">
+  <h3>£{{ price }} a month for each client</h3>
+  <p class="muted">Pick how many when you pay. Cancel any time.</p>
+  <a class="btn auto" href="{{ pay_link }}">{{ "Pay for clients" if not seats else "Pay for more clients" }}</a>
+</div>
+{% endif %}
+<p class="hint page-foot">Jack's totals are read from photos by AI, so check them against the receipts before you file anything. <a href="/firm/terms">Terms</a></p>
+{% include "copy_script.html" %}
+{% endblock %}

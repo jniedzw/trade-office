@@ -12,6 +12,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from ai import uk_mobile
 from ai_costs import POUNDS_PER_DOLLAR, cost_in_dollars
 import billing
+import firms
 from plans import plan_includes
 from setup_form import PLANS as FORM_PLANS
 import sms
@@ -63,7 +64,7 @@ from setup_form import FIELDS, FORM_PAGE, default_text_back, details_from, famil
 from sample_data import replace_with_samples
 from summary import month_range
 import settings
-from quotes import invoice_label, money, quote_label
+from quotes import invoice_label, money, quote_label, uk_phone
 from web import bank_ending, page, pdf_response, sample_quote_pdf
 
 router = APIRouter(prefix="/admin")
@@ -607,3 +608,65 @@ def delete(request: Request, client_id: int, confirm: str = Form("")):
         return client_page(request, client_id, error="To delete, type the business name exactly.")
     delete_client(client_id)
     return back_to("/admin")
+
+
+# Accountants, who have their own pages at /firm (firm_page.py)
+
+
+@router.get("/accountants", response_class=HTMLResponse)
+def accountants_page(request: Request):
+    if (blocked := admin_only(request)) is not None:
+        return blocked
+    rows = [{
+        "firm": firm, "trades": len(firms.trades_of(firm.id)), "seats": firms.seats(firm),
+        "used": len(firms.using_seats(firms.clients_of(firm.id))),
+    } for firm in firms.all_firms()]
+    return page(request, "admin_accountants.html", tab="accountants", firms=rows, login=f"{settings.PUBLIC_URL}/firm")
+
+
+def firm_details(name, contact_name, mobile, free_seats, firm_id=None):
+    """Return a firm's details ready to save, or None if they're no good or the mobile's taken."""
+    number = uk_phone(mobile) or ""
+    taken = firms.firm_by_mobile(number) if number else None
+    # Codes go by text, so it has to be a mobile.
+    if not name.strip() or not number.startswith("+447") or not 0 <= free_seats <= 500 or (taken and taken.id != firm_id):
+        return None
+    return {"name": name.strip()[:80], "contact_name": contact_name.strip()[:60], "mobile": number, "free_seats": free_seats}
+
+
+@router.post("/accountants")
+def add_accountant(
+    request: Request, name: str = Form(""), contact_name: str = Form(""), mobile: str = Form(""), free_seats: int = Form(0)
+):
+    if (blocked := admin_only(request)) is not None:
+        return blocked
+    details = firm_details(name, contact_name, mobile, free_seats)
+    if details is None:
+        return back_to("/admin/accountants?did=firm_bad")
+    firm = firms.add_firm(**details)
+    return back_to(f"/admin/accountants?did=firm_added&open={firm.id}#firm-{firm.id}")
+
+
+@router.post("/accountants/{firm_id}")
+def change_accountant(
+    request: Request, firm_id: int, name: str = Form(""), contact_name: str = Form(""), mobile: str = Form(""),
+    free_seats: int = Form(0), active: str = Form(""),
+):
+    if (blocked := admin_only(request)) is not None:
+        return blocked
+    details = firm_details(name, contact_name, mobile, free_seats, firm_id)
+    if details is None or firms.get_firm(firm_id) is None:
+        return back_to("/admin/accountants?did=firm_bad")
+    firms.change_firm(firm_id, **details, active=active == "yes")
+    return back_to(f"/admin/accountants?did=firm_saved&open={firm_id}#firm-{firm_id}")
+
+
+@router.post("/accountants/{firm_id}/delete")
+def delete_accountant(request: Request, firm_id: int, confirm: str = Form("")):
+    if (blocked := admin_only(request)) is not None:
+        return blocked
+    firm = firms.get_firm(firm_id)
+    if firm is None or confirm.strip() != firm.name:
+        return back_to("/admin/accountants?did=firm_bad")
+    firms.delete_firm(firm_id)
+    return back_to("/admin/accountants?did=firm_deleted")
