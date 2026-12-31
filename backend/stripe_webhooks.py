@@ -32,7 +32,7 @@ import firms
 import settings
 from alerts import note_problem, try_send
 from database import client_by_subscription, now_utc, set_active, set_plan, setup_form_exists, setup_form_for_payment
-from diary import uk_now
+from diary import to_uk, uk_now
 from plans import PLANS
 
 router = APIRouter()
@@ -64,6 +64,10 @@ def signature_ok(payload, header, secret, now):
     return any(hmac.compare_digest(expected, signature) for signature in signatures)
 
 
+# How many days before a firm's free trial ends to tell James.
+TRIAL_WARNING = 3
+
+
 def tell_james(text, client_id=None, problem=False):
     """Text James. A problem is also kept for the admin page."""
     if problem:
@@ -76,6 +80,12 @@ def uk_date(timestamp):
     """Turn a Stripe time (seconds since 1970) into a date like "9 Jan 2027"."""
     day = datetime.fromtimestamp(timestamp, timezone.utc)
     return f"{day.day} {day:%b %Y}"
+
+
+def uk_day(moment):
+    """Turn a time into a UK day, like "29 January"."""
+    day = to_uk(moment)
+    return f"{day.day} {day:%B}"
 
 
 def checkout_completed(checkout, before):
@@ -117,7 +127,7 @@ def firm_paid(reference, subscription, paid_for):
     firms.change_firm(firm.id, stripe_subscription=subscription, paid_seats=count or 0, leaving_at=None)
     if count is None:
         tell_james(f"{firm.name} paid, but I couldn't read how many clients for ({subscription}). "
-                   "Give them that many free clients in admin for now.", problem=True)
+                   "Give them that many free clients in admin for now: while they pay, those don't run out.", problem=True)
     else:
         tell_james(f"{firm.name} is now paying for {count} client{'' if count == 1 else 's'}.")
 
@@ -136,6 +146,14 @@ def firm_subscription_updated(firm, subscription, before):
                        problem=True)
         else:
             tell_james(f"{firm.name} changed their mind and isn't cancelling any more.")
+
+
+def check_on_firms():
+    """Every morning: tell James whose free trial is nearly up, and who left long enough ago to delete."""
+    for firm in firms.trials_ending(uk_now(now_utc()).date(), TRIAL_WARNING):
+        last_day = uk_day(firms.free_until(firm))
+        tell_james(f"{firm.name}'s free trial ends on {last_day} and they haven't picked a package. A good time to ring them.")
+    remind_to_delete_firms()
 
 
 def remind_to_delete_firms():
@@ -180,7 +198,7 @@ def subscription_deleted(subscription, before):
     if firm is not None:
         # They can still log in, to download what they have and see connected tradespeople.
         firms.change_firm(firm.id, stripe_subscription="", paid_seats=0)
-        tell_james(f"{firm.name}'s subscription has ended, so they only have their free clients now. "
+        tell_james(f"{firm.name}'s subscription has ended, so their clients can't send receipts any more. "
                    "If they're leaving for good, tap They're leaving on their page in admin.", problem=True)
         return
     client = client_by_subscription(subscription.get("id"))

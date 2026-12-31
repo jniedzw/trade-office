@@ -12,6 +12,7 @@
 1. If they used the form on askjack.uk/accountants, you get a text and they're at the top of Admin, Accountants. Check who they are, then tap Add. Otherwise use Add an accountant. Their mobile gets the login codes, so check it with them.
 2. Their own page opens. Tap Send on WhatsApp to send them their login.
 3. They log in, agree to the terms, and send links to their clients.
+4. Agreeing to the terms starts their free trial: 60 days with up to 3 clients, and no card. Jack texts you 3 days before it ends if they haven't picked a package, so you can ring them. After it, their clients can't send receipts until they pick one, but they can still log in and download.
 
 ## When one leaves
 

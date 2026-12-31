@@ -506,6 +506,8 @@ def test_names_are_escaped_on_the_page(setup):
 def reminding(setup):
     sent = []
     setup.setattr(settings, "WHATSAPP_RECEIPTS_TEMPLATE", "HX_RECEIPTS")
+    # A paying firm, as these go on for longer than the free trial.
+    firms.change_firm(setup.firm.id, stripe_subscription="sub_firm12345", paid_seats=5)
     setup.setattr(firm_chat, "send_template", lambda to, sid, gaps: sent.append((to, gaps["1"])))
     setup.sent = sent
     return setup
@@ -595,7 +597,7 @@ def checkout(firm_id, subscription_id="sub_firm12345"):
 def test_paying_gives_room_for_clients_and_never_a_setup_form(paying):
     for _ in range(2):  # Stripe can send an event twice.
         stripe_webhooks.checkout_completed(checkout(paying.firm.id), {})
-    assert firms.seats(firms.get_firm(paying.firm.id)) == 13
+    assert firms.seats(firms.get_firm(paying.firm.id)) == 10
     assert paying.told == ["Bright Books is now paying for 10 clients."]
     assert database.all_setup_forms() == []
 
@@ -736,7 +738,7 @@ def test_admin_shows_how_each_accountant_is_doing(setup):
     join(setup.firm)
     say(DAN, "Shell 60 fuel")
     counts = firms.numbers(firms.get_firm(setup.firm.id))
-    assert counts == {"trades": 0, "used": 1, "seats": 8, "receipts": 1, "joined": 1}
+    assert counts == {"trades": 0, "used": 1, "seats": 5, "receipts": 1, "joined": 1}
     text = show(one).text
     assert "Up and running" in text and "Next:" not in text and "£15" in text
     # The admin pages count a firm's clients, but never name them.
@@ -865,7 +867,8 @@ def test_a_leaving_firm_can_download_for_30_days_then_james_is_reminded(setup):
     admin = admin_headers()
     assert "Next: delete them" in client.get(path, headers=admin).text
     assert "Delete Bright Books." in client.get("/admin/accountants", headers=admin).text
-    # Changing their mind puts it all back.
+    # Changing their mind puts it all back, once they're paying.
+    firms.change_firm(setup.firm.id, paid_seats=3)
     client.post(f"{path}/leaving", headers=admin)
     assert firms.seats(firms.get_firm(setup.firm.id)) == 3 and reminded(51) == 0
 
@@ -961,3 +964,54 @@ def test_the_terms_match_what_happens(setup):
     text = client.get("/firm/terms").text
     assert "49 Jamaica Street" in text and "no VAT to add" in text and "Twilio's copy of each photo" in text
     assert firms.LEAVING_DAYS == 30 and "you have 30 days to download" in text
+
+
+# The free trial
+
+
+def test_the_free_trial_ends_60_days_after_they_start(setup):
+    texts = []
+    setup.setattr(stripe_webhooks, "tell_james", lambda text, client_id=None, problem=False: texts.append(text))
+    setup.setattr(stripe_webhooks, "now_utc", lambda: database.now_utc())
+    firms.delete_firm(setup.other.id)
+    # It doesn't start until they've logged in and agreed, however long that takes.
+    firms.change_firm(setup.firm.id, terms_agreed_at=None)
+    set_now(setup, NOW - timedelta(days=1))
+    assert firms.seats(firms.get_firm(setup.firm.id)) == 3 and firms.free_until(firms.get_firm(setup.firm.id)) is None
+    firms.change_firm(setup.firm.id, terms_agreed_at=NOW)
+    set_now(setup, NOW)
+    dan = join(setup.firm)
+    assert "Your free trial runs until" in get("/firm", setup.firm).text and "28 February 2027" in get("/firm", setup.firm).text
+
+    told = []
+    for day in range(60):
+        set_now(setup, NOW + timedelta(days=day))
+        texts.clear()
+        stripe_webhooks.check_on_firms()
+        told += [(day, text) for text in texts]
+    # James hears once, three days before.
+    assert [day for day, _ in told] == [57] and "ends on 28 February" in told[0][1]
+    assert "Saved" in say(DAN, "Shell 60 fuel")
+
+    set_now(setup, NOW + timedelta(days=60))
+    assert "hasn't got this switched on" in say(DAN, "Shell 70 fuel")
+    home = get("/firm", setup.firm).text
+    assert "Your free trial has finished" in home and "Stopped" in home and "Over your limit" not in home and "buy.stripe.com" in home
+    # What was sent is still theirs to download.
+    assert len(firms.receipts_of(dan.id)) == 1 and get("/firm/everyone.zip", setup.firm).status_code == 200
+    admin = admin_headers()
+    assert "Free trial over" in client.get("/admin/accountants", headers=admin).text
+    assert "ask if they&#39;d like to carry on" in client.get(f"/admin/accountants/{setup.firm.id}", headers=admin).text.replace("they'd", "they&#39;d")
+    # Paying switches everyone back on.
+    firms.change_firm(setup.firm.id, stripe_subscription="sub_firm12345", paid_seats=5)
+    assert "Saved" in say(DAN, "Shell 70 fuel") and "free trial" not in get("/firm", setup.firm).text
+
+
+def test_a_package_replaces_the_free_clients(setup):
+    firms.change_firm(setup.firm.id, stripe_subscription="sub_firm12345", paid_seats=5)
+    assert firms.seats(firms.get_firm(setup.firm.id)) == 5
+    # When the app couldn't read what they paid for, the room James gives them doesn't run out.
+    firms.change_firm(setup.firm.id, paid_seats=0, free_seats=25)
+    set_now(setup, NOW + timedelta(days=200))
+    assert firms.seats(firms.get_firm(setup.firm.id)) == 25
+    assert "free for 60 days with up to 3 clients" in client.get("/firm/terms").text

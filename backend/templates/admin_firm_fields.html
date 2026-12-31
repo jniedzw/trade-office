@@ -13,7 +13,7 @@
     <input id="mobile" name="mobile" type="tel" value="{{ typed.mobile | phone if typed.mobile }}" placeholder="07700 900123" required autocomplete="off">
   </div>
   <div class="field">
-    <label for="free_seats">Free clients <span class="hint">(to try it with)</span></label>
+    <label for="free_seats">Free clients <span class="hint">(for their first 60 days)</span></label>
     <input id="free_seats" name="free_seats" type="number" inputmode="numeric" min="0" max="500" value="{{ typed.free_seats }}" required>
   </div>
 </div>

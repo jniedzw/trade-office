@@ -340,7 +340,7 @@ class Firm(SQLModel, table=True):
     # What a tradesperson sends Jack to connect: CONNECT and this. Not a secret.
     code: str = Field(unique=True, index=True)
     active: bool = True
-    # How many clients they can have: ones James gives them to try it, plus ones they pay for in Stripe.
+    # How many clients they can have: some to try it with, for 60 days, then the package they pay for in Stripe.
     free_seats: int = 0
     paid_seats: int = 0
     stripe_subscription: str = ""

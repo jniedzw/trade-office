@@ -33,7 +33,7 @@
     </form></div>
   {% endfor %}
 </div>
-{% if enquiries %}<p class="hint">Add gives them a login with 3 free clients, then shows you the message to send. Check who they are first.</p>{% endif %}
+{% if enquiries %}<p class="hint">Add gives them a login and a free trial with up to 3 clients, then shows you the message to send. Check who they are first.</p>{% endif %}
 {% endif %}
 
 {% if rows %}
@@ -54,7 +54,7 @@
     <span class="name-line"><strong>{{ row.firm.name }}</strong>{{ icon("chevron-right", 18) }}</span>
     <span class="line">{% if row.firm.contact_name %}{{ row.firm.contact_name }} · {% endif %}<span class="num">{{ row.firm.mobile | phone }}</span></span>
     <span class="foot">
-      <span class="calls"><strong>{{ row.used }}</strong> of {{ row.seats }} clients added</span>
+      <span class="calls"><strong>{{ row.used }}</strong>{% if row.seats %} of {{ row.seats }}{% endif %} clients added</span>
       <span class="badge {{ row.status[1] }}">{{ row.status[0] }}</span>
     </span>
   </a>
