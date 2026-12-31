@@ -36,7 +36,7 @@
 {% macro form_card(item) %}
 <details class="fold stack setup-form"{% if item.form.sent_at and not item.form.client_id %} open{% endif %}>
   <summary>{{ icon("form") }}{{ item.form.label }} <span class="peek">Made {{ item.created.strftime("%-d %b") }}
-    {%- if item.form.client_id %} · added as a client{% elif item.form.sent_at %} · sent back{% else %} · not filled in yet{% endif %}</span></summary>
+    {%- if item.form.client_id %} · added as a client{% elif item.form.sent_at %} · {{ item.slot if item.slot else "sent back" }}{% else %} · not filled in yet{% endif %}</span></summary>
   <div>
     {% if item.form.client_id %}
     <a class="btn light auto" href="/admin/clients/{{ item.form.client_id }}">{{ icon("user") }}Open their page</a>
