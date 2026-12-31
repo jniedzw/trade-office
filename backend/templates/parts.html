@@ -9,3 +9,32 @@
 }[job.status] -%}
 <span class="badge {{ look }}">{{ icon(symbol, 14) }}{{ job.status | capitalize }}</span>
 {%- endmacro %}
+
+{# One job in a list: who, what, when and where, all of it opening the job. action adds the buttons for a group
+   on All jobs: "finish" for one whose day has gone, "book" for one with no day yet.
+   Needs the page's when() and day_name(), so import it "with context". #}
+{% macro job_row(job, action="", invoice=None) %}
+<div class="job-row{% if action %} {{ action }}{% endif %}">
+  <a class="open" href="/jobs/{{ job.number }}">
+    <span class="top"><strong>{{ job.customer_name }}</strong>{{ job_status(job) }}</span>
+    <span class="what">{{ job.work }}</span>
+    <span class="where">{% if job.starts_at %}{{ when(job.starts_at, job.ends_on) }}{% else %}Logged {{ day_name(job.time) }}{% endif %}
+      {%- if job.address %} · {{ job.address | short_address }}{% endif %}</span>
+    {# So a search finds the whole address, not only the part that shows. #}
+    {% if job.address %}<span class="visually-hidden">{{ job.address }}</span>{% endif %}
+  </a>
+  {% if action == "finish" %}
+  <div class="acts">
+    <form method="post" action="/jobs/{{ job.number }}/done"><input type="hidden" name="back" value="/jobs">
+      <button class="small" type="submit" aria-label="Mark as done: {{ job.customer_name }}">{{ icon("check", 16) }}Mark as done</button></form>
+    <a class="btn small light" href="/jobs/{{ job.number }}#book" aria-label="Rebook {{ job.customer_name }}">{{ icon("calendar", 16) }}Rebook</a>
+    {% if invoice %}
+    <form method="post" action="/customers/{{ invoice.customer_id }}/quotes/{{ invoice.quote }}/invoice" data-confirm="Create an invoice for {{ job.customer_name }}, {{ invoice.amount }}? It isn't sent until you say so.">
+      <button class="small light" type="submit" aria-label="Create invoice for {{ job.customer_name }}">{{ icon("invoice", 16) }}Create invoice</button></form>
+    {% endif %}
+  </div>
+  {% elif action == "book" %}
+  <div class="acts"><a class="btn small" href="/jobs/{{ job.number }}#book" aria-label="Book in {{ job.customer_name }}">{{ icon("calendar", 16) }}Book in</a></div>
+  {% endif %}
+</div>
+{% endmacro %}

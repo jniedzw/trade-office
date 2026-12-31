@@ -507,6 +507,11 @@ def week_range(first, last):
     return f"{first.day} {first:%b %Y} – {last.day} {last:%b %Y}"
 
 
+def uk_day_name(day):
+    """Return "Mon 9 Nov" for a date, or for a time from the database, which is in UTC."""
+    return day_name(to_uk(day) if isinstance(day, datetime) else day)
+
+
 def calendar_label(at, job, day):
     """Return what goes above a job on a Calendar day: its start time and how long it runs, or that it carries on."""
     start = to_uk(job.starts_at).date()
@@ -534,8 +539,9 @@ def calendar_page(request: Request, week: int = 0):
     days = [(day, [(calendar_label(at, job, day), job) for at, job in todays]) for day, todays in days]
     return page(
         request, "calendar.html", client=client, tab="calendar", days=days, week=week, today=today,
-        first=first, last=first + timedelta(days=6), day_name=day_name, week_range=week_range(first, first + timedelta(days=6)),
-        not_booked=[job for job in jobs if job.status in ("logged", "quoted") and not job.starts_at],
+        first=first, last=first + timedelta(days=6), day_name=uk_day_name, week_range=week_range(first, first + timedelta(days=6)),
+        not_booked=open_job_groups([job for job in jobs if job.status in JOB_GROUPS["open"][1]], today)[2],
+        when=when,
         booked_count=len({job.id for _, todays in days for _, job in todays}),
     )
 
@@ -584,7 +590,8 @@ def pretty_phone(phone):
 templates.env.filters["phone"] = pretty_phone
 # How an address looks on a page: all of it, or the first line and the postcode.
 templates.env.filters["tidy_shown"] = lambda address: ", ".join(shown_address(address))
-templates.env.filters["short_address"] = short_address
+# \u00a0 is a space that a line can't break at, so a postcode is never split in two.
+templates.env.filters["short_address"] = lambda address: re.sub(r" (?=\d[A-Z]{2}$)", "\u00a0", short_address(address))
 
 
 @router.get("/customers/{customer_id}", response_class=HTMLResponse)
@@ -1149,7 +1156,7 @@ JOB_GROUPS = {
 
 @router.get("/jobs", response_class=HTMLResponse)
 def jobs_page(request: Request, show: str = "open"):
-    """Every job, newest first: open ones, finished ones, or cancelled ones."""
+    """Every job: open ones in groups by what to do next, or the finished or cancelled ones, newest first."""
     client = logged_in_client(request)
     if client is None:
         return logged_out(request)
@@ -1157,10 +1164,33 @@ def jobs_page(request: Request, show: str = "open"):
     every_job = list(reversed(everything_for(client.id)["jobs"]))
     jobs = [job for job in every_job if job.status in JOB_GROUPS[show][1]]
     counts = {key: sum(1 for job in every_job if job.status in statuses) for key, (_, statuses) in JOB_GROUPS.items()}
+    if show == "open":
+        needs_finishing, coming_up, not_booked = open_job_groups(jobs, uk_now(now_utc()).date())
+        # Each as (its place on the page, title, a line about it, which buttons its jobs get, the jobs).
+        sections = [
+            ("needs-finishing", "Needs finishing", "The day they were booked for has gone.", "finish", needs_finishing),
+            ("coming-up", "Coming up", "", "", coming_up),
+            ("not-booked", "Not booked yet", "", "book", not_booked),
+        ]
+    else:
+        sections = [("", "", "", "", jobs)]
     return page(
         request, "jobs.html", client=client, tab="calendar", jobs=jobs, show=show, groups=JOB_GROUPS, counts=counts,
-        when=when, day_name=lambda moment: day_name(to_uk(moment)),
+        sections=sections, to_invoice=invoices_to_make(client) if show == "open" else {},
+        when=when, day_name=uk_day_name,
     )
+
+
+def invoices_to_make(client):
+    """Return what each job's Create invoice button needs, by job ID, for jobs with a final quote and no invoice yet."""
+    customer_ids = {database.name_key(customer["name"]): customer["id"] for customer in customers_for(client.id)}
+    ready = {}
+    # Reversed, so if a job has two, the one that comes first in the list wins.
+    for quote in reversed(database.quotes_to_invoice(client.id)):
+        customer_id = customer_ids.get(database.name_key(quote.customer_name))
+        if quote.job_id and customer_id:
+            ready[quote.job_id] = {"customer_id": customer_id, "quote": quote.number, "amount": money(left_to_pay(quote))}
+    return ready
 
 
 @router.get("/jobs/{number}", response_class=HTMLResponse)

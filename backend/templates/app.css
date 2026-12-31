@@ -363,6 +363,11 @@ input[type=search] { margin-bottom: var(--s3); }
 .filters.tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); }
 .filters.tabs a { padding: 0 8px; }
 
+/* One row that slides sideways on a small phone, instead of wrapping onto a second */
+.filters.slide { flex-wrap: nowrap; gap: 6px; margin-inline: calc(-1 * var(--s4)); padding: 2px var(--s4); overflow-x: auto; scrollbar-width: none; }
+.filters.slide::-webkit-scrollbar { display: none; }
+.filters.slide a { flex: none; padding: 0 12px; white-space: nowrap; }
+
 /* Parts of a page that fold away, with a short preview when closed */
 details.fold { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); margin-bottom: var(--s3); }
 details.fold > summary { display: flex; align-items: center; gap: var(--s3); min-height: 56px; padding: var(--s3) var(--s4); cursor: pointer;
@@ -411,53 +416,96 @@ body.app .today-main > h2:first-child, body.app .today-side > h2:first-child { m
   .today-main, .today-side { min-width: 0; }
 }
 
-/* The Calendar: a list of days on phones, seven columns on computers */
-.week-nav { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; margin-bottom: var(--s4); }
-.week-nav .btn { width: auto; }
-/* The dates go first: a line of their own on phones, then Previous, This week and Next under them */
-.week-nav .range { flex: 1 1 100%; order: -1; min-width: 0; }
-.week-nav .btn.small { flex: 1; min-height: var(--tap); }
-@media (min-width: 768px) { .week-nav .range { flex: 1 1 auto; } .week-nav .btn.small { flex: none; } }
+/* Jobs: Week or All jobs, beside the heading */
+.jobs-head { align-items: center; }
+.jobs-head .btn { order: 3; }
+.switch { display: inline-flex; gap: 2px; padding: 3px; margin-left: auto; border-radius: 12px; background: var(--line); }
+.switch a { display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 var(--s4); border-radius: 9px; color: var(--text);
+  text-decoration: none; font-size: .9375rem; font-weight: 600; white-space: nowrap; }
+.switch a[aria-current="page"] { background: #fff; color: var(--accent-strong); box-shadow: var(--shadow); }
+@media (min-width: 1024px) { .jobs-head .switch { margin: 0 auto 0 var(--s3); } }
+
+/* The week: a list of days on phones, seven columns on computers */
+.week-nav { display: flex; gap: var(--s2); align-items: center; margin-bottom: var(--s3); }
+.week-nav .btn { width: auto; flex: none; }
+.week-nav .btn.small { min-height: var(--tap); }
+.week-nav .range { flex: 1; min-width: 0; text-align: center; line-height: 1.3; }
 .week-nav .range strong { display: block; }
 .week-nav .range span { color: var(--muted); font-size: .875rem; }
-.week-nav .arrow { width: var(--tap); padding: 0; flex: none; }
+.week-nav .arrow { width: var(--tap); padding: 0; }
 .week { display: grid; gap: var(--s2); margin-bottom: var(--s4); }
-.cal-day { border-radius: var(--radius); border: 1px solid var(--line); background: var(--soft); }
-.cal-day.booked { background: var(--accent-soft); border-color: #F8DCC6; }
-.cal-day.today { box-shadow: inset 0 0 0 2px var(--accent); }
-.cal-day-head { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s2) var(--s2) var(--s4); }
-.cal-day-head .date { flex: 1; font-weight: 700; }
-.cal-day-head .date small { font-weight: 600; color: var(--muted); font-size: .8125rem; margin-left: 6px; }
-.cal-day.today .cal-day-head .date small { color: var(--accent-strong); }
+.cal-day { border-radius: var(--radius); border: 1px solid var(--line); background: #fff; }
+.cal-day.today { background: var(--accent-soft); border-color: var(--accent-line); }
+.cal-day .date { font-weight: 700; white-space: nowrap; }
+.cal-day .now { color: var(--accent-strong); font-size: .8125rem; font-weight: 700; }
+.cal-day .how-many { margin-left: auto; color: var(--muted); font-size: .875rem; }
+.cal-day-head { display: flex; align-items: center; gap: var(--s2); padding-left: var(--s4); }
 .cal-add { display: inline-flex; align-items: center; justify-content: center; width: var(--tap); height: var(--tap); border-radius: 10px;
   color: var(--accent-strong); text-decoration: none; }
-.cal-add:hover { background: rgba(255, 255, 255, .7); }
-.cal-free { display: flex; align-items: center; gap: var(--s2); min-height: var(--tap); margin: 0 var(--s2) var(--s2); padding: 0 var(--s3);
-  border-radius: 10px; border: 1px dashed var(--line-strong); color: var(--muted); text-decoration: none; font-size: .9375rem; }
-.cal-free:hover { background: #fff; color: var(--text); }
-.cal-free .free-word { font-weight: 600; }
-.cal-free .free-add { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; color: var(--accent-strong); font-size: .875rem; font-weight: 600; }
-.cal-job .badge { margin-top: var(--s1); }
+.cal-add:hover { background: var(--soft); }
+/* A day with nothing on is one slim row, and all of it starts a job for that day */
+.cal-day.free { display: flex; align-items: center; gap: var(--s2); min-height: var(--tap); padding: 0 var(--s3) 0 var(--s4); color: var(--text);
+  text-decoration: none; }
+.cal-day.free .date { font-weight: 600; }
+.cal-day.free .free-word { margin-left: auto; color: var(--muted); font-size: .875rem; }
+.cal-day.free .icon { color: var(--accent-strong); }
+.cal-day.free:hover { border-color: var(--line-strong); }
 .cal-jobs { display: grid; gap: var(--s2); padding: 0 var(--s2) var(--s2); }
-.cal-job { display: block; padding: var(--s3); background: #fff; border: 1px solid var(--line); border-left: 3px solid var(--accent);
+.cal-job { display: block; padding: var(--s2) var(--s3) 10px; background: #fff; border: 1px solid var(--line); border-left: 4px solid var(--booked);
   border-radius: 10px; color: var(--text); text-decoration: none; }
-.cal-job:hover { border-color: var(--line-strong); border-left-color: var(--accent); }
-.cal-job .when { font-weight: 700; font-size: .875rem; color: var(--accent-strong); font-variant-numeric: tabular-nums; }
-.cal-job .who { display: block; font-weight: 700; }
+.cal-job:hover { border-color: var(--line-strong); border-left-color: inherit; }
+.cal-job.quoted { border-left-color: var(--awaiting); }
+.cal-job.logged { border-left-color: var(--line-strong); }
+.cal-job.done, .cal-job.invoiced, .cal-job.paid { border-left-color: var(--paid); }
+.cal-job .top { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
+.cal-job .when { font-weight: 700; font-size: .9375rem; font-variant-numeric: tabular-nums; }
+.cal-job .who { display: block; color: var(--text); font-size: 1rem; font-weight: 700; }
 .cal-job .what { display: block; }
 .cal-job .addr { display: block; font-size: .875rem; color: var(--muted); }
-.cal-job.done { border-left-color: var(--paid); }
 @media (min-width: 1024px) {
+  .week-nav .range { flex: none; order: -1; margin-right: auto; text-align: left; }
   .week { grid-template-columns: repeat(7, minmax(0, 1fr)); align-items: stretch; }
-  .cal-day { display: flex; flex-direction: column; min-height: 220px; }
-  .cal-day-head { padding: var(--s2) var(--s1) var(--s2) var(--s3); }
-  .cal-day-head .date small { display: block; margin: 0; }
-  .cal-day-head .dow { display: block; font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-  .cal-day.today .cal-day-head .dow { color: var(--accent-strong); }
-  .cal-free { flex: 1; flex-direction: column; justify-content: center; text-align: center; margin: 0 var(--s1) var(--s1); padding: var(--s2); }
-  .cal-free .free-add { margin: 0; font-size: .8125rem; }
-  .cal-jobs { padding: 0 var(--s1) var(--s1); }
+  .cal-day { min-height: 200px; }
+  .cal-day-head { position: relative; flex-wrap: wrap; gap: 0 var(--s2); padding: var(--s2) var(--s1) var(--s1) var(--s3); }
+  .cal-add { position: absolute; top: var(--s1); right: 2px; }
+  .cal-day .dow { display: block; font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .cal-day-head .date { flex: 1 0 100%; }
+  .cal-day-head .how-many { margin: 0; font-size: .8125rem; }
+  .cal-day.free { flex-direction: column; align-items: flex-start; padding: var(--s3); }
+  .cal-day.free .free-word { margin: auto auto 0; }
+  .cal-day.free .icon { margin: 0 auto auto; }
+  .cal-jobs { padding: var(--s1); }
   .cal-job { padding: var(--s2); font-size: .875rem; }
+  .cal-job .top { flex-direction: column-reverse; align-items: flex-start; gap: var(--s1); }
+  .cal-job .who { font-size: .9375rem; }
+}
+
+/* A job in a list: the words open it, with any buttons underneath */
+.job-rows { padding-block: 0; }
+.job-row { padding: var(--s3) 0; border-top: 1px solid var(--line); }
+.job-row:first-child { border-top: 0; }
+.job-row .open { display: block; color: var(--text); text-decoration: none; }
+.job-row .open:hover strong { text-decoration: underline; }
+.job-row .top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s3); }
+.job-row .top strong { min-width: 0; overflow-wrap: anywhere; }
+.job-row .what { display: block; }
+.job-row .where { display: block; margin-top: 0; font-size: .875rem; }
+.job-row .acts { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s2); }
+.job-row .acts form { margin: 0; }
+.job-row .acts .btn, .job-row .acts button { min-height: var(--tap); padding-inline: 12px; }
+/* One button goes beside the job, not under it */
+.job-row.book { display: flex; align-items: center; gap: var(--s3); }
+.job-row.book .open { flex: 1; min-width: 0; }
+.job-row.book .top { justify-content: flex-start; flex-wrap: wrap; gap: 2px var(--s2); }
+.job-row.book .acts { flex: none; margin: 0; }
+@media (max-width: 480px) { .job-row .acts { gap: 6px; } .job-row .acts .icon { display: none; } .job-row .acts .btn, .job-row .acts button { padding-inline: 9px; } }
+.job-group > .hint { margin: calc(-1 * var(--s1)) 0 var(--s2); }
+body.app .job-group:first-child h2 { margin-top: var(--s3); }
+@media (min-width: 768px) {
+  .job-row { display: flex; align-items: center; gap: var(--s4); }
+  .job-row .open { flex: 1; min-width: 0; }
+  .job-row .top { justify-content: flex-start; align-items: center; }
+  .job-row .acts { flex: none; margin: 0; }
 }
 
 /* Money: invoices as cards on phones, a table on computers */

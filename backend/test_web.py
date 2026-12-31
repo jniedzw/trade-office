@@ -1723,16 +1723,16 @@ def test_the_calendar_shows_this_week_with_free_days(monkeypatch, tmp_path):
 
     today = diary.uk_now(database.now_utc()).date()
     last = today + timedelta(days=6)
-    assert f'<span class="dow">{today:%a}</span> {today.day} {today:%b}<small>Today</small>' in text
+    assert f'<span class="dow">{today:%a}</span> {today.day} {today:%b}</span>' in text
     assert '<span class="who">Mrs Jones</span>' in text and "Leaking radiator" in text and "12 Test Road" in text
     assert '<span class="when">9am</span>' in text
     # Seven days from today, with the empty ones marked free. Tapping a free day starts a job on it.
-    assert text.count('<section class="cal-day') == 7 and text.count(">Free<") == 6
+    assert text.count('class="cal-day ') == 7 and text.count(">Free<") == 6
     assert text.count('<section class="cal-day booked today"') == 1
     assert f'href="/new/job?day={(today + timedelta(days=1)).isoformat()}"' in text
-    assert "The next 7 days · 1 job" in text and f"{last.day} {last:%b %Y}</strong>" in text
+    assert "<span>1 job</span>" in text and f"{last.day} {last:%b %Y}</strong>" in text
     # A logged job with no day yet is listed to book in.
-    assert "Not booked yet" in text and "Mr Green: New tap" in text
+    assert "<strong>Mr Green</strong>" in text.split("Not booked yet")[1] and 'href="/jobs/2#book"' in text
     assert 'href="/calendar" aria-current="page"' in text
 
 
@@ -1749,7 +1749,7 @@ def test_the_calendar_moves_a_week_at_a_time(monkeypatch, tmp_path):
     next_week = client.get("/calendar?week=1", headers=cookie).text
 
     assert "Bathroom refit" not in this_week.split("Not booked yet")[0]
-    assert "1 week ahead · 1 job" in next_week
+    assert "1 job · 1 week ahead" in next_week
     # A job over three days shows on each of them: when it starts, then that it carries on.
     assert next_week.count("Bathroom refit") == 3
     assert f"8am · until {diary.day_name(start + timedelta(days=2))}" in next_week
@@ -1757,6 +1757,39 @@ def test_the_calendar_moves_a_week_at_a_time(monkeypatch, tmp_path):
     assert 'href="/calendar?week=2"' in next_week and 'href="/calendar"' in next_week
     # Silly numbers in the address are kept to a year either way.
     assert client.get("/calendar?week=99999", headers=cookie).status_code == 200
+
+
+def test_all_jobs_groups_open_ones_by_what_to_do_next(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    today = diary.uk_now(database.now_utc())
+    for name, days in [("Mrs Late", -1), ("Mr Invoice", -2), ("Mrs Soon", 1), ("Mr Waiting", None)]:
+        job_id = database.save_job(1, name, "New tap", "+447700900123", "4 test lane\nliverpool\nl17 4aa")
+        if days is not None:
+            database.book_job(job_id, today + timedelta(days=days))
+        if name == "Mr Invoice":
+            quote_id = database.save_quote(1, name, "New tap", "NT", 9000)
+            database.link_quote_to_job(quote_id, job_id)
+            database.finish_quote(1, quote_id)
+    cookie = as_cookie(log_in())
+
+    text = client.get("/jobs", headers=cookie).text
+
+    page = text[text.index('id="job-list"'):]
+    late, rest = page[page.index('id="needs-finishing"'):].split('id="coming-up"')
+    coming_up, not_booked = rest.split('id="not-booked"')
+    assert late.index("Mr Invoice") < late.index("Mrs Late")  # booked for the earlier day
+    assert late.count("Mark as done</button>") == 2 and 'action="/jobs/1/done"' in late and 'href="/jobs/1#book"' in late
+    # Only a job with a finished quote and no invoice can have one made.
+    assert late.count("Create invoice</button>") == 1 and "/quotes/1/invoice" in late and "£90.00" in late
+    assert "Mrs Soon" in coming_up and "</button>" not in coming_up
+    assert "Mr Waiting" in not_booked and 'href="/jobs/4#book"' in not_booked
+    # The address is tidied where it shows, and what they typed is still there to search.
+    assert "4 Test Lane, L17\u00a04AA" in late and "4 test lane\nliverpool\nl17 4aa" in late
+    # The link those buttons use opens the part of the job's page with the date in it.
+    assert '<details class="fold" id="book">' in client.get("/jobs/1", headers=cookie).text
+
+    done = client.post("/jobs/1/done", data={"back": "/jobs"}, headers=cookie)
+    assert "J1 marked done." in done.text and "Undo" in done.text
 
 
 def test_the_calendar_needs_logging_in(monkeypatch, tmp_path):
