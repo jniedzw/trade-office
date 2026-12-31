@@ -31,19 +31,20 @@
   {% block nav %}{% if client %}
   <nav class="appnav" aria-label="Main">
     <div class="side-top"><span class="wordmark">Ask <span>Jack</span></span><span class="business">{{ client.business_name }}</span></div>
-    <details class="quick">
+    {# Not on Settings on a phone: there's nothing to add there. #}
+    <details class="quick{% if tab == "settings" %} not-on-phone{% endif %}">
       <summary class="fab" aria-label="Add something new">{{ icon("plus") }}<span class="fab-label">New</span></summary>
       <div class="quick-backdrop" data-close></div>
       <div class="quick-sheet">
         <h2>Add something new</h2>
         <a href="/new/job"><span class="icon-box">{{ icon("job") }}</span>
           <span><strong>New job</strong><span class="what">Log a job, and book it in if you know the day</span></span></a>
+        <a href="/new/quote"><span class="icon-box">{{ icon("quote") }}</span>
+          <span><strong>New quote</strong><span class="what">Price a job, then add the costs</span></span></a>
+        <a href="/new/invoice"><span class="icon-box">{{ icon("invoice") }}</span>
+          <span><strong>New invoice</strong><span class="what">From a quote that's ready</span></span></a>
         <a href="/new/job?new=customer"><span class="icon-box">{{ icon("user-plus") }}</span>
           <span><strong>New customer</strong><span class="what">Add them with their first job</span></span></a>
-        <a href="/new/quote"><span class="icon-box">{{ icon("quote") }}</span>
-          <span><strong>Create quote</strong><span class="what">Price a job, then add the costs</span></span></a>
-        <a href="/new/invoice"><span class="icon-box">{{ icon("invoice") }}</span>
-          <span><strong>Create invoice</strong><span class="what">From a quote that's ready</span></span></a>
       </div>
     </details>
     <ul>
@@ -87,17 +88,6 @@
         if (event.key !== "Escape") return;
         for (const menu of document.querySelectorAll("details.menu[open], details.quick[open]")) menu.open = false;
       });
-      // On phones the top bar and tabs slide away when scrolling down, and come back when scrolling up.
-      if (document.body.classList.contains("app")) {
-        let lastY = window.scrollY;
-        window.addEventListener("scroll", () => {
-          const y = window.scrollY;
-          if (Math.abs(y - lastY) < 8) return;
-          const down = y > lastY && y > 120 && !(quick && quick.open);
-          document.body.classList.toggle("nav-hidden", down);
-          lastY = y;
-        }, { passive: true });
-      }
       // A link to a folded part, like /admin#add-client, opens it.
       const openPart = (id) => {
         const part = id && document.getElementById(id);

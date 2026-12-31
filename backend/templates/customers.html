@@ -8,7 +8,7 @@
     <h1>Customers</h1>
     {% if customers %}<p class="sub" id="shown">{{ customers | length }} customer{{ "s" if customers | length != 1 }}</p>{% endif %}
   </div>
-  <a class="btn" href="/new/job?new=customer">{{ icon("user-plus") }}New customer</a>
+  <a class="btn desk-only" href="/new/job?new=customer">{{ icon("user-plus") }}New customer</a>
 </div>
 
 {% if customers %}
