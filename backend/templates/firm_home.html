@@ -15,6 +15,7 @@
   <h1>Your clients</h1>
   {% if trades or clients %}<p class="sub">{% if look %}{{ look }} of {{ (trades + clients) | length }} to look at, at the top of each list{% else %}All {{ (trades + clients) | length }} up to date{% endif %}</p>{% endif %}
 </div></div>
+{% if leaves %}<div class="problem" role="status"><strong>You're leaving Ask Jack.</strong> Download what you need by {{ leaves.day }} {{ leaves.strftime("%B %Y") }}. We'll delete everything after that. Changed your mind? Email <a href="mailto:hello@askjack.uk">hello@askjack.uk</a>.</div>{% endif %}
 <div class="firm-bar">
   {% include "firm_period.html" %}
   {% if trades or clients %}<a class="btn light auto" href="/firm/everyone.zip?period={{ chosen.key }}" aria-label="Download everyone">{{ icon("download") }}<span class="wide-only">Download everyone</span></a>{% endif %}
@@ -53,7 +54,7 @@
 {% elif seats %}
 <p class="muted">You've used all {{ seats }}. {{ "Choose a package below to add more." if packages else "Move to a bigger package below to add more." }}</p>
 {% endif %}
-{% if packages %}
+{% if packages and not leaves %}
 <h2 id="packages">{{ "Room for more clients" if seats else "Packages" }}</h2>
 <div class="card flush">
   {% for option, link in packages %}

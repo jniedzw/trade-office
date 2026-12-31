@@ -13,6 +13,7 @@ from twilio.twiml.voice_response import VoiceResponse
 import admin
 import accountant_page
 import firm_chat
+import firm_enquiry
 import firm_page
 import firms
 import request_page
@@ -110,6 +111,11 @@ async def lifespan(app):
     scheduler.add_job(ask_about_yearly, "interval", hours=1)
     # Accountants' clients who've gone quiet: twice at most, and only in the daytime.
     scheduler.add_job(firm_chat.send_receipt_reminders, "interval", hours=1)
+    # An accountant who left 30 days ago: remind James to delete them, as the terms promise.
+    scheduler.add_job(
+        stripe_webhooks.remind_to_delete_firms, "cron", hour=9,
+        timezone="Europe/London", misfire_grace_time=3600,
+    )
     # 9am UK time on the 1st: last month's round-up.
     scheduler.add_job(
         send_monthly_summaries, "cron", day=1, hour=9,
@@ -137,6 +143,7 @@ app.include_router(admin.router)
 app.include_router(setup_form.router)
 # Stripe tells the app about plan switches, cancellations and failed payments (signed, see stripe_webhooks.py).
 app.include_router(stripe_webhooks.router)
+app.include_router(firm_enquiry.router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["https://askjack.uk", "https://www.askjack.uk", "http://localhost:3005"],

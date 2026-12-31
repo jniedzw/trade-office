@@ -346,6 +346,18 @@ class Firm(SQLModel, table=True):
     stripe_subscription: str = ""
     # When they agreed to the terms, which they do the first time they log in.
     terms_agreed_at: datetime | None = None
+    # When James marked them as leaving. They get 30 days to download, then he deletes them.
+    leaving_at: datetime | None = None
+    time: datetime = Field(default_factory=now_utc)
+
+
+class FirmEnquiry(SQLModel, table=True):
+    """An accountant who filled in the form on askjack.uk to try Ask Jack. James adds them, or not."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    firm_name: str
+    contact_name: str
+    mobile: str = Field(unique=True, index=True)
     time: datetime = Field(default_factory=now_utc)
 
 

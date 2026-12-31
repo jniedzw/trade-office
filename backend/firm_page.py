@@ -169,12 +169,13 @@ def trade_row(client, period):
     }
 
 
-def client_row(client, period, covered):
+def client_row(client, period, covered, stopped=False):
     everything = firms.receipts_of(client.id)
     receipts = [r for r in everything if period.start <= r.spent_on < period.end]
     status, colour, needs_you = firms.client_status(client, receipts, sum(bool(r.check) for r in everything))
     if client.status != "left" and not covered:
-        status, colour, needs_you = "Over your limit", "overdue", True
+        # When the whole firm is leaving, everyone has stopped, so there's nothing to put right.
+        status, colour, needs_you = ("Stopped", "draft", False) if stopped else ("Over your limit", "overdue", True)
     return {
         "name": client.name, "path": f"/firm/clients/{client.id}", "status": status, "colour": colour, "needs_you": needs_you,
         "line": f"{expenses.plural(len(receipts), 'receipt')}, {money(sum(r.total_pence or 0 for r in receipts))}" if receipts else "",
@@ -197,12 +198,12 @@ def home(request: Request, period: str = ""):
     dates = periods_for(period)
     trades = [trade_row(client, dates["chosen"]) for client in firms.trades_of(firm.id)]
     people = firms.clients_of(firm.id)
-    clients = [client_row(client, dates["chosen"], firms.covered(client)) for client in people]
+    clients = [client_row(client, dates["chosen"], firms.covered(client), bool(firm.leaving_at)) for client in people]
     # sort() keeps the order of equals, so each half stays in order of name.
     for rows in (trades, clients):
         rows.sort(key=lambda row: not row["needs_you"])
     return private(page(
-        request, "firm_home.html", firm=firm, trades=trades, clients=clients, connect=connect_link(firm),
+        request, "firm_home.html", firm=firm, leaves=firms.delete_on(firm), trades=trades, clients=clients, connect=connect_link(firm),
         seats=firms.seats(firm), used=len(firms.using_seats(people)),
         # Someone already paying changes package in Stripe. Another payment link would charge them twice.
         packages=[] if firm.stripe_subscription else [(package, billing.firm_pay_link(firm, package)) for package in billing.FIRM_PACKAGES],

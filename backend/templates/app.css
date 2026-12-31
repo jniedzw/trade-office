@@ -719,6 +719,12 @@ fieldset.choices legend { padding: 0; margin-bottom: 6px; font-size: .875rem; fo
 .needs .need > .icon { color: var(--muted); }
 .needs .need > .icon:first-child { color: var(--awaiting-text); }
 .needs .need.bad > .icon:first-child, .needs .need.bad strong { color: var(--overdue-text); }
+/* An accountant asking to try it, with its two buttons: under the words on a phone, beside them on a computer */
+.needs .enquiry { flex-wrap: wrap; }
+.needs .enquiry > span { flex-basis: 14rem; }
+.needs .enquiry .where { display: block; }
+.needs .enquiry form { display: flex; gap: var(--s2); margin: 0; }
+.needs .enquiry button { margin: 0; }
 .all-clear { display: flex; align-items: center; gap: var(--s3); font-weight: 600; color: var(--paid-text); }
 /* Every client: a card each, two across on bigger screens */
 .client-grid { display: grid; gap: var(--s3); margin-bottom: var(--s4); }

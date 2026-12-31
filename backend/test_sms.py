@@ -108,3 +108,34 @@ def test_wait_until_sent_stops_once_whatsapp_has_it(monkeypatch):
     sms.wait_until_sent("SM1")
 
     assert len(checks) == 3
+
+
+def test_delete_media_deletes_just_that_photo(monkeypatch):
+    deleted = []
+
+    class Media:
+        def __init__(self, message, sid):
+            self.path = (message, sid)
+
+        def delete(self):
+            deleted.append(self.path)
+            return True
+
+    class Message:
+        def __init__(self, sid):
+            self.media = lambda media_sid: Media(sid, media_sid)
+
+    monkeypatch.setattr(sms, "client", type("Twilio", (), {"messages": staticmethod(Message)}))
+    message, media = "MM" + "a" * 32, "ME" + "b" * 32
+    base = "https://api.twilio.com/2010-04-01/Accounts/AC1/Messages/"
+    assert sms.delete_media(f"{base}{message}/Media/{media}") is True
+    assert deleted == [(message, media)]
+    # Anything that isn't one of Twilio's photo addresses is left alone.
+    assert sms.delete_media("https://example.test/photo") is False
+    assert sms.delete_media(f"{base}{message}") is False
+    assert len(deleted) == 1
+
+
+def test_delete_media_never_stops_the_reply(monkeypatch):
+    monkeypatch.setattr(sms, "client", None)
+    assert sms.delete_media(f"https://api.twilio.com/Messages/MM{'a' * 32}/Media/ME{'b' * 32}") is False

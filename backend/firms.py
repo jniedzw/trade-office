@@ -11,11 +11,13 @@ import secrets
 from datetime import timedelta
 
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, delete, select, update
 
 import database
 from database import as_utc, hash_token
-from models import Client, Firm, FirmClient, FirmLogin, FirmReceipt, FirmTrade
+from diary import to_uk
+from models import Client, Firm, FirmClient, FirmEnquiry, FirmLogin, FirmReceipt, FirmTrade
 from plans import plan_includes
 
 # No letters or numbers that look alike, since people read these out and type them.
@@ -32,6 +34,8 @@ SESSION_LASTS = timedelta(days=7)
 
 # With nothing sent for this long, someone counts as behind.
 QUIET_AFTER = timedelta(days=30)
+# The terms give a firm that stops this long to download what it needs, then we delete it.
+LEAVING_DAYS = 30
 # Someone who taps an invite and never answers: their mobile is forgotten after this.
 YES_WAITS = timedelta(days=1)
 
@@ -111,6 +115,47 @@ def delete_firm(firm_id):
         for model in (FirmClient, FirmTrade, FirmLogin):
             session.exec(delete(model).where(model.firm_id == firm_id))
         session.exec(delete(Firm).where(Firm.id == firm_id))
+        session.commit()
+
+
+def delete_on(firm):
+    """Return the UK day a firm that's leaving should be deleted, or None if it's staying."""
+    return to_uk(firm.leaving_at).date() + timedelta(days=LEAVING_DAYS) if firm.leaving_at else None
+
+
+def due_to_go(today):
+    """Return the firms that left long enough ago to be deleted."""
+    return [firm for firm in all_firms() if firm.leaving_at and delete_on(firm) <= today]
+
+
+# Accountants who asked to try it, from the form on askjack.uk
+
+
+def add_enquiry(firm_name, contact_name, mobile):
+    """Save someone who'd like to try Ask Jack. Return False if they've already asked, or already have a login."""
+    if firm_by_mobile(mobile):
+        return False
+    try:
+        _save(FirmEnquiry(firm_name=firm_name, contact_name=contact_name, mobile=mobile, time=database.now_utc()))
+        return True
+    except IntegrityError:
+        return False  # They pressed Send twice.
+
+
+def enquiries():
+    """Return everyone waiting to hear back, the longest wait first."""
+    with Session(database.engine) as session:
+        return session.exec(select(FirmEnquiry).order_by(FirmEnquiry.time)).all()
+
+
+def get_enquiry(enquiry_id):
+    with Session(database.engine) as session:
+        return session.get(FirmEnquiry, enquiry_id)
+
+
+def delete_enquiry(enquiry_id):
+    with Session(database.engine) as session:
+        session.exec(delete(FirmEnquiry).where(FirmEnquiry.id == enquiry_id))
         session.commit()
 
 
@@ -238,8 +283,8 @@ def trade_of(firm_id, client_id):
 
 
 def seats(firm):
-    """How many clients this firm can have."""
-    return firm.free_seats + firm.paid_seats
+    """How many clients this firm can have. None once they're leaving, so nothing more is sent to them."""
+    return 0 if firm.leaving_at else firm.free_seats + firm.paid_seats
 
 
 def clients_of(firm_id):
@@ -271,6 +316,8 @@ def firm_status(firm, counts):
     """Return how far a firm has got, as (words, badge colour). counts come from numbers()."""
     if not firm.active:
         return "Paused", "awaiting"
+    if firm.leaving_at:
+        return "Leaving", "awaiting"
     if not firm.terms_agreed_at:
         return "Not started yet", "draft"
     if not counts["used"] and not counts["trades"]:

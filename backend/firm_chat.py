@@ -18,7 +18,7 @@ from diary import uk_now
 from followups import daytime
 from photos import clean_photo
 from quotes import money
-from sms import download_media, send_template
+from sms import delete_media, download_media, send_template
 
 PHOTO_TYPES = {"image/jpeg", "image/png", "image/webp"}
 YES = {"YES", "Y", "YEP", "YEAH", "YUP", "OK", "OKAY", "SURE", "AGREE", "I AGREE"}
@@ -56,7 +56,20 @@ def invite_code(body):
 
 
 def reply_for(mobile, body="", media=()):
-    """Return Jack's answer to a mobile that isn't an Ask Jack client's, or None if no firm knows them either."""
+    """Return Jack's answer to a mobile that isn't an Ask Jack client's, or None if no firm knows them either.
+
+    Our copy of a receipt is the only one we keep: Twilio's goes as soon as it's been dealt with, so when
+    an accountant deletes a receipt, it's really gone. If this fails before then, Twilio still has it.
+    """
+    reply = answer_for(mobile, body, media)
+    # A list, not a generator, so one that won't delete doesn't stop the others being tried.
+    if reply is not None and media and not all([delete_media(link) for link, _ in media]):
+        note_problem(None, "Twilio kept its copy of a receipt photo. It goes after 12 months, like other messages.")
+    return reply
+
+
+def answer_for(mobile, body, media):
+    """Work out who this is, and answer them."""
     code = invite_code(body)
     if code:
         return join(mobile, code)

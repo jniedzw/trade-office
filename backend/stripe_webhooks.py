@@ -31,7 +31,8 @@ import billing
 import firms
 import settings
 from alerts import note_problem, try_send
-from database import client_by_subscription, set_active, set_plan, setup_form_exists, setup_form_for_payment
+from database import client_by_subscription, now_utc, set_active, set_plan, setup_form_exists, setup_form_for_payment
+from diary import uk_now
 from plans import PLANS
 
 router = APIRouter()
@@ -112,7 +113,8 @@ def firm_paid(reference, subscription, paid_for):
                    "Cancel one in Stripe.", problem=True)
         return
     count = billing.firm_clients_paid_for(paid_for)
-    firms.change_firm(firm.id, stripe_subscription=subscription, paid_seats=count or 0)
+    # Paying means they've changed their mind, if they were leaving.
+    firms.change_firm(firm.id, stripe_subscription=subscription, paid_seats=count or 0, leaving_at=None)
     if count is None:
         tell_james(f"{firm.name} paid, but I couldn't read how many clients for ({subscription}). "
                    "Give them that many free clients in admin for now.", problem=True)
@@ -134,6 +136,14 @@ def firm_subscription_updated(firm, subscription, before):
                        problem=True)
         else:
             tell_james(f"{firm.name} changed their mind and isn't cancelling any more.")
+
+
+def remind_to_delete_firms():
+    """Tell James about any accountant who left 30 days ago, that day and every week until they're deleted."""
+    today = uk_now(now_utc()).date()
+    for firm in firms.due_to_go(today):
+        if (today - firms.delete_on(firm)).days % 7 == 0:
+            tell_james(f"{firm.name} left 30 days ago, and our terms say we delete them now. It's on their page in admin.", problem=True)
 
 
 def subscription_updated(subscription, before):
@@ -170,7 +180,8 @@ def subscription_deleted(subscription, before):
     if firm is not None:
         # They can still log in, to download what they have and see connected tradespeople.
         firms.change_firm(firm.id, stripe_subscription="", paid_seats=0)
-        tell_james(f"{firm.name}'s subscription has ended, so their clients can't send receipts any more.", problem=True)
+        tell_james(f"{firm.name}'s subscription has ended, so they only have their free clients now. "
+                   "If they're leaving for good, tap They're leaving on their page in admin.", problem=True)
         return
     client = client_by_subscription(subscription.get("id"))
     if client is None:

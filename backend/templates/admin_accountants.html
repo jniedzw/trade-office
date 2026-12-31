@@ -19,6 +19,23 @@
 {% if error %}<div class="problem" role="alert">{{ error }}</div>
 {{ add_form() }}{% endif %}
 
+{% if due or enquiries %}
+<h2>Needs you</h2>
+<div class="card flush needs">
+  {% for firm in due %}
+  <a class="need bad" href="/admin/accountants/{{ firm.id }}#delete">{{ icon("trash") }}<span><strong>Delete {{ firm.name }}.</strong> They left 30 days ago, and our terms say we delete them now.</span>{{ icon("chevron-right", 18) }}</a>
+  {% endfor %}
+  {% for asked in enquiries %}
+  <div class="need enquiry">{{ icon("building") }}<span><strong>{{ asked.firm_name }}</strong> would like to try it.<span class="where">{{ asked.contact_name }} · <a class="num" href="tel:{{ asked.mobile }}">{{ asked.mobile | phone }}</a></span></span>
+    <form method="post" action="/admin/accountants/enquiries/{{ asked.id }}">
+      <button type="submit" name="add" value="yes" class="auto">Add</button>
+      <button type="submit" name="add" value="no" class="light auto" aria-label="Take {{ asked.firm_name }} off the list">Remove</button>
+    </form></div>
+  {% endfor %}
+</div>
+{% if enquiries %}<p class="hint">Add gives them a login with 3 free clients, then shows you the message to send. Check who they are first.</p>{% endif %}
+{% endif %}
+
 {% if rows %}
 <div class="stat-grid">
   <div class="stat"><span class="label">{{ icon("building", 16) }}Accountants</span><span class="value">{{ rows | length }}</span>
