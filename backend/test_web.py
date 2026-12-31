@@ -428,15 +428,46 @@ def test_customer_cards_have_call_directions_history_and_new_job(monkeypatch, tm
     jones, smith = cards["Mrs Jones"], cards["Mr Smith"]
     number = customer_id()
 
-    assert "07700 900123" in jones and "12 Test Road, L18 2AB" in jones and "1 job</span>" in jones
+    assert "12 Test Road, L18\u00a02AB" in jones and "Not visited yet · 1 job</span>" in jones
     assert 'href="tel:+447700900123"' in jones and "query=12%20Test%20Road%2C%20L18%202AB" in jones
-    assert f'href="/customers/{number}" aria-label="History for Mrs Jones"' in jones
+    assert f'href="/customers/{number}#history" aria-label="History for Mrs Jones"' in jones
     assert f'href="/new/job?customer={number}"' in jones
     # Search finds them however the number or postcode is typed, so both ways are in what it searches.
     assert "+447700900123 07700 900123" in jones.split(">")[0]
-    # No phone or address, no Call or Directions, but History and New job are always there.
+    # No phone or address: Call and Directions are greyed out in their places, and don't do anything.
+    assert smith.count('<span class="off">') == 2 and '<span class="off">' not in jones
     assert "tel:" not in smith and "maps" not in smith and "History for Mr Smith" in smith
     assert 'href="/new/job?new=customer"' in text
+
+
+def test_a_customer_shows_what_they_owe_and_their_last_visit(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    now = database.now_utc()
+    for name, days in [("Mrs Late", -20), ("Mrs Soon", 3), ("Mr Off", -5)]:
+        job_id = database.save_job(1, name, "New tap", address="4 test lane\nengland\nl17 4aa")
+        database.book_job(job_id, now + timedelta(days=days))
+    database.cancel_job(job_id)
+    for days_ago in (30, 1):
+        quote_id = database.save_quote(1, "mrs late", "New tap", "NT", 9000)
+        age_invoice(database.save_invoice(1, quote_id, "4 test lane").id, days_ago)
+    paid = database.save_quote(1, "Mrs Late", "Old tap", "OT", 5000)
+    database.mark_paid(1, database.save_invoice(1, paid, "4 test lane").number)
+    cookie = as_cookie(log_in())
+
+    cards = {card.split("<strong>")[1].split("<")[0]: card for card in client.get("/customers", headers=cookie).text.split('<div class="cust"')[1:]}
+    late = next(card for name, card in cards.items() if name.lower() == "mrs late")
+    visited = web.short_date(diary.to_uk(now - timedelta(days=20)).date())
+
+    assert "Owes £180.00" in late and "badge overdue" in late and f"Last visit {visited}" in late
+    # A day still to come, or a cancelled job, isn't a visit.
+    assert "Not visited yet" in cards["Mrs Soon"] and "Owes" not in cards["Mrs Soon"] and "Not visited yet" in cards["Mr Off"]
+
+    number = late.split('href="/customers/')[1].split('"')[0]
+    text = client.get(f"/customers/{number}", headers=cookie).text
+    assert "Owes you" in text and "£90.00 of it is overdue" in text
+    assert "£50.00 so far" in text.split('id="payments"')[1]
+    # Tidied where it shows, but the box to change it has what they typed.
+    assert "4 Test Lane, L17 4AA" in text and "4 test lane\nengland\nl17 4aa</textarea>" in text
 
 
 def test_no_customers_yet(monkeypatch, tmp_path):

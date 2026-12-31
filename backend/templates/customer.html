@@ -4,6 +4,8 @@
 {# One customer: who they are and how to reach them at the top, then their jobs, quotes and
    invoices, then notes and contact details to change. On a computer the lists sit on the right. #}
 {% set address = (customer.address or "") | replace("\n", ", ") %}
+{% from "contact.html" import directions %}
+{% from "parts.html" import job_status %}
 {% set here = "/customers/" ~ customer.id %}
 {% set invoiced = customer.invoice_list | map(attribute="1.id") | list %}
 {% set open_jobs = customer.job_list | selectattr("status", "in", ["logged", "quoted", "booked"]) | list %}
@@ -18,23 +20,33 @@
 <div class="profile">
   <div class="card profile-head">
     <h1>{{ customer.name }}</h1>
-    <p class="sub">{{ customer.jobs }} job{{ "s" if customer.jobs != 1 }} · last seen {{ short_date(customer.last_seen) }}</p>
+    <p class="sub">{{ customer.jobs }} job{{ "s" if customer.jobs != 1 }} · {% if about.last_visit %}last visit {{ short_date(about.last_visit) }}{% else %}not visited yet{% endif %}</p>
     <ul class="contact-lines">
       <li>{{ icon("phone", 18) }}{% if customer.phone %}<a class="num" href="tel:{{ customer.phone }}">{{ customer.phone | phone }}</a>
-        {% else %}<a class="muted" href="#details" data-open>Add a phone number</a>{% endif %}</li>
-      <li>{{ icon("pin", 18) }}{% if address %}<span>{{ address }}</span>
-        {% else %}<a class="muted" href="#details" data-open>Add an address</a>{% endif %}</li>
+        {% else %}<a class="muted" href="#details">Add a phone number</a>{% endif %}</li>
+      <li>{{ icon("pin", 18) }}{% if address %}<span>{{ address | tidy_shown }}</span>
+        {% else %}<a class="muted" href="#details">Add an address</a>{% endif %}</li>
       {% if customer.notes %}<li>{{ icon("file", 18) }}<span>{{ customer.notes | truncate(140) }}</span></li>{% endif %}
     </ul>
     <div class="toolbar compact">
-      {% if customer.phone %}<a href="tel:{{ customer.phone }}">{{ icon("phone") }}Call</a>{% endif %}
-      {% if address %}<a href="https://www.google.com/maps/search/?api=1&query={{ address | urlencode }}">{{ icon("pin") }}Directions</a>{% endif %}
+      {% if customer.phone %}<a href="tel:{{ customer.phone }}">{{ icon("phone") }}Call</a>
+      {% else %}<span class="off">{{ icon("phone") }}Call</span>{% endif %}
+      {% if address %}<a href="{{ directions(address) }}">{{ icon("pin") }}Directions</a>
+      {% else %}<span class="off">{{ icon("pin") }}Directions</span>{% endif %}
       <a href="/new/job?customer={{ customer.id }}">{{ icon("job") }}New job</a>
       <a class="main" href="/new/quote?customer={{ customer.id }}">{{ icon("quote") }}New quote</a>
     </div>
   </div>
 
-  <div class="profile-lists">
+  <div class="profile-lists" id="history">
+    {% if about.owed_pence %}
+    <a class="card row-link balance{% if about.overdue %} late-balance{% endif %}" href="#invoices">{{ icon("alert" if about.overdue else "clock") }}
+      <span class="grow"><strong>Owes you <span class="num">{{ money(about.owed_pence) }}</span></strong>
+        <span class="where">{% if about.overdue_pence == about.owed_pence %}All of it is overdue{% elif about.overdue %}{{ money(about.overdue_pence) }} of it is overdue{% else %}Not due yet{% endif %}</span></span>{{ icon("chevron-right") }}</a>
+    {% elif customer.invoice_list %}
+    <div class="card quiet-row"><span class="muted">Nothing owed</span></div>
+    {% endif %}
+
     <details class="fold"{% if open_jobs %} open{% endif %}>
       <summary>{{ icon("job") }}Jobs <span class="peek">{% if open_jobs %}{{ open_jobs | length }} open{% elif customer.job_list %}all done or closed{% else %}none yet{% endif %}</span></summary>
       <div>
@@ -42,9 +54,7 @@
         <div class="item">
           <a class="title" href="/jobs/{{ job.number }}">{{ job.work }}</a>
           <div class="meta">
-            {% if job.status in ("done", "invoiced", "paid") %}<span class="badge paid">{{ icon("check", 14) }}{{ job.status | capitalize }}</span>
-            {% elif job.status == "booked" %}<span class="badge">{{ icon("calendar", 14) }}Booked</span>
-            {% else %}<span class="badge draft">{{ job.status | capitalize }}</span>{% endif %}
+            {{ job_status(job) }}
             {% if job.starts_at and job.status not in ("cancelled",) %}<span>{{ day_name(job.starts_at) }}</span>{% endif %}
           </div>
           {% if not job.done_at and job.status in ("logged", "quoted", "booked") %}
@@ -96,7 +106,7 @@
       </div>
     </details>
 
-    <details class="fold"{% if unpaid %} open{% endif %}>
+    <details class="fold" id="invoices"{% if unpaid %} open{% endif %}>
       <summary>{{ icon("invoice") }}Invoices <span class="peek">{% if unpaid %}{{ unpaid | length }} unpaid{% elif customer.invoice_list %}all paid{% else %}none yet{% endif %}</span></summary>
       <div>
         {% for invoice, quote in customer.invoice_list %}
@@ -107,8 +117,7 @@
           <div class="meta">
             {% if deposit_paid(quote) %}<span>After {{ money(deposit_paid(quote)) }} deposit</span>{% endif %}
             {% if invoice.paid_at %}<span class="badge paid">{{ icon("check", 14) }}Paid</span><span>{{ short_date(invoice.paid_at) }}</span>
-            {% elif invoice.id in late %}<span class="badge overdue">{{ icon("alert", 14) }}Overdue</span>
-              <span class="late">{{ late[invoice.id] }} day{{ "s" if late[invoice.id] != 1 }} overdue</span>
+            {% elif invoice.id in late %}<span class="badge overdue">{{ icon("alert", 14) }}{{ late[invoice.id] }} day{{ "s" if late[invoice.id] != 1 }} overdue</span>
             {% else %}<span class="badge awaiting">{{ icon("clock", 14) }}Not paid yet</span><span>Due {{ due(invoice) }}</span>{% endif %}
             {% if not invoice.paid_at %}<span>{% if invoice.sent_at %}Sent {{ day_name(invoice.sent_at) }}{% else %}Not sent yet{% endif %}</span>{% endif %}
           </div>
@@ -127,11 +136,26 @@
         {% endfor %}
       </div>
     </details>
+
+    {% if payments %}
+    <details class="fold" id="payments">
+      <summary>{{ icon("money") }}Payments <span class="peek">{{ money(payments | sum(attribute="pence")) }} so far</span></summary>
+      <div>
+        {% for payment in payments %}
+        <div class="item">
+          <span class="title">{{ payment.what }}</span>
+          <span class="amount num">{{ money(payment.pence) }}</span>
+          <div class="meta"><span class="badge paid">{{ icon("check", 14) }}Paid</span><span>{{ short_date(payment.at) }}</span></div>
+        </div>
+        {% endfor %}
+      </div>
+    </details>
+    {% endif %}
   </div>
 
   <div class="profile-about">
     <h2>About them</h2>
-    <details class="fold"{% if saved == "notes" %} open{% endif %}>
+    <details class="fold" id="notes-part"{% if saved == "notes" %} open{% endif %}>
       <summary>Notes <span class="peek">{{ customer.notes or "Gate codes, parking…" }}</span></summary>
       <form method="post" action="/customers/{{ customer.id }}/notes">
         <div class="field">
@@ -177,10 +201,4 @@
   </div>
 </details>
 
-<script>
-  // "Add a phone number" opens the Phone and address section it points to.
-  for (const link of document.querySelectorAll("[data-open]")) {
-    link.addEventListener("click", () => { document.getElementById("details").open = true; });
-  }
-</script>
 {% endblock %}

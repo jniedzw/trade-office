@@ -562,10 +562,51 @@ def customers(request: Request):
     client = logged_in_client(request)
     if client is None:
         return logged_out(request)
+    everyone = customers_for(client.id)
     return page(
-        request, "customers.html", client=client, customers=customers_for(client.id), tab="customers",
-        short_date=lambda moment: short_date(to_uk(moment)),
+        request, "customers.html", client=client, customers=everyone, tab="customers", money=money, short_date=short_date,
+        more=customer_extras(everyone, money_figures(client)),
     )
+
+
+def customer_extras(everyone, figures):
+    """Return what each customer owes and when they were last visited, by customer ID.
+
+    A visit is the day a job was finished, or the day it was booked for once that's come. This is
+    worked out for showing only: Jack's own "last seen" also counts quotes and enquiries.
+    """
+    today = uk_now(now_utc()).date()
+    visits, owed, overdue = {}, {}, {}
+    for job in figures["jobs"]:
+        moment = job.done_at or job.starts_at
+        if moment and job.status != "cancelled" and (day := to_uk(moment).date()) <= today:
+            key = database.name_key(job.customer_name)
+            visits[key] = max(day, visits.get(key, day))
+    for invoice in figures["unpaid"]:
+        key = database.name_key(invoice["customer_name"])
+        owed[key] = owed.get(key, 0) + invoice["owed_pence"]
+        if invoice["days_late"] > 0:
+            overdue[key] = overdue.get(key, 0) + invoice["owed_pence"]
+    extras = {}
+    for customer in everyone:
+        key = database.name_key(customer["name"])
+        extras[customer["id"]] = {
+            "last_visit": visits.get(key), "owed_pence": owed.get(key, 0),
+            "overdue": key in overdue, "overdue_pence": overdue.get(key, 0),
+        }
+    return extras
+
+
+def payments_from(customer):
+    """Return what this customer has paid, newest first: each deposit, then the rest when its invoice was paid."""
+    payments = [
+        {"what": invoice_label(invoice.number), "pence": left_to_pay(quote), "at": invoice.paid_at}
+        for invoice, quote in customer["invoice_list"] if invoice.paid_at
+    ] + [
+        {"what": f"Deposit, {quote.title}", "pence": quote.deposit_pence, "at": quote.deposit_paid_at}
+        for quote in customer["quote_list"] if quote.deposit_paid_at
+    ]
+    return sorted(payments, key=lambda payment: payment["at"], reverse=True)
 
 
 # Long enough for gate codes and parking, short enough to stay a note.
@@ -611,8 +652,9 @@ def customer_page(request: Request, customer_id: int, saved: str = "", problem: 
     return page(
         request, "customer.html", client=client, customer=customer, tab="customers",
         saved=saved, problem=problem, money=money, quote_label=quote_label, late=late,
+        about=customer_extras([customer], figures)[customer_id], payments=payments_from(customer),
         invoice_label=invoice_label, day_name=lambda moment: day_name(to_uk(moment)),
-        short_date=lambda moment: short_date(to_uk(moment)),
+        short_date=lambda day: short_date(to_uk(day) if isinstance(day, datetime) else day),
         due=lambda invoice: short_date(due_day(invoice.time, figures["days_to_pay"])),
     )
 

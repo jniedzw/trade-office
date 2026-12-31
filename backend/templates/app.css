@@ -337,6 +337,10 @@ input[type=search] { margin-bottom: var(--s3); }
 .search { position: relative; margin-bottom: var(--s3); }
 .search .icon { position: absolute; left: 12px; top: 12px; color: var(--muted); pointer-events: none; }
 .search input { padding-left: 40px; margin: 0; }
+/* A search box that stays at the top while the list scrolls under it */
+.search.stay { position: sticky; top: 0; z-index: 20; margin: 0 calc(-1 * var(--s4)) var(--s2); padding: calc(env(safe-area-inset-top) + var(--s2)) var(--s4) var(--s2);
+  background: var(--bg); }
+.search.stay .icon { left: calc(12px + var(--s4)); top: calc(env(safe-area-inset-top) + 12px + var(--s2)); }
 .check-row { display: flex; gap: var(--s3); align-items: flex-start; font-weight: 400; min-height: var(--tap); }
 .row { display: flex; gap: var(--s3); align-items: center; }
 .row input { flex: 1; }
@@ -543,18 +547,35 @@ body.app .job-group:first-child h2 { margin-top: var(--s3); }
 .cust-grid { display: grid; gap: var(--s3); }
 @media (min-width: 768px) { .cust-grid { grid-template-columns: 1fr 1fr; } }
 .cust { display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
-  box-shadow: var(--shadow); overflow: hidden; }
-.cust-main { display: block; flex: 1; padding: var(--s4); color: var(--text); text-decoration: none; transition: background-color var(--fast); }
+  box-shadow: var(--shadow); }
+.cust-main { display: block; flex: 1; border-radius: var(--radius) var(--radius) 0 0; padding: 10px var(--s4) var(--s2); color: var(--text); text-decoration: none; transition: background-color var(--fast); }
 .cust-main:hover { background: var(--soft); }
 .cust .name-line { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); }
 .cust .name-line strong { font-size: 1.0625rem; }
 .cust .meta { font-size: .875rem; color: var(--muted); white-space: nowrap; }
-.cust .line { display: block; margin-top: 2px; color: var(--muted); font-size: .9375rem; }
-.cust .note { color: var(--text); }
+.cust .name-line strong { min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
+.cust .line { display: block; color: var(--muted); font-size: .875rem; line-height: 1.45; }
+.cust-acts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) 48px; border-top: 1px solid var(--line); }
+.cust-acts > a, .cust-acts > .off { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  min-height: 46px; color: var(--text); text-decoration: none; font-size: .7rem; font-weight: 600; line-height: 1.2; }
+.cust-acts > a:hover { background: var(--soft); }
+.cust-acts > a .icon { width: 19px; height: 19px; color: var(--accent-strong); }
+.cust-acts > .off, .toolbar .off { color: #94A3B8; }
+.cust-acts > .off .icon { width: 19px; height: 19px; }
+.cust-acts .menu > summary { width: 100%; height: 100%; border: 0; background: none; }
+/* A menu that opens upwards, so the last one on a page isn't behind the tab bar */
+.menu.up .menu-items { top: auto; bottom: calc(100% + 4px); }
 /* The row of actions along the bottom of a card, split by thin lines */
 .toolbar.compact { display: flex; gap: 0; margin: 0; border-top: 1px solid var(--line); }
 .toolbar.compact a { flex: 1 1 0; min-width: 0; min-height: 52px; border: 0; border-radius: 0; font-size: .75rem; }
-.toolbar.compact a + a { border-left: 1px solid var(--line); }
+.toolbar.compact a + a, .toolbar.compact .off + a, .toolbar.compact .off + .off, .toolbar.compact a + .off { border-left: 1px solid var(--line); }
+.toolbar.compact .off { flex: 1 1 0; min-width: 0; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 2px; font-size: .75rem; font-weight: 600; line-height: 1.2; }
+.toolbar .off .icon { color: inherit; }
+.balance .where { display: block; }
+.balance > .icon:first-child { color: var(--awaiting-text); }
+.balance.late-balance { border-color: var(--overdue-line); }
+.balance.late-balance > .icon:first-child, .balance.late-balance strong, .balance.late-balance .where { color: var(--overdue-text); }
 
 /* One customer: details and buttons first, then their jobs, quotes and invoices.
    On a computer the lists sit on the right and the details stay on the left. */
