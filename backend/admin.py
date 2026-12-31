@@ -616,6 +616,10 @@ def delete(request: Request, client_id: int, confirm: str = Form("")):
 # Accountants, who have their own pages at /firm (firm_page.py)
 
 
+# How many clients the website says an accountant can try it with.
+FREE_TO_TRY = 3
+
+
 def firm_row(firm):
     """Return what the admin pages show about a firm."""
     counts = firms.numbers(firm)
@@ -634,9 +638,28 @@ def accountants_page(request, error="", typed=None):
     return page(
         request, "admin_accountants.html", tab="accountants", rows=[firm_row(firm) for firm in firms.all_firms()],
         # What was typed, so a mistake doesn't mean typing it all again.
-        error=error, typed=typed or {"free_seats": 3},
-        can_remind=bool(settings.WHATSAPP_RECEIPTS_TEMPLATE),
+        error=error, typed=typed or {"free_seats": FREE_TO_TRY},
+        can_remind=bool(settings.WHATSAPP_RECEIPTS_TEMPLATE), enquiries=firms.enquiries(),
+        due=firms.due_to_go(uk_now(now_utc()).date()),
     )
+
+
+@router.post("/accountants/enquiries/{enquiry_id}")
+def answer_enquiry(request: Request, enquiry_id: int, add: str = Form("")):
+    """Add someone who filled in the form on askjack.uk, with 3 free clients, or take them off the list."""
+    if (blocked := admin_only(request)) is not None:
+        return blocked
+    asked = firms.get_enquiry(enquiry_id)
+    if asked is None:
+        return back_to("/admin/accountants")
+    if add != "yes":
+        firms.delete_enquiry(asked.id)
+        return back_to("/admin/accountants?did=enquiry_gone")
+    if problem := firm_problem(asked.firm_name, asked.mobile, FREE_TO_TRY):
+        return accountants_page(request, error=problem)
+    firm = firms.add_firm(**firm_details(asked.firm_name, asked.contact_name, asked.mobile, FREE_TO_TRY))
+    firms.delete_enquiry(asked.id)
+    return back_to(f"/admin/accountants/{firm.id}?did=firm_added")
 
 
 @router.get("/accountants/{firm_id}", response_class=HTMLResponse)
@@ -657,7 +680,9 @@ def accountant_page(request, firm_id, error="", typed=None):
     )
     return page(
         request, "admin_accountant.html", tab="accountants", hello=hello, error=error,
-        typed=typed or firm.model_dump(), added=to_uk(firm.time).strftime("%-d %b %Y"), **firm_row(firm),
+        typed=typed or firm.model_dump(), added=to_uk(firm.time).strftime("%-d %b %Y"),
+        leaves=firms.delete_on(firm), can_go=bool(firms.delete_on(firm) and firms.delete_on(firm) <= uk_now(now_utc()).date()),
+        **firm_row(firm),
     )
 
 
@@ -714,6 +739,24 @@ def pause_accountant(request: Request, firm_id: int, active: str = Form("")):
         return blocked
     firms.change_firm(firm_id, active=active == "yes")
     return back_to(f"/admin/accountants/{firm_id}?did={'firm_on' if active == 'yes' else 'firm_paused'}")
+
+
+@router.post("/accountants/{firm_id}/leaving")
+def accountant_leaving(request: Request, firm_id: int, leaving: str = Form("")):
+    """Mark a firm as leaving: no more receipts, 30 days to download, then Jack reminds James to delete them."""
+    if (blocked := admin_only(request)) is not None:
+        return blocked
+    firm = firms.get_firm(firm_id)
+    if firm is None:
+        return back_to("/admin/accountants")
+    if leaving != "yes":
+        firms.change_firm(firm_id, leaving_at=None)
+        return back_to(f"/admin/accountants/{firm_id}?did=firm_staying")
+    if firm.stripe_subscription:
+        return accountant_page(request, firm_id, error="They're still paying. Cancel their package in Stripe, and do this once it's ended.")
+    if firm.leaving_at is None:
+        firms.change_firm(firm_id, leaving_at=now_utc())
+    return back_to(f"/admin/accountants/{firm_id}?did=firm_leaving")
 
 
 @router.post("/accountants/{firm_id}/delete")

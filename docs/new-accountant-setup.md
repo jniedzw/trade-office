@@ -9,10 +9,14 @@
 
 ## For each accountant
 
-1. Admin, Accountants, Add an accountant. Their mobile gets the login codes, so check it with them.
+1. If they used the form on askjack.uk/accountants, you get a text and they're at the top of Admin, Accountants. Check who they are, then tap Add. Otherwise use Add an accountant. Their mobile gets the login codes, so check it with them.
 2. Their own page opens. Tap Send on WhatsApp to send them their login.
 3. They log in, agree to the terms, and send links to their clients.
 
 ## When one leaves
 
-Cancel their subscription in Stripe and set their free clients to 0 on their page in admin. Their clients can't send any more, but they can still log in and download. After 30 days, delete them in admin, which deletes their clients and receipts too. Tradespeople who connected to them keep their own records.
+1. If they pay, their package has to be cancelled in Stripe and have ended first. They can do that themselves with Change or cancel.
+2. On their page in admin, open They're leaving and tap the button. Their clients can't send any more, but the firm can still log in and download for 30 days.
+3. On the 30th day Jack texts you, and again each week until it's done. Delete them in admin, which deletes their clients and receipts too. The terms promise this.
+
+Tradespeople who connected to them keep their own records. Changed their mind? Tap They're staying.

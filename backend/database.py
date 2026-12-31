@@ -52,6 +52,7 @@ from models import (  # noqa: F401  (kept here so `from database import Job` sti
     Expense,
     Firm,
     FirmClient,
+    FirmEnquiry,
     FirmLogin,
     FirmReceipt,
     FirmTrade,
@@ -137,6 +138,7 @@ NEW_COLUMNS = [
     ("client", "requests_on", "BOOLEAN NOT NULL DEFAULT FALSE"),
     ("client", "request_code", "VARCHAR NOT NULL DEFAULT ''"),
     ("client", "request_link_on", "BOOLEAN NOT NULL DEFAULT TRUE"),
+    ("firm", "leaving_at", "DATETIME"),
 ]
 
 
@@ -1001,6 +1003,7 @@ def set_customer_phone(client_id, customer_id, phone):
 
 # How long a message Jack didn't understand is kept: long enough to spot patterns, no longer.
 MISUNDERSTOOD_DAYS = 30
+FIRM_ENQUIRY_DAYS = 90
 # Runs of 6 or more digits, with spaces or dashes between allowed: phone numbers, sort codes, accounts.
 LONG_NUMBER = re.compile(r"\+?\d(?:[\d -]{4,}\d)")
 
@@ -2138,6 +2141,8 @@ def delete_expired(now):
         ("adminlogin", AdminLogin, AdminLogin.expires_at < now),
         ("accountantshare", AccountantShare, AccountantShare.expires_at < now),
         ("firmlogin", FirmLogin, FirmLogin.expires_at < now),
+        # Accountants who asked to try it. The privacy page says 90 days.
+        ("firmenquiry", FirmEnquiry, FirmEnquiry.time < now - timedelta(days=FIRM_ENQUIRY_DAYS)),
         ("pendingquestion", PendingQuestion, PendingQuestion.time < now - timedelta(hours=QUESTION_HOURS)),
         ("undostep", UndoStep, UndoStep.time < now - timedelta(hours=UNDO_HOURS)),
         ("heldphoto", HeldPhoto, HeldPhoto.time < now - timedelta(hours=1)),

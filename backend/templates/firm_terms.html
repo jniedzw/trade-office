@@ -3,10 +3,10 @@
 {% block title %}Terms for accountants · Ask Jack{% endblock %}
 {% block content %}
 <h1>Terms for accountants</h1>
-<p class="muted">Between your firm and James Niedzwiecki, a sole trader based in Liverpool, trading as Ask Jack ("we"). Last updated 30 December 2026.</p>
+<p class="muted">Between your firm and James Niedzwiecki, a sole trader trading as Ask Jack ("we"). Our business address is Level One, Basecamp Liverpool, 49 Jamaica Street, Liverpool L1 0AH. Last updated 30 December 2026.</p>
 <h2>1. What you get</h2>
 <p>Tradespeople who use Ask Jack Pro Plus can choose to connect to you, so you can see and download their records. That's free for you, and they can stop it any time.</p>
-<p>You can also add your own clients, who send receipts to Jack on WhatsApp for you to check and download. You pay a monthly price for the package you choose, from £{{ packages[0].pence // 100 }} for up to {{ packages[0].clients }} clients to £{{ packages[-1].pence // 100 }} for up to {{ packages[-1].clients }}, on top of any free clients we give you to try it with.</p>
+<p>You can also add your own clients, who send receipts to Jack on WhatsApp for you to check and download. You pay a monthly price for the package you choose, from £{{ packages[0].pence // 100 }} for up to {{ packages[0].clients }} clients to £{{ packages[-1].pence // 100 }} for up to {{ packages[-1].clients }}, on top of any free clients we give you to try it with. There's no VAT to add: the price you see is the price you pay.</p>
 <p>You pay by card through Stripe, monthly in advance. If you move to a bigger package, you pay the difference for the rest of that month straight away. If you move to a smaller one, it starts from your next month, and if you then have more clients than it covers, the newest ones can't send receipts. You can cancel any time. It then runs to the end of the month you've paid for.</p>
 <h2>2. What Jack doesn't do</h2>
 <p>Jack reads receipts with AI and can get things wrong, or miss a duplicate. He can't know about receipts nobody sent. He gives no tax advice and sends nothing to HMRC. You check everything before you rely on it or file it.</p>
@@ -28,8 +28,9 @@
   <li>help you answer your clients' requests about their information, and with security, risk assessments and the ICO if you need it</li>
   <li>tell you without delay, and within 48 hours, if we find out your clients' information has been lost, stolen or seen by someone it shouldn't</li>
   <li>give you what you need to check we're doing all this, and allow a reasonable audit</li>
-  <li>delete it when you tell us to. When you stop using Ask Jack you have 30 days to download what you need, then we delete it. Our encrypted backups are gone within four weeks after that</li>
+  <li>delete it when you tell us to, or when you delete it yourself on this site. When you stop using Ask Jack you have 30 days to download what you need, then we delete it</li>
 </ul>
+<p><strong>When something's deleted,</strong> it goes from the service straight away, and from our encrypted backups within four weeks. We delete Twilio's copy of each photo as soon as Jack has dealt with it. Twilio keeps the words of WhatsApp messages for up to 12 months, then we delete those too. Anthropic deletes what it reads within 30 days, unless it has to keep something to stop misuse of its service or by law.</p>
 <h2>5. If something goes wrong</h2>
 <p>We're not responsible for penalties, interest, or lost profit or clients from receipts that were missing, late or read wrongly. The most we'll pay for anything to do with this service is what you paid us in the 12 months before it happened. Nothing here limits liability the law doesn't allow to be limited, such as for fraud.</p>
 <h2>6. Ending and changing this</h2>

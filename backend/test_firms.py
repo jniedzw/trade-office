@@ -17,6 +17,7 @@ import create_button_templates
 import database
 import firm_chat
 import firms
+import request_page
 import settings
 import stripe_webhooks
 import whatsapp
@@ -781,3 +782,182 @@ def test_the_home_page_says_how_many_to_look_at_and_finds_people_once_there_are_
     for number in range(9):
         firms.add_firm_client(other, f"Client {number}")
     assert 'id="find"' in get("/firm", setup.other).text
+
+
+# Deleting Twilio's copy of a photo
+
+
+TWILIO_PHOTO = f"https://api.twilio.com/2010-04-01/Accounts/AC{'1' * 32}/Messages/MM{'a' * 32}/Media/ME{'b' * 32}"
+
+
+def test_twilios_copy_of_a_photo_goes_once_its_dealt_with(setup):
+    dan = join(setup.firm)
+    gone = []
+    setup.setattr(firm_chat, "delete_media", lambda link: gone.append((link, len(firms.receipts_of(dan.id)))) or True)
+    send_photo(setup, DAN, SCREWFIX)
+    # Only after ours was saved, so a photo is never lost.
+    assert gone == [("https://example.test/photo", 1)]
+    # One Jack won't save goes too: not a photo, or sent before saying YES.
+    say(DAN, media=[("https://example.test/file", "application/pdf")])
+    other = firms.add_firm_client(setup.firm, "Sam")
+    say(SAM, f"JOIN {other.code}")
+    say(SAM, media=[("https://example.test/early", "image/jpeg")])
+    assert [link for link, _ in gone[1:]] == ["https://example.test/file", "https://example.test/early"]
+    # A stranger's isn't touched here.
+    say("+447700900799", media=[("https://example.test/stranger", "image/jpeg")])
+    assert len(gone) == 3
+
+
+def test_a_photo_that_cant_be_saved_stays_at_twilio(setup):
+    join(setup.firm)
+    gone = []
+    setup.setattr(firm_chat, "delete_media", lambda link: gone.append(link) or True)
+    setup.setattr(firms, "add_receipt", lambda *args, **values: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        send_photo(setup, DAN, SCREWFIX)
+    assert gone == []
+
+
+def test_james_hears_if_twilio_keeps_a_photo(setup):
+    join(setup.firm)
+    problems = []
+    setup.setattr(firm_chat, "note_problem", lambda client_id, text: problems.append(text))
+    setup.setattr(firm_chat, "delete_media", lambda link: False)
+    assert "Saved" in send_photo(setup, DAN, SCREWFIX)
+    assert len(problems) == 1 and "12 months" in problems[0]
+
+
+# An accountant who leaves
+
+
+def admin_headers():
+    return {"cookie": f"admin={database.start_admin_session(database.create_admin_link())}"}
+
+
+def test_a_leaving_firm_can_download_for_30_days_then_james_is_reminded(setup):
+    texts = []
+    setup.setattr(stripe_webhooks, "tell_james", lambda text, client_id=None, problem=False: texts.append(text))
+    setup.setattr(stripe_webhooks, "now_utc", lambda: database.now_utc())
+    setup.setattr("admin.now_utc", lambda: database.now_utc())
+    admin, path = admin_headers(), f"/admin/accountants/{setup.firm.id}"
+    join(setup.firm)
+    say(DAN, "Shell 60 fuel")
+    # Not while Stripe is still charging them.
+    firms.change_firm(setup.firm.id, stripe_subscription="sub_1", paid_seats=5)
+    assert "still paying" in client.post(f"{path}/leaving", headers=admin, data={"leaving": "yes"}).text
+    assert firms.get_firm(setup.firm.id).leaving_at is None
+    firms.change_firm(setup.firm.id, stripe_subscription="", paid_seats=0)
+    client.post(f"{path}/leaving", headers=admin, data={"leaving": "yes"})
+    # Nothing more comes in, but what's there can still be downloaded.
+    assert "hasn't got this switched on" in say(DAN, "Shell 70 fuel")
+    home = get("/firm", setup.firm).text
+    assert "by 29 January 2027" in home and "Stopped" in home and "Over your limit" not in home and "Packages" not in home
+    assert get("/firm/everyone.zip", setup.firm).status_code == 200
+    assert "until 29 January 2027" in client.get(path, headers=admin).text
+
+    def reminded(days):
+        set_now(setup, NOW + timedelta(days=days))
+        texts.clear()
+        stripe_webhooks.remind_to_delete_firms()
+        return len(texts)
+
+    assert [day for day in range(46) if reminded(day)] == [30, 37, 44]
+    admin = admin_headers()
+    assert "Next: delete them" in client.get(path, headers=admin).text
+    assert "Delete Bright Books." in client.get("/admin/accountants", headers=admin).text
+    # Changing their mind puts it all back.
+    client.post(f"{path}/leaving", headers=admin)
+    assert firms.seats(firms.get_firm(setup.firm.id)) == 3 and reminded(51) == 0
+
+
+def test_paying_again_means_theyre_not_leaving(paying):
+    firms.change_firm(paying.firm.id, leaving_at=NOW)
+    stripe_webhooks.checkout_completed(checkout(paying.firm.id), {})
+    assert firms.get_firm(paying.firm.id).leaving_at is None
+
+
+# Asking to try it, from the form on askjack.uk
+
+
+ENQUIRY = {"firm": "New Books", "name": "jo", "mobile": "07700 900650"}
+
+
+@pytest.fixture
+def asking(setup):
+    texts = []
+    request_page.recent_senders.clear()
+    setup.setattr(settings, "ALERT_MOBILE", "+447700900199")
+    setup.setattr(settings, "WHATSAPP_NUMBER", OUR_NUMBER)
+    setup.setattr("firm_enquiry.try_send", lambda to, body, number: texts.append((to, body)) or True)
+    setup.james = texts
+    return setup
+
+
+def ask(sender="192.0.2.1", **changes):
+    return client.post("/accountant-enquiry", json={**ENQUIRY, **changes}, headers={"cf-connecting-ip": sender})
+
+
+def test_asking_to_try_it_only_tells_james(asking):
+    assert ask().json() == {"ok": True}
+    [asked] = firms.enquiries()
+    assert (asked.firm_name, asked.contact_name, asked.mobile) == ("New Books", "Jo", "+447700900650")
+    # James is told. They aren't texted, and they can't log in until he adds them.
+    assert len(asking.james) == 1 and "New Books" in asking.james[0][1] and "0650" not in asking.james[0][1]
+    client.post("/firm/login", data={"mobile": "07700 900650"})
+    assert asking.texts == []
+    # Sending it twice, or already having a login, gets the same answer but nothing new.
+    assert ask().json() == ask(mobile="07700 900601").json() == {"ok": True}
+    assert len(firms.enquiries()) == 1 and len(asking.james) == 1
+
+
+@pytest.mark.parametrize("changes", [{"firm": " "}, {"name": ""}, {"mobile": "0151 496 0123"}, {"mobile": "hello"}, {"mobile": None}, {"firm": ["x"], "name": 5, "mobile": {}}])
+def test_a_form_with_something_missing_isnt_saved(asking, changes):
+    response = ask(**changes)
+    assert response.status_code == 400 and response.json()["error"].startswith("Please")
+    assert firms.enquiries() == [] and asking.james == []
+
+
+def test_the_form_cant_be_flooded(asking):
+    assert ask(company_fax="spam").json() == {"ok": True} and firms.enquiries() == []
+    assert client.post("/accountant-enquiry", content="x" * 6000).status_code == 413
+    assert client.post("/accountant-enquiry", content="[1]").status_code == 400
+    codes = [ask(mobile=f"07700 9006{number}").status_code for number in range(50, 56)]
+    assert codes == [200] * 5 + [429]
+    asking.setattr("firm_enquiry.MAX_WAITING", 6)
+    assert ask(sender="192.0.2.2", mobile="07700 900660").status_code == 200
+    assert ask(sender="192.0.2.3", mobile="07700 900661").status_code == 503
+    assert len(firms.enquiries()) == len(asking.james) == 6
+
+
+def test_admin_adds_or_removes_someone_who_asked(asking):
+    ask(firm="<b>Books</b>")
+    ask(firm="Unknown Ltd", mobile="07700 900651")
+    first, second = firms.enquiries()
+    assert client.post(f"/admin/accountants/enquiries/{first.id}", data={"add": "yes"}).status_code == 401
+    admin = admin_headers()
+
+    def tap(asked, add):
+        return client.post(f"/admin/accountants/enquiries/{asked.id}", headers=admin, data={"add": add}, follow_redirects=False).headers["location"]
+
+    listed = client.get("/admin/accountants", headers=admin).text
+    assert "&lt;b&gt;Books" in listed and "<b>Books" not in listed and "Unknown Ltd" in listed
+    added = tap(first, "yes")
+    new = firms.firm_by_mobile("+447700900650")
+    assert added == f"/admin/accountants/{new.id}?did=firm_added" and new.free_seats == 3
+    assert "enquiry_gone" in tap(second, "no")
+    assert firms.enquiries() == [] and firms.firm_by_mobile("+447700900651") is None
+    assert tap(second, "yes") == "/admin/accountants"
+
+
+def test_an_old_enquiry_is_forgotten(asking):
+    ask()
+    database.delete_expired(NOW + timedelta(days=89))
+    assert len(firms.enquiries()) == 1
+    database.delete_expired(NOW + timedelta(days=91))
+    assert firms.enquiries() == []
+
+
+def test_the_terms_match_what_happens(setup):
+    text = client.get("/firm/terms").text
+    assert "49 Jamaica Street" in text and "no VAT to add" in text and "Twilio's copy of each photo" in text
+    assert firms.LEAVING_DAYS == 30 and "you have 30 days to download" in text

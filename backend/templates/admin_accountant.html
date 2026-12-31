@@ -36,7 +36,7 @@
   </div>
 
   <div class="parts">
-    {% if firm.active and not firm.terms_agreed_at %}
+    {% if firm.active and not leaves and not firm.terms_agreed_at %}
     <div class="card todo">
       <h3>{{ icon("send") }}Next: tell them how to log in</h3>
       <textarea readonly rows="4" aria-label="Message to send them" data-copy-from="hello">{{ hello }}</textarea>
@@ -46,10 +46,18 @@
       </div>
       <p class="hint">WhatsApp opens with the message typed in, ready for you to send. This box goes once they've logged in and agreed to the terms.</p>
     </div>
-    {% elif firm.active and not used and not trades %}
+    {% elif firm.active and not leaves and not used and not trades %}
     <div class="card todo">
       <h3>{{ icon("phone") }}Next: help them add a client</h3>
       <p>They've logged in but don't have any clients yet. Give them a call and add the first one together.</p>
+    </div>
+    {% endif %}
+
+    {% if leaves %}
+    <div class="card todo">
+      <h3>{{ icon("trash" if can_go else "calendar") }}{% if can_go %}Next: delete them{% else %}They're leaving{% endif %}</h3>
+      <p>{% if can_go %}Their 30 days to download are up, and our terms say we delete them now. Use Delete accountant below.{% else %}They can log in and download until {{ leaves.day }} {{ leaves.strftime("%B %Y") }}. Jack will text you then to delete them.{% endif %}</p>
+      <form method="post" action="{{ here }}/leaving"><button type="submit" class="light auto">They're staying</button></form>
     </div>
     {% endif %}
 
@@ -79,7 +87,18 @@
       {% endif %}
     </details>
 
-    <details class="fold stack danger-fold" id="delete">
+    {% if not leaves %}
+    <details class="fold stack" id="leaving">
+      <summary>{{ icon("calendar") }}They're leaving <span class="peek">30 days to download, then delete</span></summary>
+      <form method="post" action="{{ here }}/leaving">
+        <input type="hidden" name="leaving" value="yes">
+        <p class="hint">Use this when they've told you they're stopping for good. Their clients can't send any more receipts. They can still log in and download for 30 days, then Jack texts you to delete them.</p>
+        <button type="submit" class="light auto">{{ icon("calendar") }}{{ firm.name }} is leaving</button>
+      </form>
+    </details>
+    {% endif %}
+
+    <details class="fold stack danger-fold" id="delete"{% if can_go %} open{% endif %}>
       <summary>{{ icon("trash") }}Delete accountant <span class="peek">Can't be undone</span></summary>
       <form method="post" action="{{ here }}/delete">
         <p class="hint">This deletes the firm, their clients and every receipt those clients sent. Check they've downloaded what they need. It doesn't stop their Stripe payments, so cancel those first. Then type the firm's name to confirm.</p>

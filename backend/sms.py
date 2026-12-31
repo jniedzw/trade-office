@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import time
@@ -118,6 +119,24 @@ def download_media(url: str, max_bytes: int = MAX_PHOTO_BYTES) -> bytes | None:
     if response.status_code != 200 or len(response.content) > max_bytes:
         return None
     return response.content
+
+
+# A photo's address at Twilio, which says which message it came with.
+MEDIA_LINK = re.compile(r"/Messages/([A-Z]{2}[0-9a-f]{32})/Media/(ME[0-9a-f]{32})$")
+
+
+def delete_media(url: str) -> bool:
+    """Delete Twilio's own copy of a photo someone sent us. Return True if it's gone."""
+    found = MEDIA_LINK.search(url)
+    if not found:
+        return False
+    message_sid, media_sid = found.groups()
+    try:
+        return client.messages(message_sid).media(media_sid).delete()
+    except Exception as error:
+        # Only the type: the message could hold the photo's address.
+        print(f"Twilio kept a photo: {type(error).__name__}", flush=True)
+        return False
 
 
 # Twilio keeps its own copy of every text, WhatsApp and call. Our privacy page promises
