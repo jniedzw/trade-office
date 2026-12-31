@@ -130,7 +130,7 @@ def log_out(request: Request):
 def terms_page(request: Request):
     """The terms and data protection contract. Anyone can read them; a logged-in firm can agree."""
     firm = firms.firm_for_session(request.cookies.get(COOKIE))
-    return private(page(request, "firm_terms.html", firm=firm, packages=billing.FIRM_PACKAGES, agreed=bool(firm and firm.terms_agreed_at)))
+    return private(page(request, "firm_terms.html", firm=firm, packages=billing.FIRM_PACKAGES, free_days=firms.FREE_DAYS, agreed=bool(firm and firm.terms_agreed_at)))
 
 
 @router.post("/terms")
@@ -174,7 +174,7 @@ def client_row(client, period, covered, stopped=False):
     receipts = [r for r in everything if period.start <= r.spent_on < period.end]
     status, colour, needs_you = firms.client_status(client, receipts, sum(bool(r.check) for r in everything))
     if client.status != "left" and not covered:
-        # When the whole firm is leaving, everyone has stopped, so there's nothing to put right.
+        # When the firm is leaving or its free trial is over, everyone has stopped: the page says why at the top.
         status, colour, needs_you = ("Stopped", "draft", False) if stopped else ("Over your limit", "overdue", True)
     return {
         "name": client.name, "path": f"/firm/clients/{client.id}", "status": status, "colour": colour, "needs_you": needs_you,
@@ -198,12 +198,13 @@ def home(request: Request, period: str = ""):
     dates = periods_for(period)
     trades = [trade_row(client, dates["chosen"]) for client in firms.trades_of(firm.id)]
     people = firms.clients_of(firm.id)
-    clients = [client_row(client, dates["chosen"], firms.covered(client), bool(firm.leaving_at)) for client in people]
+    clients = [client_row(client, dates["chosen"], firms.covered(client), firms.seats(firm) == 0) for client in people]
     # sort() keeps the order of equals, so each half stays in order of name.
     for rows in (trades, clients):
         rows.sort(key=lambda row: not row["needs_you"])
     return private(page(
-        request, "firm_home.html", firm=firm, leaves=firms.delete_on(firm), trades=trades, clients=clients, connect=connect_link(firm),
+        request, "firm_home.html", firm=firm, leaves=firms.delete_on(firm),
+        free_until=to_uk(firms.free_until(firm)), free_over=firms.trial_over(firm), trades=trades, clients=clients, connect=connect_link(firm),
         seats=firms.seats(firm), used=len(firms.using_seats(people)),
         # Someone already paying changes package in Stripe. Another payment link would charge them twice.
         packages=[] if firm.stripe_subscription else [(package, billing.firm_pay_link(firm, package)) for package in billing.FIRM_PACKAGES],

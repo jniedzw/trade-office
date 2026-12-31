@@ -616,7 +616,7 @@ def delete(request: Request, client_id: int, confirm: str = Form("")):
 # Accountants, who have their own pages at /firm (firm_page.py)
 
 
-# How many clients the website says an accountant can try it with.
+# How many clients the website says an accountant can try it with, for 60 days.
 FREE_TO_TRY = 3
 
 
@@ -646,7 +646,7 @@ def accountants_page(request, error="", typed=None):
 
 @router.post("/accountants/enquiries/{enquiry_id}")
 def answer_enquiry(request: Request, enquiry_id: int, add: str = Form("")):
-    """Add someone who filled in the form on askjack.uk, with 3 free clients, or take them off the list."""
+    """Add someone who filled in the form on askjack.uk, with a free trial, or take them off the list."""
     if (blocked := admin_only(request)) is not None:
         return blocked
     asked = firms.get_enquiry(enquiry_id)
@@ -681,6 +681,7 @@ def accountant_page(request, firm_id, error="", typed=None):
     return page(
         request, "admin_accountant.html", tab="accountants", hello=hello, error=error,
         typed=typed or firm.model_dump(), added=to_uk(firm.time).strftime("%-d %b %Y"),
+        free_until=to_uk(firms.free_until(firm)) if firm.terms_agreed_at else None, free_over=firms.trial_over(firm),
         leaves=firms.delete_on(firm), can_go=bool(firms.delete_on(firm) and firms.delete_on(firm) <= uk_now(now_utc()).date()),
         **firm_row(firm),
     )

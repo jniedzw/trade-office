@@ -16,6 +16,10 @@
   {% if trades or clients %}<p class="sub">{% if look %}{{ look }} of {{ (trades + clients) | length }} to look at, at the top of each list{% else %}All {{ (trades + clients) | length }} up to date{% endif %}</p>{% endif %}
 </div></div>
 {% if leaves %}<div class="problem" role="status"><strong>You're leaving Ask Jack.</strong> Download what you need by {{ leaves.day }} {{ leaves.strftime("%B %Y") }}. We'll delete everything after that. Changed your mind? Email <a href="mailto:hello@askjack.uk">hello@askjack.uk</a>.</div>{% endif %}
+{% if not leaves and packages and firm.free_seats %}
+{% if free_over %}{% if clients %}<div class="problem" role="status"><strong>Your free trial has finished.</strong> <a href="#packages">Pick a package</a> and your clients can send receipts again. Everything they've sent is still here to check and download.</div>{% endif %}
+{% else %}<p class="card">Your free trial runs until <strong>{{ free_until.day }} {{ free_until.strftime("%B %Y") }}</strong>, with up to {{ firm.free_seats }} client{{ "" if firm.free_seats == 1 else "s" }}. To carry on after that, <a href="#packages">pick a package</a>. You won't be charged unless you do.</p>{% endif %}
+{% endif %}
 <div class="firm-bar">
   {% include "firm_period.html" %}
   {% if trades or clients %}<a class="btn light auto" href="/firm/everyone.zip?period={{ chosen.key }}" aria-label="Download everyone">{{ icon("download") }}<span class="wide-only">Download everyone</span></a>{% endif %}
@@ -63,7 +67,7 @@
     <a class="btn small" href="{{ link }}" aria-label="Choose up to {{ option.clients }} clients, £{{ option.pence // 100 }} a month">Choose</a></div>
   {% endfor %}
 </div>
-<p class="hint">{% if firm.free_seats %}These are on top of your {{ firm.free_seats }} free client{{ "" if firm.free_seats == 1 else "s" }}. {% endif %}You pay by card, and can change package or cancel any time. Need more than {{ packages[-1][0].clients }}? Email <a href="mailto:hello@askjack.uk">hello@askjack.uk</a>.</p>
+<p class="hint">You pay by card from the day you choose, and can change package or cancel any time. Need more than {{ packages[-1][0].clients }}? Email <a href="mailto:hello@askjack.uk">hello@askjack.uk</a>.</p>
 {% elif portal %}
 <h2 id="packages">Your package</h2>
 <div class="card flush">
@@ -71,7 +75,7 @@
     <span class="grow"><strong>Up to {{ firm.paid_seats }} clients</strong>{% if package %}<span class="where">£{{ package.pence // 100 }} a month</span>{% endif %}</span>
     <a class="btn small" href="{{ portal }}">Change or cancel</a></div>
 </div>
-<p class="hint">{% if firm.free_seats %}This is on top of your {{ firm.free_seats }} free client{{ "" if firm.free_seats == 1 else "s" }}. {% endif %}Stripe looks after your payments. Log in there with the email you paid with to change package, change your card or get your invoices.</p>
+<p class="hint">Stripe looks after your payments. Log in there with the email you paid with to change package, change your card or get your invoices.</p>
 {% endif %}
 <p class="hint page-foot">Jack's totals are read from photos by AI, so check them against the receipts before you file anything. <a href="/firm/terms">Terms</a></p>
 {% include "copy_script.html" %}

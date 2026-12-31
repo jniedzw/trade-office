@@ -30,7 +30,7 @@
         <div class="stat"><span class="label">{{ icon("job", 16) }}Pro Plus</span><span class="value">{{ trades }}</span>
           <span class="note">Connected for free</span></div>
         <div class="stat"><span class="label">{{ icon("money", 16) }}Pays you</span><span class="value">£{{ pays // 100 }}</span>
-          <span class="note">{% if pays %}A month, for up to {{ firm.paid_seats }}{% else %}Free clients only{% endif %}</span></div>
+          <span class="note">{% if pays %}A month, for up to {{ firm.paid_seats }}{% elif free_over %}Free trial over{% elif free_until %}Free until {{ free_until.day }} {{ free_until.strftime("%B") }}{% else %}Free trial not started{% endif %}</span></div>
       </div>
     </div>
   </div>
@@ -45,6 +45,11 @@
         <button type="button" class="light auto" data-copy="hello">Copy</button>
       </div>
       <p class="hint">WhatsApp opens with the message typed in, ready for you to send. This box goes once they've logged in and agreed to the terms.</p>
+    </div>
+    {% elif firm.active and not leaves and free_over and not firm.stripe_subscription and used %}
+    <div class="card todo">
+      <h3>{{ icon("phone") }}Next: ask if they'd like to carry on</h3>
+      <p>Their free trial finished on {{ free_until.day }} {{ free_until.strftime("%B") }}, so their clients can't send receipts. They pick a package on their own page. If they don't want to carry on, use They're leaving below.</p>
     </div>
     {% elif firm.active and not leaves and not used and not trades %}
     <div class="card todo">

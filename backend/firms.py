@@ -34,6 +34,8 @@ SESSION_LASTS = timedelta(days=7)
 
 # With nothing sent for this long, someone counts as behind.
 QUIET_AFTER = timedelta(days=30)
+# How long a firm can try it for, from when they first log in and agree to the terms.
+FREE_DAYS = 60
 # The terms give a firm that stops this long to download what it needs, then we delete it.
 LEAVING_DAYS = 30
 # Someone who taps an invite and never answers: their mobile is forgotten after this.
@@ -116,6 +118,24 @@ def delete_firm(firm_id):
             session.exec(delete(model).where(model.firm_id == firm_id))
         session.exec(delete(Firm).where(Firm.id == firm_id))
         session.commit()
+
+
+def free_until(firm):
+    """Return when a firm's free trial ends, or None if they haven't started it."""
+    return as_utc(firm.terms_agreed_at) + timedelta(days=FREE_DAYS) if firm.terms_agreed_at else None
+
+
+def trial_over(firm):
+    return firm.terms_agreed_at is not None and database.now_utc() >= free_until(firm)
+
+
+def trials_ending(today, days):
+    """Return the firms whose free trial ends in this many days, and who haven't picked a package."""
+    return [
+        firm for firm in all_firms()
+        if firm.active and not firm.leaving_at and not firm.stripe_subscription and firm.free_seats and firm.terms_agreed_at
+        and to_uk(free_until(firm)).date() == today + timedelta(days=days)
+    ]
 
 
 def delete_on(firm):
@@ -283,8 +303,15 @@ def trade_of(firm_id, client_id):
 
 
 def seats(firm):
-    """How many clients this firm can have. None once they're leaving, so nothing more is sent to them."""
-    return 0 if firm.leaving_at else firm.free_seats + firm.paid_seats
+    """How many clients this firm can have: its package, or the free ones while its free trial lasts.
+
+    None once they're leaving, so nothing more comes in. A firm that pays keeps its free ones as well, but only
+    as the least it can have: that's how James gives room to one whose payment the app couldn't read.
+    """
+    if firm.leaving_at:
+        return 0
+    free = firm.free_seats if firm.stripe_subscription or not trial_over(firm) else 0
+    return max(free, firm.paid_seats)
 
 
 def clients_of(firm_id):
@@ -322,6 +349,8 @@ def firm_status(firm, counts):
         return "Not started yet", "draft"
     if not counts["used"] and not counts["trades"]:
         return "No clients yet", "draft"
+    if counts["used"] and not counts["seats"]:
+        return "Free trial over", "awaiting"
     return "Up and running", "paid"
 
 

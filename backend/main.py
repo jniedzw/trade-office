@@ -111,9 +111,9 @@ async def lifespan(app):
     scheduler.add_job(ask_about_yearly, "interval", hours=1)
     # Accountants' clients who've gone quiet: twice at most, and only in the daytime.
     scheduler.add_job(firm_chat.send_receipt_reminders, "interval", hours=1)
-    # An accountant who left 30 days ago: remind James to delete them, as the terms promise.
+    # Accountants whose free trial is nearly up, and any who left 30 days ago and should be deleted.
     scheduler.add_job(
-        stripe_webhooks.remind_to_delete_firms, "cron", hour=9,
+        stripe_webhooks.check_on_firms, "cron", hour=9,
         timezone="Europe/London", misfire_grace_time=3600,
     )
     # 9am UK time on the 1st: last month's round-up.
