@@ -78,7 +78,7 @@
       </div>
       <div class="field">
         <label for="phone">Phone number</label>
-        <input id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" required maxlength="20" pattern="[\s+\(\)\-]*([0-9][\s\(\)\-]*){11,13}" title="A UK phone number, like 07700 900123" value="{{ values.phone or '' }}"{{ invalid("phone") }}>
+        <input id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" required maxlength="20" pattern="[\s+\(\)\-]*([0-9][\s\(\)\-]*){10,15}" title="A UK phone number, like 07700 900123" value="{{ values.phone or '' }}"{{ invalid("phone") }}>
         {{ problem("phone") }}
       </div>
       <div class="field">

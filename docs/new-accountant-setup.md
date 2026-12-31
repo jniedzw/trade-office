@@ -10,9 +10,9 @@
 ## For each accountant
 
 1. Admin, Accountants, Add an accountant. Their mobile gets the login codes, so check it with them.
-2. Send them the message it shows.
+2. Their own page opens. Tap Send on WhatsApp to send them their login.
 3. They log in, agree to the terms, and send links to their clients.
 
 ## When one leaves
 
-Cancel their subscription in Stripe and set their free clients to 0. Their clients can't send any more, but they can still log in and download. After 30 days, delete them in admin, which deletes their clients and receipts too. Tradespeople who connected to them keep their own records.
+Cancel their subscription in Stripe and set their free clients to 0 on their page in admin. Their clients can't send any more, but they can still log in and download. After 30 days, delete them in admin, which deletes their clients and receipts too. Tradespeople who connected to them keep their own records.

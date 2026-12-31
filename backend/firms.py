@@ -25,6 +25,8 @@ LOGIN_CODE_LASTS = timedelta(minutes=10)
 # A code is only six digits, so guessing has to be hopeless: 5 tries each, and 10 codes a day.
 MAX_TRIES = 5
 MAX_CODES_A_DAY = 10
+# Asking again sooner than this sends nothing: the first text is probably still on its way.
+CODE_GAP = timedelta(seconds=25)
 # Shorter than a tradesperson's 30 days, as one login opens many people's records. Renewed as it's used.
 SESSION_LASTS = timedelta(days=7)
 
@@ -115,6 +117,18 @@ def delete_firm(firm_id):
 # Logging in, with a code sent by text. A code rather than a link, so they can use it on their computer.
 
 
+def _live_codes(firm_id, now):
+    """Pick out the codes that still work: not used, not guessed at too often, not too old."""
+    return (FirmLogin.firm_id == firm_id, FirmLogin.kind == "code", FirmLogin.tries < MAX_TRIES, FirmLogin.expires_at > now)
+
+
+def code_just_sent(firm):
+    """True if we've only just texted this firm a code they haven't used."""
+    now = database.now_utc()
+    with Session(database.engine) as session:
+        return session.exec(select(FirmLogin.id).where(*_live_codes(firm.id, now), FirmLogin.time > now - CODE_GAP)).first() is not None
+
+
 def make_login_code(firm):
     """Return a new six-digit code for this firm, or None if they've had too many today."""
     now = database.now_utc()
@@ -124,8 +138,7 @@ def make_login_code(firm):
         )).one()
         if recent >= MAX_CODES_A_DAY:
             return None
-        # Only the newest code works.
-        session.exec(update(FirmLogin).where(FirmLogin.firm_id == firm.id, FirmLogin.kind == "code").values(tries=MAX_TRIES))
+        # Codes sent in the last few minutes still work, as texts can arrive late or out of order.
         code = f"{secrets.randbelow(1_000_000):06}"
         session.add(FirmLogin(firm_id=firm.id, kind="code", token_hash=hash_token(f"{firm.id}:{code}"),
                               expires_at=now + LOGIN_CODE_LASTS, time=now))
@@ -140,19 +153,15 @@ def use_login_code(mobile, code):
         return None
     now = database.now_utc()
     with Session(database.engine) as session:
-        login = session.exec(select(FirmLogin).where(
-            FirmLogin.firm_id == firm.id, FirmLogin.kind == "code", FirmLogin.tries < MAX_TRIES
-        )).first()
-        if login is None or as_utc(login.expires_at) < now:
-            return None
-        right = secrets.compare_digest(login.token_hash, hash_token(f"{firm.id}:{code.strip()}"))
-        # Used up if it's right, and one try gone if it's wrong. Done in the database, so two guesses
-        # at the same moment both count.
-        spent = session.exec(update(FirmLogin).where(FirmLogin.id == login.id, FirmLogin.tries < MAX_TRIES).values(
-            tries=MAX_TRIES if right else FirmLogin.tries + 1
-        )).rowcount
+        live = _live_codes(firm.id, now)
+        right = FirmLogin.token_hash == hash_token(f"{firm.id}:{code.strip()}")
+        # Done in the database, so two guesses at the same moment both count.
+        spent = session.exec(update(FirmLogin).where(*live, right).values(tries=MAX_TRIES)).rowcount
+        # The right one uses up any others too. A wrong one takes a try off them all, so having a few
+        # codes out never means more guesses.
+        session.exec(update(FirmLogin).where(*live).values(tries=MAX_TRIES if spent else FirmLogin.tries + 1))
         token = None
-        if right and spent:
+        if spent:
             token = secrets.token_urlsafe(32)
             session.add(FirmLogin(firm_id=firm.id, kind="session", token_hash=hash_token(token),
                                   expires_at=now + SESSION_LASTS, time=now))
@@ -242,6 +251,31 @@ def clients_of(firm_id):
 def using_seats(clients):
     """Return the clients that count towards the limit: everyone but those who left."""
     return [client for client in clients if client.status != "left"]
+
+
+def numbers(firm):
+    """Return a firm's numbers for the admin pages: how many people, never who they are."""
+    clients = using_seats(clients_of(firm.id))
+    with Session(database.engine) as session:
+        receipts = session.exec(
+            select(func.count()).select_from(FirmReceipt).join(FirmClient, FirmReceipt.firm_client_id == FirmClient.id)
+            .where(FirmClient.firm_id == firm.id, FirmReceipt.time > database.now_utc() - QUIET_AFTER)
+        ).one()
+    return {
+        "trades": len(trades_of(firm.id)), "used": len(clients), "seats": seats(firm), "receipts": receipts,
+        "joined": sum(client.status == "joined" for client in clients),
+    }
+
+
+def firm_status(firm, counts):
+    """Return how far a firm has got, as (words, badge colour). counts come from numbers()."""
+    if not firm.active:
+        return "Paused", "awaiting"
+    if not firm.terms_agreed_at:
+        return "Not started yet", "draft"
+    if not counts["used"] and not counts["trades"]:
+        return "No clients yet", "draft"
+    return "Up and running", "paid"
 
 
 def add_firm_client(firm, name):

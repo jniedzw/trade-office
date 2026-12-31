@@ -1,0 +1,19 @@
+{# The boxes for a firm's details: to add one, and on its own page. typed holds what's in them. #}
+<div class="fields two">
+  <div class="field">
+    <label for="name">Firm</label>
+    <input id="name" name="name" value="{{ typed.name }}" maxlength="80" required autocomplete="off" autocapitalize="words">
+  </div>
+  <div class="field">
+    <label for="contact_name">Who you deal with <span class="hint">(first name)</span></label>
+    <input id="contact_name" name="contact_name" value="{{ typed.contact_name }}" maxlength="60" autocomplete="off" autocapitalize="words">
+  </div>
+  <div class="field">
+    <label for="mobile">Their mobile <span class="hint">(we text login codes to it)</span></label>
+    <input id="mobile" name="mobile" type="tel" value="{{ typed.mobile | phone if typed.mobile }}" placeholder="07700 900123" required autocomplete="off">
+  </div>
+  <div class="field">
+    <label for="free_seats">Free clients <span class="hint">(to try it with)</span></label>
+    <input id="free_seats" name="free_seats" type="number" inputmode="numeric" min="0" max="500" value="{{ typed.free_seats }}" required>
+  </div>
+</div>

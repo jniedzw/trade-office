@@ -35,7 +35,7 @@
 <div class="card new-link">
   <h3>Send them this</h3>
   <p class="muted">It opens WhatsApp. Jack asks them to say yes, then tells them how to send receipts. The link works for one phone.</p>
-  {% set words = "Hi, please send me your receipts by WhatsApp from now on. Tap this link, press send, and Jack will explain: " ~ invite %}
+  {% set words = "Hi, please send us your receipts by WhatsApp from now on. Tap this link and press send. Jack, the assistant that collects them for us, will explain the rest: " ~ invite %}
   <textarea readonly rows="5" aria-label="The message to send" data-copy-from="invite">{{ words }}</textarea>
   <div class="button-row">
     <button type="button" class="auto" data-copy="invite">Copy</button>
@@ -83,7 +83,7 @@
       <div class="field"><label for="name">Name</label><input id="name" name="name" value="{{ person.name }}" maxlength="80" required></div>
       <button type="submit" class="light auto">Save name</button></form>
     <form method="post" action="/firm/clients/{{ person.id }}/invite" data-confirm="Make a new link? Their old one stops working, and they'll need to say yes again. Their receipts stay.">
-      <p class="hint">New phone, or sent the link to the wrong person?</p>
+      <p class="hint">Have they changed phone, or did the link go to the wrong person?</p>
       <button type="submit" class="light auto">Make a new link</button></form>
     <form method="post" action="/firm/clients/{{ person.id }}/delete" data-confirm="Delete {{ person.name }} and every receipt they've sent? This can't be undone, so download anything you need first.">
       <button type="submit" class="light auto">{{ icon("trash", 18) }}Delete client and receipts</button></form>

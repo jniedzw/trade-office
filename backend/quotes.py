@@ -263,8 +263,13 @@ def uk_phone(text):
     digits = "".join(c for c in text if c.isdigit())
     if digits == "":
         return ""
+    if digits.startswith("0044"):
+        digits = digits[2:]
     if digits.startswith("44"):
-        digits = "0" + digits[2:]
+        digits = "0" + digits[2:].removeprefix("0")  # +44 (0)7700 900123 is common too
+    # An iPhone can fill in a mobile with its +44 taken off, leaving 7700 900123.
+    if len(digits) == 10 and digits.startswith("7"):
+        digits = "0" + digits
     # UK numbers are 0 then 10 digits; 01, 02, 03 and 07 cover landlines and mobiles.
     if len(digits) == 11 and digits[:2] in ("01", "02", "03", "07"):
         return "+44" + digits[1:]

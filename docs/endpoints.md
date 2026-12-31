@@ -46,4 +46,4 @@ Every route the app serves. The main ones are in the [README](../README.md#key-e
 | GET | `/manifest.webmanifest`, `/static/...` | The name, icon and colours a phone needs to put My page on its home screen |
 | GET | `/setup-form/start` | Stripe sends customers here after they pay; the app checks the checkout with Stripe, makes their setup form and sends them to it |
 | GET, POST | `/setup-form/{code}` | The new-customer setup form on askjack.uk checks its link and sends its answers here (only askjack.uk is allowed to call it from a browser) |
-| GET, POST | `/admin/...` | My admin pages for clients, opened from a one-time link sent to my phone |
+| GET, POST | `/admin/...` | My admin pages for clients, and for accountants at `/admin/accountants`, opened from a one-time link sent to my phone |
