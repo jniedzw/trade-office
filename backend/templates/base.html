@@ -88,6 +88,11 @@
         if (event.key !== "Escape") return;
         for (const menu of document.querySelectorAll("details.menu[open], details.quick[open]")) menu.open = false;
       });
+      // A row of filters that slides sideways starts with the chosen one showing.
+      for (const row of document.querySelectorAll(".filters.slide")) {
+        const here = row.querySelector('[aria-current="page"]');
+        if (here) row.scrollLeft = here.offsetLeft - row.offsetLeft - 16;
+      }
       // A link to a folded part, like /admin#add-client, opens it.
       const openPart = (id) => {
         const part = id && document.getElementById(id);
@@ -101,8 +106,16 @@
       // Buttons that need a yes first, like Mark as paid: <form data-confirm="...">.
       document.addEventListener("submit", (event) => {
         const question = event.target.dataset ? event.target.dataset.confirm : null;
-        if (question && !window.confirm(question)) event.preventDefault();
+        if (question && !window.confirm(question)) return event.preventDefault();
+        // Remember how far down the page this was. Some private windows don't allow it, and that's fine.
+        try { sessionStorage.setItem("stay", JSON.stringify([location.pathname, scrollY, Date.now()])); } catch {}
       });
+      // A button that brings you back to the same page with a message leaves you where you were on it, not at the top.
+      try {
+        const [path, height, at] = JSON.parse(sessionStorage.getItem("stay") || "[]");
+        sessionStorage.removeItem("stay");
+        if (path === location.pathname && Date.now() - at < 15000 && document.querySelector("[data-autohide]")) scrollTo(0, height);
+      } catch {}
       // The message after a button slides away after a few seconds (problems stay until closed),
       // and the address is tidied so a reload doesn't show it again.
       const toast = document.querySelector("[data-toast]");

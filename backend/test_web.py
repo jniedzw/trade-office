@@ -758,9 +758,9 @@ def test_money_page(monkeypatch, tmp_path):
     cookie = as_cookie(log_in())
 
     text = client.get("/money", headers=cookie).text
-    assert '<span class="big num">£1,250.50</span>' in text and "1 invoice not paid yet" in text
+    assert '<span class="big num">£1,250.50</span>' in text and "1 invoice</span>" in text
     assert "of it is overdue" not in text
-    assert 'Paid this month <strong class="num">£85.00</strong>' in text
+    assert '<span class="big num in">£85.00</span>' in text.split("Paid this month")[1]
     assert 'href="/money?show=outstanding" aria-current="page">Unpaid <span class="count">1</span>' in text
     assert "INV-0001" in text and "Not paid yet" in text and "INV-0002" not in text
 
@@ -785,7 +785,7 @@ def test_money_puts_the_most_overdue_first_with_its_due_date(monkeypatch, tmp_pa
     text = client.get("/money", headers=cookie).text
 
     # Overdue ones sit at the top of "Unpaid", most overdue first, and the summary says how much.
-    assert "£200.00 of it is overdue" in text and "3 invoices not paid yet" in text
+    assert "£200.00 of it is overdue" in text and "3 invoices</span>" in text
     assert text.index("Mr Smith") < text.index("Mrs Jones") < text.index("Ms Brown")
     # Old links to ?show=overdue still work and show only the overdue ones.
     assert "Ms Brown" not in client.get("/money?show=overdue", headers=cookie).text
