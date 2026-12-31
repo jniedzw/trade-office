@@ -2,10 +2,10 @@
 {% block title %}{{ "New customer" if adding else "New job" }} · {{ client.business_name }}{% endblock %}
 {% block content %}
 {# The same as LOG on WhatsApp, typed into boxes. A day books it in straight away;
-   without one it waits under "Not booked yet" on the Calendar. #}
+   without one it waits under "Not booked yet" on Jobs. #}
 {% if who %}<a class="back" href="/customers/{{ who.id }}">{{ icon("chevron-left") }}{{ who.name }}</a>
 {% elif adding %}<a class="back" href="/customers">{{ icon("chevron-left") }}Customers</a>
-{% else %}<a class="back" href="/calendar">{{ icon("chevron-left") }}Calendar</a>{% endif %}
+{% else %}<a class="back" href="/calendar">{{ icon("chevron-left") }}Jobs</a>{% endif %}
 <div class="page-head">
   <div>
     <h1>{{ "New customer" if adding else "New job" }}</h1>

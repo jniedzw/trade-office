@@ -16,7 +16,7 @@ import database
 import firms
 import settings
 from diary import to_uk, uk_now
-from expenses import NOT_HMRC
+from expenses import NOT_HMRC, NOT_HMRC_FIRM
 from export import XLSX, make_accountant_export, receipt_file, write_zip
 from plans import plan_includes
 from quotes import link_is_valid, money, uk_date
@@ -210,7 +210,7 @@ def accountant_view(request: Request, code: str, expires: int = 0, sig: str = ""
         request, "accountant_view.html", business_name=client.business_name, period=period, so_far=period.end > today(),
         figures=records["figures"], photos=len(records["photo_ids"]),
         missing=len(records["expenses"]) - len(records["photo_ids"]), until=uk_date(to_uk(share.expires_at)),
-        files=f"/a/{share.code}/records", signed=f"expires={expires}&sig={sig}", money=money, not_hmrc=NOT_HMRC,
+        files=f"/a/{share.code}/records", signed=f"expires={expires}&sig={sig}", money=money, not_hmrc=NOT_HMRC_FIRM,
     ))
 
 

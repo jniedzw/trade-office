@@ -1,14 +1,13 @@
 {% extends "base.html" %}
 {% block title %}Settings · {{ client.business_name }}{% endblock %}
 {% block content %}
-{# Settings: one form split into sections that fold away, with Save changes kept in reach.
-   What Jack does, notifications, prices and the account sit underneath, each with their own buttons. #}
+{# Settings: one form as a list of sections that fold open, each showing what it's set to now. Save changes comes up
+   when something's changed. What Jack does, notifications and the account sit underneath, each saved by its own button. #}
 {% set setting_up = not has_details %}
 {% set all_open = setting_up or problem %}
 <div class="page-head">
   <div>
     <h1>Settings</h1>
-    <p class="sub">What goes on your quotes and invoices, and how Jack works for you.</p>
   </div>
 </div>
 
@@ -16,6 +15,8 @@
 {% if setting_up %}<div class="banner info">{{ icon("alert") }}<span>Fill in your details and save, then you can send quotes and invoices.</span></div>{% endif %}
 
 <form id="details-form" method="post" action="/settings/details">
+  <h2>Your quotes and invoices</h2>
+  <div class="fold-list">
   <details class="fold stack"{% if all_open %} open{% endif %}>
     <summary>{{ icon("building") }}Your details <span class="peek">{{ form.legal_name }}</span></summary>
     <div class="fields two">
@@ -136,11 +137,16 @@
     </div>
   </details>
 
-  <div class="save-bar">
-    <span class="unsaved">{{ icon("alert", 16) }}Unsaved changes</span>
-    {% if has_details %}<span class="all-saved">{{ icon("check", 16) }}No unsaved changes</span>{% endif %}
+  <a class="row-link" href="/prices">{{ icon("tag") }}
+    <span class="grow"><strong>Your prices</strong><span class="peek">{% if price_count %}{{ price_count }} saved{% else %}None saved yet{% endif %}</span></span>{{ icon("chevron-right") }}</a>
+  </div>
+
+  {# Only there once something's changed, or while they're first filling it in. #}
+  <div class="save-bar{% if all_open %} dirty{% endif %}">
+    <span class="unsaved">{{ icon("alert", 16) }}{{ "Not saved yet" if all_open else "Unsaved changes" }}</span>
     <button type="submit">Save changes</button>
   </div>
+  <noscript><style>.save-bar { display: flex; }</style></noscript>
 </form>
 {# The logo buttons sit in the Look section but send these forms, as a form can't go inside another. #}
 <form id="logo-form" method="post" action="/settings/logo" enctype="multipart/form-data" hidden></form>
@@ -149,13 +155,13 @@
 <h2>What Jack does for you</h2>
 <div class="card flush">
   {% for feature in features %}
-  <div class="pref">
-    <div><strong>{{ feature.title }} <span class="badge {{ 'paid' if feature.on else 'draft' }}">{{ "On" if feature.on else ("Paused" if feature.name == "text_back" else "Off") }}</span></strong>
-      <span>{{ feature.what }}</span></div>
-    <form method="post" action="/settings/preferences"><input type="hidden" name="setting" value="{{ feature.name }}">
-      <input type="hidden" name="on" value="{{ 'no' if feature.on else 'yes' }}">
-      <button class="small light" type="submit">{% if feature.on %}{{ "Pause" if feature.name == "text_back" else "Turn off" }}{% else %}Turn on{% endif %}</button></form>
-  </div>
+  <form class="pref" method="post" action="/settings/preferences"><input type="hidden" name="setting" value="{{ feature.name }}">
+    <input type="hidden" name="on" value="{{ 'no' if feature.on else 'yes' }}">
+    <div><strong id="{{ feature.name }}-title">{{ feature.title }}</strong><span>{{ feature.what }}</span></div>
+    {% set state = "On" if feature.on else ("Paused" if feature.name == "text_back" else "Off") %}
+    <button class="toggle{% if feature.on %} on{% endif %}" type="submit" role="switch" aria-checked="{{ 'true' if feature.on else 'false' }}" aria-labelledby="{{ feature.name }}-title">
+      <span class="state">{{ state }}</span><span class="track" aria-hidden="true"></span></button>
+  </form>
   {% endfor %}
 </div>
 
@@ -169,8 +175,8 @@
     <a class="btn light auto" href="{{ request_link }}" target="_blank" rel="noopener">See your page</a>
     <a class="btn light auto" href="https://wa.me/?text={{ ('Tell us about your job here: ' ~ request_link) | urlencode }}" target="_blank" rel="noopener">{{ icon("send", 18) }}Share on WhatsApp</a>
   </div>
-  <details style="margin-top: var(--s4)">
-    <summary><strong>Add a button to your website</strong></summary>
+  <details style="margin-top: var(--s2)">
+    <summary class="tap"><strong>Add a button to your website</strong></summary>
     <p class="hint">Copy this and paste it where you want the button, or send it to whoever looks after your website.</p>
     <div class="copy-box"><input type="text" readonly aria-label="Code for a website button" data-copy-from="button"
       value='&lt;a href="{{ request_link }}" style="display:inline-block;padding:14px 24px;border-radius:10px;background:#0F1B2D;color:#fff;font:600 17px system-ui,sans-serif;text-decoration:none"&gt;Request a visit&lt;/a&gt;'>
@@ -200,25 +206,20 @@
   </div>
 </div>
 
-<h2>Prices</h2>
-<a class="card row-link" href="/prices">{{ icon("tag") }}
-  <span class="grow"><strong>Your prices</strong><span class="where">Jack uses them when he writes your quotes</span></span>{{ icon("chevron-right") }}</a>
-
 <h2>Account</h2>
 <div class="card flush">
   <div class="pref">
     <div><strong>{{ client.business_name }}</strong><span>Your Ask Jack number: <span class="num">{{ client.twilio_number | phone }}</span></span></div>
   </div>
   <div class="pref" data-home-screen>
-    <div><strong>Put Ask Jack on your home screen</strong><span>Opens My page like an app, without WhatsApp.
-      On an iPhone, in Safari: tap Share, then Add to Home Screen. On Android, in Chrome: tap ⋮, then Add to Home screen.</span></div>
+    <div><strong>Put Ask Jack on your home screen</strong><span>On an iPhone, in Safari: tap Share, then Add to Home Screen. On Android, in Chrome: tap ⋮, then Add to Home screen.</span></div>
   </div>
   <div class="pref">
-    <div><strong>Your data</strong><span>Everything Jack keeps for you, as a spreadsheet, with your job photos if you've added any</span></div>
+    <div><strong>Your data</strong><span>Everything Jack keeps for you, as a spreadsheet</span></div>
     <a class="btn small light" href="/download">{{ icon("download", 16) }}Download</a>
   </div>
   <div class="pref">
-    <div><strong>Log out</strong><span>On this phone or computer. Get a new link from Jack on WhatsApp.</span></div>
+    <div><strong>Log out</strong><span>Jack can send you a new link on WhatsApp</span></div>
     <form method="post" action="/logout"><button class="small light" type="submit">{{ icon("logout", 16) }}Log out</button></form>
   </div>
 </div>

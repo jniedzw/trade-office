@@ -3,6 +3,7 @@
 {% block content %}
 <a class="back" href="/jobs">{{ icon("chevron-left") }}All jobs</a>
 {% from "contact.html" import contact_chips %}
+{% from "parts.html" import job_status %}
 {% set open = job.status in ("logged", "quoted", "booked") %}
 <div class="card">
   <div class="job-head">
@@ -10,10 +11,7 @@
   </div>
   <p class="job-work">{{ job.work }}</p>
   <div class="meta-line">
-    {% if job.status in ("done", "invoiced", "paid") %}<span class="badge paid">{{ icon("check", 14) }}{{ job.status | capitalize }}</span>
-    {% elif job.status == "booked" %}<span class="badge">{{ icon("calendar", 14) }}Booked</span>
-    {% elif job.status == "cancelled" %}<span class="badge overdue">{{ icon("close", 14) }}Cancelled</span>
-    {% else %}<span class="badge draft">{{ job.status | capitalize }}</span>{% endif %}
+    {{ job_status(job) }}
     <span>{% if job.starts_at %}{{ when(job.starts_at, job.ends_on) }}{% else %}Not booked yet{% endif %}</span>
   </div>
   {{ contact_chips(job.customer_phone, job.address) }}
@@ -35,7 +33,7 @@
   <p class="request-words">{{ asked.details }}</p>
   <p style="margin: 0"><strong>When suits them:</strong> {{ asked.when }}</p>
   {% if open and not job.starts_at %}
-  <form method="post" action="/jobs/{{ job.number }}/book" class="book-request">
+  <form method="post" action="/jobs/{{ job.number }}/book" class="book-request" id="book">
     <div class="field"><label for="book-day">Day</label><input id="book-day" type="date" name="day" min="{{ today }}" required></div>
     <div class="field"><label for="book-at">Time <span class="hint">(optional)</span></label><input id="book-at" type="time" name="at"></div>
     <button type="submit">{{ icon("calendar", 18) }}Book it in</button>
@@ -106,7 +104,8 @@
 </details>
 {% endif %}
 
-<details class="fold"{% if problem %} open{% endif %}>
+{# Book in and Rebook buttons on other pages open this. A request has its own booking form above. #}
+<details class="fold"{% if not (asked and open and not job.starts_at) %} id="book"{% endif %}{% if problem %} open{% endif %}>
 <summary>Change details <span class="peek">{% if job.starts_at %}booked{% else %}book it in{% endif %}</span></summary>
 <form method="post" action="/jobs/{{ job.number }}/edit">
   <div class="fields two">

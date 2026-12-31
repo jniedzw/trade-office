@@ -71,7 +71,7 @@ from database import (
     use_login_link,
 )
 from details_form import check_details
-from diary import NO_TIME, calendar_days, day_name, start_time, to_uk, uk_now, week_days, when
+from diary import NO_TIME, calendar_days, day_name, days_late, due_day, open_job_groups, start_time, to_uk, uk_now, week_days, when
 from export import XLSX, make_bundle, make_export
 from logos import MAX_UPLOAD_BYTES, clean_logo
 import photos as job_photos
@@ -90,7 +90,7 @@ from quotes import (
     shown_name,
     invoice_label, job_label, link_is_valid, money, quote_label, read_number, read_price_line, signed_link,
     uk_phone,
-    tidy_address, to_pence,
+    shown_address, short_address, tidy_address, to_pence,
 )
 
 router = APIRouter()
@@ -399,6 +399,8 @@ def me(request: Request):
     now = uk_now(now_utc())
     today = now.date()
     week = calendar_days(booked_jobs(client.id, now_utc()), today)
+    figures = money_figures(client)
+    to_finish, _, _ = open_job_groups([job for job in figures["jobs"] if job.status in JOB_GROUPS["open"][1]], today)
     # Each job once, on the first day it shows: a three-day job isn't listed three times.
     upcoming, seen = [], {job.id for _, job in week[0][1]}
     for day, jobs in week[1:]:
@@ -410,11 +412,19 @@ def me(request: Request):
         request, "me.html", client=client, today=today, todays=week[0][1], upcoming=upcoming, tab="today",
         missed=missed_calls(client, now), withheld=is_withheld,
         hello="Morning" if now.hour < 12 else "Afternoon" if now.hour < 17 else "Evening",
-        figures=money_figures(client), money=money,
+        figures=figures, money=money, to_finish=to_finish,
+        # The same quotes as Money's Quotes list, but only the ones a customer has.
+        waiting=[(quote, days_ago(quote.sent_at, today)) for quote in database.open_quotes(client.id) if quote.sent_at],
         to_book=[(quote, book_link(client, quote)) for quote in quotes_to_book(client.id)],
         requests=[(request_, job, visit_requests.when_suits(request_)) for request_, job in database.new_requests(client.id)],
         quote_label=quote_label, day_name=day_name, long_day=lambda day: f"{day:%A} {day.day} {day:%B}",
     )
+
+
+def days_ago(moment, today):
+    """Return how long ago a time was, in UK days: "today", "yesterday" or "5 days ago"."""
+    days = (today - to_uk(moment).date()).days
+    return "today" if days <= 0 else "yesterday" if days == 1 else f"{days} days ago"
 
 
 def is_withheld(caller):
@@ -436,13 +446,16 @@ def missed_calls(client, now):
 def money_figures(client):
     """Return the money numbers for Today and Money, worked out one way so both pages always agree.
 
-    Overdue means more days since the invoice than the client gives customers to pay,
-    the same as the due date printed on the invoice.
+    Overdue means past the due date printed on the invoice. Each unpaid invoice gets its
+    due date and how many days late it is, so every page shows the same.
     """
     days_to_pay = payment_days(client)
     now = now_utc()
     unpaid = unpaid_invoices(client.id)
-    overdue = [invoice for invoice in unpaid if (now - invoice["time"]).days > days_to_pay]
+    for invoice in unpaid:
+        invoice["due"] = due_day(invoice["time"], days_to_pay)
+        invoice["days_late"] = days_late(invoice["time"], days_to_pay, now)
+    overdue = [invoice for invoice in unpaid if invoice["days_late"] > 0]
     # This month in UK time, so payments on the 1st just after midnight count.
     this_month = uk_now(now).strftime("%Y-%m")
     data = everything_for(client.id)
@@ -467,6 +480,7 @@ def money_figures(client):
             quote.total_pence for invoice, quote in invoices if to_uk(invoice.time).strftime("%Y-%m") == this_month
         ),
         "invoices": invoices,
+        "jobs": data["jobs"],
     }
 
 
@@ -491,6 +505,11 @@ def week_range(first, last):
     if first.year == last.year:
         return f"{first.day} {first:%b} – {last.day} {last:%b %Y}"
     return f"{first.day} {first:%b %Y} – {last.day} {last:%b %Y}"
+
+
+def uk_day_name(day):
+    """Return "Mon 9 Nov" for a date, or for a time from the database, which is in UTC."""
+    return day_name(to_uk(day) if isinstance(day, datetime) else day)
 
 
 def calendar_label(at, job, day):
@@ -520,8 +539,9 @@ def calendar_page(request: Request, week: int = 0):
     days = [(day, [(calendar_label(at, job, day), job) for at, job in todays]) for day, todays in days]
     return page(
         request, "calendar.html", client=client, tab="calendar", days=days, week=week, today=today,
-        first=first, last=first + timedelta(days=6), day_name=day_name, week_range=week_range(first, first + timedelta(days=6)),
-        not_booked=[job for job in jobs if job.status in ("logged", "quoted") and not job.starts_at],
+        first=first, last=first + timedelta(days=6), day_name=uk_day_name, week_range=week_range(first, first + timedelta(days=6)),
+        not_booked=open_job_groups([job for job in jobs if job.status in JOB_GROUPS["open"][1]], today)[2],
+        when=when,
         booked_count=len({job.id for _, todays in days for _, job in todays}),
     )
 
@@ -542,10 +562,51 @@ def customers(request: Request):
     client = logged_in_client(request)
     if client is None:
         return logged_out(request)
+    everyone = customers_for(client.id)
     return page(
-        request, "customers.html", client=client, customers=customers_for(client.id), tab="customers",
-        short_date=lambda moment: short_date(to_uk(moment)),
+        request, "customers.html", client=client, customers=everyone, tab="customers", money=money, short_date=short_date,
+        more=customer_extras(everyone, money_figures(client)),
     )
+
+
+def customer_extras(everyone, figures):
+    """Return what each customer owes and when they were last visited, by customer ID.
+
+    A visit is the day a job was finished, or the day it was booked for once that's come. This is
+    worked out for showing only: Jack's own "last seen" also counts quotes and enquiries.
+    """
+    today = uk_now(now_utc()).date()
+    visits, owed, overdue = {}, {}, {}
+    for job in figures["jobs"]:
+        moment = job.done_at or job.starts_at
+        if moment and job.status != "cancelled" and (day := to_uk(moment).date()) <= today:
+            key = database.name_key(job.customer_name)
+            visits[key] = max(day, visits.get(key, day))
+    for invoice in figures["unpaid"]:
+        key = database.name_key(invoice["customer_name"])
+        owed[key] = owed.get(key, 0) + invoice["owed_pence"]
+        if invoice["days_late"] > 0:
+            overdue[key] = overdue.get(key, 0) + invoice["owed_pence"]
+    extras = {}
+    for customer in everyone:
+        key = database.name_key(customer["name"])
+        extras[customer["id"]] = {
+            "last_visit": visits.get(key), "owed_pence": owed.get(key, 0),
+            "overdue": key in overdue, "overdue_pence": overdue.get(key, 0),
+        }
+    return extras
+
+
+def payments_from(customer):
+    """Return what this customer has paid, newest first: each deposit, then the rest when its invoice was paid."""
+    payments = [
+        {"what": invoice_label(invoice.number), "pence": left_to_pay(quote), "at": invoice.paid_at}
+        for invoice, quote in customer["invoice_list"] if invoice.paid_at
+    ] + [
+        {"what": f"Deposit, {quote.title}", "pence": quote.deposit_pence, "at": quote.deposit_paid_at}
+        for quote in customer["quote_list"] if quote.deposit_paid_at
+    ]
+    return sorted(payments, key=lambda payment: payment["at"], reverse=True)
 
 
 # Long enough for gate codes and parking, short enough to stay a note.
@@ -568,6 +629,10 @@ def pretty_phone(phone):
 
 
 templates.env.filters["phone"] = pretty_phone
+# How an address looks on a page: all of it, or the first line and the postcode.
+templates.env.filters["tidy_shown"] = lambda address: ", ".join(shown_address(address))
+# \u00a0 is a space that a line can't break at, so a postcode is never split in two.
+templates.env.filters["short_address"] = lambda address: re.sub(r" (?=\d[A-Z]{2}$)", "\u00a0", short_address(address))
 
 
 @router.get("/customers/{customer_id}", response_class=HTMLResponse)
@@ -583,14 +648,14 @@ def customer_page(request: Request, customer_id: int, saved: str = "", problem: 
                         link=("/customers", "See all customers"))
     # Overdue and due dates the same way as on Money and the PDF.
     figures = money_figures(client)
-    days_to_pay, now = figures["days_to_pay"], now_utc()
-    late = {invoice["id"]: max(1, (now - invoice["time"]).days - days_to_pay) for invoice in figures["overdue"]}
+    late = {invoice["id"]: invoice["days_late"] for invoice in figures["overdue"]}
     return page(
         request, "customer.html", client=client, customer=customer, tab="customers",
         saved=saved, problem=problem, money=money, quote_label=quote_label, late=late,
+        about=customer_extras([customer], figures)[customer_id], payments=payments_from(customer),
         invoice_label=invoice_label, day_name=lambda moment: day_name(to_uk(moment)),
-        short_date=lambda moment: short_date(to_uk(moment)),
-        due=lambda invoice: short_date(invoice.time + timedelta(days=days_to_pay)),
+        short_date=lambda day: short_date(to_uk(day) if isinstance(day, datetime) else day),
+        due=lambda invoice: short_date(due_day(invoice.time, figures["days_to_pay"])),
     )
 
 
@@ -1037,25 +1102,19 @@ def money_page(request: Request, show: str = "outstanding"):
     views = {**MONEY_VIEWS, "expenses": "Expenses"} if plus else MONEY_VIEWS
     show = show if show in views or show == "overdue" else "outstanding"
     figures = money_figures(client)
-    days_to_pay, now = figures["days_to_pay"], now_utc()
-    # Overdue is decided once, in money_figures, so the totals and the list always agree.
-    overdue_ids = {invoice["id"] for invoice in figures["overdue"]}
     # Each customer's page, matched by name the same way the Customers tab matches them.
     customer_ids = {database.name_key(customer["name"]): customer["id"] for customer in customers_for(client.id)}
 
     def customer_id(name):
         return customer_ids.get(database.name_key(name))
 
-    # Oldest first, which is also the most overdue first. The due date is worked out
-    # the same way as on the PDF: the invoice date plus the days to pay.
+    # Oldest first, which is also the most overdue first.
     unpaid = [
         {
             "id": invoice["id"], "number": invoice["number"], "customer_name": invoice["customer_name"],
             "customer_id": customer_id(invoice["customer_name"]), "pence": invoice["owed_pence"],
             "sent": invoice["sent_at"] is not None, "reminded_at": invoice["reminded_at"],
-            "due": short_date(invoice["time"] + timedelta(days=days_to_pay)),
-            "overdue": invoice["id"] in overdue_ids,
-            "days_late": max(1, (now - invoice["time"]).days - days_to_pay),
+            "due": short_date(invoice["due"]), "overdue": invoice["days_late"] > 0, "days_late": invoice["days_late"],
         }
         for invoice in figures["unpaid"]
     ]
@@ -1139,7 +1198,7 @@ JOB_GROUPS = {
 
 @router.get("/jobs", response_class=HTMLResponse)
 def jobs_page(request: Request, show: str = "open"):
-    """Every job, newest first: open ones, finished ones, or cancelled ones."""
+    """Every job: open ones in groups by what to do next, or the finished or cancelled ones, newest first."""
     client = logged_in_client(request)
     if client is None:
         return logged_out(request)
@@ -1147,10 +1206,33 @@ def jobs_page(request: Request, show: str = "open"):
     every_job = list(reversed(everything_for(client.id)["jobs"]))
     jobs = [job for job in every_job if job.status in JOB_GROUPS[show][1]]
     counts = {key: sum(1 for job in every_job if job.status in statuses) for key, (_, statuses) in JOB_GROUPS.items()}
+    if show == "open":
+        needs_finishing, coming_up, not_booked = open_job_groups(jobs, uk_now(now_utc()).date())
+        # Each as (its place on the page, title, a line about it, which buttons its jobs get, the jobs).
+        sections = [
+            ("needs-finishing", "Needs finishing", "The day they were booked for has gone.", "finish", needs_finishing),
+            ("coming-up", "Coming up", "", "", coming_up),
+            ("not-booked", "Not booked yet", "", "book", not_booked),
+        ]
+    else:
+        sections = [("", "", "", "", jobs)]
     return page(
         request, "jobs.html", client=client, tab="calendar", jobs=jobs, show=show, groups=JOB_GROUPS, counts=counts,
-        when=when, day_name=lambda moment: day_name(to_uk(moment)),
+        sections=sections, to_invoice=invoices_to_make(client) if show == "open" else {},
+        when=when, day_name=uk_day_name,
     )
+
+
+def invoices_to_make(client):
+    """Return what each job's Create invoice button needs, by job ID, for jobs with a final quote and no invoice yet."""
+    customer_ids = {database.name_key(customer["name"]): customer["id"] for customer in customers_for(client.id)}
+    ready = {}
+    # Reversed, so if a job has two, the one that comes first in the list wins.
+    for quote in reversed(database.quotes_to_invoice(client.id)):
+        customer_id = customer_ids.get(database.name_key(quote.customer_name))
+        if quote.job_id and customer_id:
+            ready[quote.job_id] = {"customer_id": customer_id, "quote": quote.number, "amount": money(left_to_pay(quote))}
+    return ready
 
 
 @router.get("/jobs/{number}", response_class=HTMLResponse)
@@ -1388,7 +1470,7 @@ def settings_page(request, client, form=None, problem=""):
         next_invoice=invoice_label(next_invoice), next_quote=quote_label(next_quote),
         # Shown hidden until Change is tapped, but never after a mistake, so they can see what they typed.
         bank_ending="" if problem else bank_ending(form["bank_details"]),
-        alerts_on=whatsapp_alerts_on(client.id), features=features_for(client),
+        alerts_on=whatsapp_alerts_on(client.id), features=features_for(client), price_count=len(database.get_prices(client.id)),
         request_link=visit_requests.page_link(client) if visit_requests.page_is_on(client) else "",
     )
 
@@ -1397,19 +1479,19 @@ def settings_page(request, client, form=None, problem=""):
 # Starter is missed calls only, so it only sees the first one; the texts Jack sends by himself are Pro Plus.
 FEATURES = [
     ("text_back", "Missed-call text-back",
-     "When you miss a call, Jack texts the caller from your business so they don't ring someone else.", "starter"),
+     "Texts callers you miss, so they don't ring someone else", "starter"),
     ("reminders", "Day-before reminders",
-     "Jack texts customers the day before a booked job, saying when you're coming.", "plus"),
+     "Texts customers the day before a booked job", "plus"),
     ("nudges", "Quote follow-ups",
-     "If a customer hasn't answered a quote after 3 days, Jack asks if you'd like him to chase it.", "plus"),
+     "Asks if you want to chase a quote after 3 days", "plus"),
     ("reviews", "Review requests",
-     "The day after a job's done, Jack asks for a Google review, only if the customer said yes on their quote.", "plus"),
+     "Asks the day after a job, if the customer agreed to it", "plus"),
     ("chasing", "Payment reminders",
-     "When an invoice you've sent is a week overdue, Jack texts the customer one polite reminder. Off until you turn it on.", "plus"),
+     "Texts customers once when an invoice is a week overdue", "plus"),
     ("requests", "Job request page",
-     "A page where customers tell you about a job and when suits them. Jack sends each one straight to you. Off until you turn it on.", "pro"),
+     "Customers tell you about a job, and Jack sends it to you", "pro"),
     ("request_link", "Request page in missed-call texts",
-     "Adds your request page's link to the text missed callers get, so they can tell you about the job straight away.", "pro"),
+     "Adds your page's link to the text missed callers get", "pro"),
 ]
 
 

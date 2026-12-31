@@ -31,19 +31,20 @@
   {% block nav %}{% if client %}
   <nav class="appnav" aria-label="Main">
     <div class="side-top"><span class="wordmark">Ask <span>Jack</span></span><span class="business">{{ client.business_name }}</span></div>
-    <details class="quick">
+    {# Not on Settings on a phone: there's nothing to add there. #}
+    <details class="quick{% if tab == "settings" %} not-on-phone{% endif %}">
       <summary class="fab" aria-label="Add something new">{{ icon("plus") }}<span class="fab-label">New</span></summary>
       <div class="quick-backdrop" data-close></div>
       <div class="quick-sheet">
         <h2>Add something new</h2>
         <a href="/new/job"><span class="icon-box">{{ icon("job") }}</span>
           <span><strong>New job</strong><span class="what">Log a job, and book it in if you know the day</span></span></a>
+        <a href="/new/quote"><span class="icon-box">{{ icon("quote") }}</span>
+          <span><strong>New quote</strong><span class="what">Price a job, then add the costs</span></span></a>
+        <a href="/new/invoice"><span class="icon-box">{{ icon("invoice") }}</span>
+          <span><strong>New invoice</strong><span class="what">From a quote that's ready</span></span></a>
         <a href="/new/job?new=customer"><span class="icon-box">{{ icon("user-plus") }}</span>
           <span><strong>New customer</strong><span class="what">Add them with their first job</span></span></a>
-        <a href="/new/quote"><span class="icon-box">{{ icon("quote") }}</span>
-          <span><strong>Create quote</strong><span class="what">Price a job, then add the costs</span></span></a>
-        <a href="/new/invoice"><span class="icon-box">{{ icon("invoice") }}</span>
-          <span><strong>Create invoice</strong><span class="what">From a quote that's ready</span></span></a>
       </div>
     </details>
     <ul>
@@ -87,16 +88,10 @@
         if (event.key !== "Escape") return;
         for (const menu of document.querySelectorAll("details.menu[open], details.quick[open]")) menu.open = false;
       });
-      // On phones the top bar and tabs slide away when scrolling down, and come back when scrolling up.
-      if (document.body.classList.contains("app")) {
-        let lastY = window.scrollY;
-        window.addEventListener("scroll", () => {
-          const y = window.scrollY;
-          if (Math.abs(y - lastY) < 8) return;
-          const down = y > lastY && y > 120 && !(quick && quick.open);
-          document.body.classList.toggle("nav-hidden", down);
-          lastY = y;
-        }, { passive: true });
+      // A row of filters that slides sideways starts with the chosen one showing.
+      for (const row of document.querySelectorAll(".filters.slide")) {
+        const here = row.querySelector('[aria-current="page"]');
+        if (here) row.scrollLeft = here.offsetLeft - row.offsetLeft - 16;
       }
       // A link to a folded part, like /admin#add-client, opens it.
       const openPart = (id) => {
@@ -111,8 +106,16 @@
       // Buttons that need a yes first, like Mark as paid: <form data-confirm="...">.
       document.addEventListener("submit", (event) => {
         const question = event.target.dataset ? event.target.dataset.confirm : null;
-        if (question && !window.confirm(question)) event.preventDefault();
+        if (question && !window.confirm(question)) return event.preventDefault();
+        // Remember how far down the page this was. Some private windows don't allow it, and that's fine.
+        try { sessionStorage.setItem("stay", JSON.stringify([location.pathname, scrollY, Date.now()])); } catch {}
       });
+      // A button that brings you back to the same page with a message leaves you where you were on it, not at the top.
+      try {
+        const [path, height, at] = JSON.parse(sessionStorage.getItem("stay") || "[]");
+        sessionStorage.removeItem("stay");
+        if (path === location.pathname && Date.now() - at < 15000 && document.querySelector("[data-autohide]")) scrollTo(0, height);
+      } catch {}
       // The message after a button slides away after a few seconds (problems stay until closed),
       // and the address is tidied so a reload doesn't show it again.
       const toast = document.querySelector("[data-toast]");

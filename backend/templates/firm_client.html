@@ -1,15 +1,16 @@
 {% extends "firm_base.html" %}
 {% block title %}{{ person.name }} · Ask Jack{% endblock %}
-{% macro receipt_card(receipt) %}
-<details class="fold receipt"{% if receipt.check %} open{% endif %}>
+{% macro receipt_card(receipt, open=False) %}
+<details class="fold receipt"{% if open %} open{% endif %}>
   <summary><span class="what">{{ receipt.shop or "Shop not clear" }} <span class="peek">{{ uk_date(receipt.spent_on) }} · {{ categories[receipt.category] }}</span>
     {%- if receipt.check %} <b class="badge awaiting">{{ receipt.check }}</b>{% endif %}</span>
     <strong class="num">{{ money(receipt.total_pence) if receipt.total_pence is not none else "No total" }}</strong></summary>
-  <div>
+  <div class="receipt-body">
     {% if receipt.id in photos %}
-    <a href="/firm/clients/{{ person.id }}/receipts/{{ receipt.id }}.jpg" target="_blank" rel="noopener">
+    <a class="shot" href="/firm/clients/{{ person.id }}/receipts/{{ receipt.id }}.jpg" target="_blank" rel="noopener">
       <img loading="lazy" src="/firm/clients/{{ person.id }}/receipts/{{ receipt.id }}.jpg" alt="Photo of the receipt. Opens full size."></a>
-    {% else %}<p class="muted">Typed in, with no photo.</p>{% endif %}
+    {% else %}<p class="muted shot">Typed in, with no photo.</p>{% endif %}
+    <div class="receipt-forms">
     <form method="post" action="/firm/clients/{{ person.id }}/receipts/{{ receipt.id }}">
       <input type="hidden" name="period" value="{{ chosen.key }}">
       <div class="fields">
@@ -24,12 +25,13 @@
     </form>
     <form method="post" action="/firm/clients/{{ person.id }}/receipts/{{ receipt.id }}/delete" data-confirm="Delete this receipt and its photo? This can't be undone.">
       <input type="hidden" name="period" value="{{ chosen.key }}"><button type="submit" class="small light">{{ icon("trash", 16) }}Delete</button></form>
+    </div>
   </div>
 </details>
 {% endmacro %}
 {% block content %}
-<p><a href="/firm?period={{ chosen.key }}">{{ icon("chevron-left", 16) }}Your clients</a></p>
-<h1>{{ person.name }}</h1>
+<a class="back" href="/firm?period={{ chosen.key }}">{{ icon("chevron-left") }}Your clients</a>
+{% if person.status != "joined" %}<div class="page-head"><h1>{{ person.name }}</h1></div>{% endif %}
 
 {% if person.status == "invited" %}
 <div class="card new-link">
@@ -46,34 +48,40 @@
 {% elif person.status == "left" %}
 <p class="muted">They've stopped sharing with you, so Jack won't take any more receipts from them. You can still download what they sent, and they can ask you to delete it.</p>
 {% else %}
-<p class="muted">{{ person.mobile | phone }} · last heard from on {{ heard }}{% if reminded %} · last reminded on {{ reminded }}{% endif %}</p>
-{% if why_not_remind %}<p class="hint">{{ why_not_remind }}</p>{% else %}
-<form method="post" action="/firm/clients/{{ person.id }}/remind"><button type="submit" class="light auto">{{ icon("bell") }}Remind them now</button></form>
-{% endif %}
+<div class="card profile-head">
+  <h1>{{ person.name }}</h1>
+  <ul class="contact-lines">
+    <li>{{ icon("phone", 18) }}<a class="num" href="tel:{{ person.mobile }}">{{ person.mobile | phone }}</a></li>
+    <li>{{ icon("clock", 18) }}<span>Last heard from on {{ heard }}{% if reminded %}<br><span class="muted">Last reminded on {{ reminded }}</span>{% endif %}</span></li>
+  </ul>
+  {% if why_not_remind %}<p class="hint">{{ why_not_remind }}</p>{% else %}
+  <form method="post" action="/firm/clients/{{ person.id }}/remind"><button type="submit" class="light auto">{{ icon("bell") }}Remind them now</button></form>
+  {% endif %}
+</div>
 {% endif %}
 
 {% if to_check %}
 <h2>To check <span class="count">{{ to_check | length }}</span></h2>
-{% for receipt in to_check %}{{ receipt_card(receipt) }}{% endfor %}
+{# The first one is open, ready to go. #}
+<div class="fold-list">{% for receipt in to_check %}{{ receipt_card(receipt, open=loop.first) }}{% endfor %}</div>
 {% endif %}
 
 {% if person.status != "invited" or count %}
 <h2>Receipts</h2>
 {% include "firm_period.html" %}
-<div class="card money-summary">
-  <span class="label">{{ chosen.name }}{% if so_far %}, so far{% endif %}</span>
-  <span class="line">{{ chosen.dates }}</span>
-  <span class="paid-line">Receipts <strong class="num">{{ money(total) }}</strong></span>
-  {% for label, pence in totals %}<span class="line">{{ label }}: {{ money(pence) }}</span>{% endfor %}
-  {% if vat %}<span class="line">VAT on receipts: {{ money(vat) }}</span>{% endif %}
+<div class="card money-top">
+  <span class="label wide first">{{ chosen.name }}{% if so_far %}, so far{% endif %} <span class="dates">{{ chosen.dates }}</span></span>
+  <div class="figure"><span class="label">Receipts</span><span class="big num">{{ money(total) }}</span></div>
+  <div class="figure"><span class="label">VAT on them</span><span class="big num">{{ money(vat) }}</span></div>
+  {% if totals %}<dl class="wide split">{% for label, pence in totals %}<div><dt>{{ label }}</dt><dd class="num">{{ money(pence) }}</dd></div>{% endfor %}</dl>{% endif %}
 </div>
 {% if count %}
-<div class="button-row">
+<div class="button-row downloads">
   <a class="btn auto" href="/firm/clients/{{ person.id }}/records.xlsx?period={{ chosen.key }}">{{ icon("download") }}Spreadsheet</a>
   <a class="btn light auto" href="/firm/clients/{{ person.id }}/records.zip?period={{ chosen.key }}">{{ icon("download") }}With photos</a>
 </div>
-{% for receipt in receipts %}{{ receipt_card(receipt) }}{% endfor %}
-{% else %}<p class="muted">Nothing for these dates yet.</p>{% endif %}
+{% if receipts %}<div class="fold-list">{% for receipt in receipts %}{{ receipt_card(receipt) }}{% endfor %}</div>{% endif %}
+{% else %}<div class="card quiet-row"><span class="muted">Nothing for these dates yet</span></div>{% endif %}
 {% endif %}
 
 <details class="fold">

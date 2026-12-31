@@ -21,6 +21,20 @@ def uk_now(now_utc):
     return now_utc.astimezone(UK)
 
 
+def due_day(invoiced_at, days_to_pay):
+    """Return the UK date an invoice has to be paid by: the day it was made plus the days to pay."""
+    return to_uk(invoiced_at).date() + timedelta(days=days_to_pay)
+
+
+def days_late(invoiced_at, days_to_pay, now):
+    """Return how many days past its due date an invoice is: 1 the day after, 0 or less before then.
+
+    Whole days on the calendar, not 24-hour stretches. An invoice due on 22 Nov is a day late all
+    through 23 Nov, whatever time of day it was made.
+    """
+    return (uk_now(now).date() - due_day(invoiced_at, days_to_pay)).days
+
+
 def start_time(day, at):
     """Return the UK day and time as one time-zone-aware moment, or midnight for no time."""
     return datetime.combine(day, at or NO_TIME, tzinfo=UK)
@@ -30,6 +44,19 @@ def clock(moment):
     """Return a time like "9am" or "2:30pm"."""
     minutes = f":{moment:%M}" if moment.minute else ""
     return f"{moment.hour % 12 or 12}{minutes}{'am' if moment.hour < 12 else 'pm'}"
+
+
+def open_job_groups(jobs, today):
+    """Split open jobs into (needs finishing, coming up, not booked yet), each in the order to deal with them.
+
+    A job needs finishing once the last day it was booked for has gone. Jobs with a date go
+    soonest first, and jobs without one go oldest first, as they've waited longest.
+    """
+    booked = sorted((job for job in jobs if job.starts_at), key=lambda job: to_uk(job.starts_at))
+    needs_finishing = [job for job in booked if days_of(job)[-1] < today]
+    coming_up = [job for job in booked if days_of(job)[-1] >= today]
+    not_booked = sorted((job for job in jobs if not job.starts_at), key=lambda job: job.id)
+    return needs_finishing, coming_up, not_booked
 
 
 def when(starts_at, ends_on=None):

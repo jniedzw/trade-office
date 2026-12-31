@@ -1,9 +1,11 @@
 {% extends "base.html" %}
 {% block title %}Prices · {{ client.business_name }}{% endblock %}
 {% block content %}
-<p><a href="/settings" class="muted">← Settings</a></p>
-<p class="hello"><strong>Your prices</strong></p>
-<p class="muted">Jack uses these when he writes your quotes. You can also send PRICE boiler service 85 on WhatsApp.</p>
+<a class="back" href="/settings">{{ icon("chevron-left") }}Settings</a>
+<div class="page-head"><div>
+  <h1>Your prices</h1>
+  <p class="sub">Jack uses these when he writes your quotes. You can also send PRICE boiler service 85 on WhatsApp.</p>
+</div></div>
 
 {% if problem %}<div class="problem">{{ problem }}
   {% if skipped %}<ul style="margin: 8px 0 0; font-weight: 400;">{% for line in skipped %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
@@ -16,7 +18,7 @@
   <button type="submit">Save</button>
 </form>
 
-<h2>Saved prices{% if prices %} ({{ prices | length }}){% endif %}</h2>
+<h2>Saved prices{% if prices %} <span class="count">{{ prices | length }}</span>{% endif %}</h2>
 <div class="card">
   {% for name, pence in prices %}
   <div class="job">
@@ -36,30 +38,37 @@
     </div>
   </div>
   {% else %}
-  <p class="muted" style="margin: 0;">No prices yet. Add one above, or paste a list below.</p>
+  <p class="muted" style="margin: 0;">No prices yet. Add one above, or a whole list below.</p>
   {% endfor %}
 </div>
 
-<h2>Read prices from photos</h2>
-<form class="card" method="post" action="/prices/photos" enctype="multipart/form-data"
+<h2>More ways to add them</h2>
+<div class="fold-list">
+  <details class="fold">
+  <summary>{{ icon("camera") }}Read prices from photos</summary>
+<form method="post" action="/prices/photos" enctype="multipart/form-data"
       onsubmit="this.querySelector('button').disabled = true; this.querySelector('button').textContent = 'Reading…';">
-  <p class="muted" style="margin-top: 0;">Photos of your price list, or of supplier invoices and receipts, up to {{ photos_max }} at once. Jack reads the prices into the box below for you to check. Nothing is saved until you tap Save the list.</p>
+  <p class="muted" style="margin-top: 0;">Photos of your price list, or of supplier invoices and receipts, up to {{ photos_max }} at once. Jack reads the prices into the list box for you to check. Nothing is saved until you tap Save the list.</p>
   <input type="file" name="photos" accept="image/*" multiple required aria-label="Photos of prices">
   <p><button type="submit">Read the prices</button></p>
 </form>
-
-<h2 id="paste">Paste a list</h2>
-<form class="card" method="post" action="/prices/paste">
+  </details>
+  <details class="fold" id="paste"{% if pasted or found %} open{% endif %}>
+  <summary>{{ icon("file") }}Paste a list</summary>
+<form method="post" action="/prices/paste">
   {% if found %}<p class="found"><strong>Jack read {{ found }} price{{ "s" if found != 1 }} from your photos.</strong> Photos can be misread, so check them, change anything that's wrong, then tap Save the list.</p>{% endif %}
   <p class="muted" style="margin-top: 0;">One price a line, with the price at the end. Saving a name that's already there changes its price.</p>
   <textarea name="prices" rows="{{ [6, (pasted.splitlines() | length) + 1] | max }}" placeholder="Boiler service 85&#10;Day rate 250&#10;Radiator valve 12.50"{% if found %} autofocus{% endif %}>{{ pasted }}</textarea>
   <p><button type="submit">Save the list</button></p>
 </form>
-
-<h2>Materials markup</h2>
-<form class="card row" method="post" action="/prices/markup">
+  </details>
+  <details class="fold">
+  <summary>{{ icon("tag") }}Materials markup <span class="peek">{{ client.markup_percent }}%</span></summary>
+<form class="row" method="post" action="/prices/markup">
   <span style="flex: 1;">Added to materials on your quotes</span>
   <input name="markup" type="text" inputmode="numeric" value="{{ client.markup_percent }}" aria-label="Markup percent" style="width: 70px;"> %
   <button class="small" type="submit">Save</button>
 </form>
+  </details>
+</div>
 {% endblock %}

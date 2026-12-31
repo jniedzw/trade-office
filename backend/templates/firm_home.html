@@ -1,19 +1,28 @@
 {% extends "firm_base.html" %}
 {% block title %}Your clients · Ask Jack{% endblock %}
 {% macro rows(people) %}
-<div class="card needs">
+<div class="card flush">
   {% for row in people %}
-  <a class="need" href="{{ row.path }}?period={{ chosen.key }}">
-    <span><strong>{{ row.name }}</strong>{% if row.line %}<br><span class="muted">{{ row.line }}</span>{% endif %}</span>
+  <a class="row-link list-row person" href="{{ row.path }}?period={{ chosen.key }}">
+    <span class="grow"><strong>{{ row.name }}</strong>{% if row.line %}<span class="where">{{ row.line }}</span>{% endif %}</span>
     <b class="badge {{ row.colour }}">{{ row.status }}</b>{{ icon("chevron-right", 18) }}</a>
   {% endfor %}
 </div>
 {% endmacro %}
 {% block content %}
-<h1>Your clients</h1>
-{% include "firm_period.html" %}
-{% if trades or clients %}
-<p><a class="btn light auto" href="/firm/everyone.zip?period={{ chosen.key }}">{{ icon("download") }}Download everyone</a></p>
+{% set look = ((trades + clients) | selectattr("needs_you") | list) | length %}
+<div class="page-head"><div>
+  <h1>Your clients</h1>
+  {% if trades or clients %}<p class="sub">{% if look %}{{ look }} of {{ (trades + clients) | length }} to look at, at the top of each list{% else %}All {{ (trades + clients) | length }} up to date{% endif %}</p>{% endif %}
+</div></div>
+<div class="firm-bar">
+  {% include "firm_period.html" %}
+  {% if trades or clients %}<a class="btn light auto" href="/firm/everyone.zip?period={{ chosen.key }}" aria-label="Download everyone">{{ icon("download") }}<span class="wide-only">Download everyone</span></a>{% endif %}
+</div>
+{% if (trades + clients) | length > 8 %}
+<div class="search stay">{{ icon("search") }}
+  <input type="search" id="find" placeholder="Find a client" aria-label="Find a client" autocomplete="off" spellcheck="false" enterkeyhint="search"></div>
+<div class="card quiet-row" id="none" hidden><span class="muted">No clients match that</span></div>
 {% endif %}
 
 <h2>Tradespeople using Ask Jack</h2>
@@ -53,4 +62,19 @@
 {% endif %}
 <p class="hint page-foot">Jack's totals are read from photos by AI, so check them against the receipts before you file anything. <a href="/firm/terms">Terms</a></p>
 {% include "copy_script.html" %}
+<script>
+  // Shows only the people whose name matches what's typed. Nothing leaves this page.
+  (() => {
+    const find = document.getElementById("find");
+    if (find) find.addEventListener("input", () => {
+      const typed = find.value.trim().toLowerCase();
+      let shown = 0;
+      for (const row of document.querySelectorAll(".person")) {
+        row.hidden = !row.querySelector("strong").textContent.toLowerCase().includes(typed);
+        shown += !row.hidden;
+      }
+      document.getElementById("none").hidden = shown > 0;
+    });
+  })();
+</script>
 {% endblock %}

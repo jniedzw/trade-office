@@ -1,11 +1,14 @@
 {# Call and Directions buttons, for a phone number and an address (either can be empty).
    Call opens the phone's dialler and Directions its maps app.
    Use it with {% call %} to add more on the end, like a Job done button. #}
+{% macro directions(address) -%}
+https://www.google.com/maps/search/?api=1&query={{ address | replace('\n', ', ') | urlencode }}
+{%- endmacro %}
 {% macro contact_chips(phone, address) %}
 {% if phone or address or caller is defined %}
 <div class="chips">
   {% if phone %}<a class="chip" href="tel:{{ phone }}">{{ icon("phone", 16) }}Call</a>{% endif %}
-  {% if address %}<a class="chip" href="https://www.google.com/maps/search/?api=1&query={{ address | replace('\n', ', ') | urlencode }}">{{ icon("pin", 16) }}Directions</a>{% endif %}
+  {% if address %}<a class="chip" href="{{ directions(address) }}">{{ icon("pin", 16) }}Directions</a>{% endif %}
   {{ caller() if caller is defined }}
 </div>
 {% endif %}

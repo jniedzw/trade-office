@@ -1,64 +1,60 @@
 {% extends "base.html" %}
 {% block title %}Jobs · {{ client.business_name }}{% endblock %}
 {% block content %}
+{% from "parts.html" import job_status, job_row with context %}
 {# Seven days from today, or a week either side. Free days show too, so gaps for new work stand out,
    and tapping one starts a job for that day. A day list on phones, seven columns on computers. #}
-<div class="page-head">
-  <h1>Jobs</h1>
-  <a class="btn" href="/new/job">{{ icon("plus") }}New job</a>
-</div>
 {% with view = "week" %}{% include "jobs_switch.html" %}{% endwith %}
 
 <div class="week-nav">
   <a class="btn light arrow" href="/calendar?week={{ week - 1 }}" aria-label="Previous week">{{ icon("chevron-left") }}</a>
   <div class="range">
     <strong>{{ week_range }}</strong>
-    <span>{% if week == 0 %}The next 7 days{% elif week > 0 %}{{ week }} week{{ "s" if week != 1 }} ahead{% else %}{{ week | abs }} week{{ "s" if week != -1 }} back{% endif %} · {{ booked_count }} job{{ "s" if booked_count != 1 }}</span>
+    <span>{{ booked_count }} job{{ "s" if booked_count != 1 }}{% if week %} · {{ week | abs }} week{{ "s" if week | abs != 1 }} {{ "ahead" if week > 0 else "back" }}{% endif %}</span>
   </div>
-  <a class="btn light small" href="/calendar"{% if week == 0 %} aria-current="page"{% endif %}>This week</a>
+  {% if week %}<a class="btn small light" href="/calendar">Today</a>{% endif %}
   <a class="btn light arrow" href="/calendar?week={{ week + 1 }}" aria-label="Next week">{{ icon("chevron-right") }}</a>
 </div>
 
 <div class="week">
   {% for day, todays in days %}
   {% set name = day_name(day) %}
-  <section class="cal-day{% if todays %} booked{% endif %}{% if day == today %} today{% endif %}" aria-label="{{ name }}{% if day == today %}, today{% endif %}">
+  {% if todays %}
+  <section class="cal-day booked{% if day == today %} today{% endif %}" aria-label="{{ name }}{% if day == today %}, today{% endif %}">
     <div class="cal-day-head">
-      <span class="date"><span class="dow">{{ day.strftime("%a") }}</span> {{ day.day }} {{ day.strftime("%b") }}{% if day == today %}<small>Today</small>{% endif %}</span>
-      {% if todays %}<a class="cal-add" href="/new/job?day={{ day.isoformat() }}" aria-label="New job on {{ name }}">{{ icon("plus") }}</a>{% endif %}
+      <span class="date"><span class="dow">{{ day.strftime("%a") }}</span> {{ day.day }} {{ day.strftime("%b") }}</span>
+      {% if day == today %}<span class="now">Today</span>{% endif %}
+      <span class="how-many">{{ todays | length }} job{{ "s" if todays | length != 1 }}</span>
+      <a class="cal-add" href="/new/job?day={{ day.isoformat() }}" aria-label="New job on {{ name }}">{{ icon("plus") }}</a>
     </div>
-    {% if todays %}
     <div class="cal-jobs">
       {% for label, job in todays %}
-      <a class="cal-job{% if job.done_at %} done{% endif %}" href="/jobs/{{ job.number }}">
-        {% if label %}<span class="when">{{ label }}</span>{% endif %}
+      <a class="cal-job {{ job.status }}" href="/jobs/{{ job.number }}">
+        <span class="top"><span class="when">{{ label or "Any time" }}</span>{{ job_status(job) }}</span>
         <span class="who">{{ job.customer_name }}</span>
         <span class="what">{{ job.work }}</span>
-        {% if job.address %}<span class="addr">{{ job.address.splitlines()[0] }}</span>{% endif %}
-        {% if job.done_at %}<span class="badge paid">{{ icon("check", 14) }}Done</span>{% endif %}
+        {% if job.address %}<span class="addr">{{ job.address | short_address }}</span>{% endif %}
       </a>
       {% endfor %}
     </div>
-    {% else %}
-    <a class="cal-free" href="/new/job?day={{ day.isoformat() }}" aria-label="Free. Add a job on {{ name }}">
-      <span class="free-word">Free</span><span class="free-add">{{ icon("plus", 16) }}Add a job</span></a>
-    {% endif %}
   </section>
+  {% else %}
+  <a class="cal-day free{% if day == today %} today{% endif %}" href="/new/job?day={{ day.isoformat() }}" aria-label="{{ name }}{% if day == today %}, today{% endif %}. Free. Add a job">
+    <span class="date"><span class="dow">{{ day.strftime("%a") }}</span> {{ day.day }} {{ day.strftime("%b") }}</span>
+    {% if day == today %}<span class="now">Today</span>{% endif %}
+    <span class="free-word">Free</span>{{ icon("plus") }}
+  </a>
+  {% endif %}
   {% endfor %}
 </div>
 
-<details class="fold"{% if not_booked and week == 0 %} open{% endif %}>
+{% if not_booked %}
+<details class="fold"{% if week == 0 %} open{% endif %}>
   <summary>{{ icon("clock") }}Not booked yet <span class="peek">{{ not_booked | length }} job{{ "s" if not_booked | length != 1 }}</span></summary>
-  <div>
-    {% for job in not_booked %}
-    <div class="item">
-      <a class="title" href="/jobs/{{ job.number }}">{{ job.customer_name }}: {{ job.work }}</a>
-      <div class="acts"><a class="btn small light" href="/jobs/{{ job.number }}">{{ icon("calendar", 16) }}Book it in</a></div>
-    </div>
-    {% else %}
-    <p class="muted">Everything's booked in.</p>
-    {% endfor %}
-  </div>
+  <div class="job-rows">{% for job in not_booked %}{{ job_row(job, action="book") }}{% endfor %}</div>
 </details>
+{% else %}
+<p class="hint">Every job is booked in.</p>
+{% endif %}
 
 {% endblock %}

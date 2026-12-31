@@ -1,11 +1,14 @@
 {# A period's totals, the same for the tradesperson and their accountant. #}
-<div class="card money-summary">
-  <span class="label">{{ period.name }}{% if so_far %}, so far{% endif %}</span>
-  <span class="line">{{ period.dates }}</span>
-  <span class="paid-line">Money in <strong class="num">{{ money(figures.income_pence) }}</strong></span>
-  <span class="paid-line">Money out <strong class="num">{{ money(figures.spent_pence) }}</strong></span>
-  {% for label, pence in figures.by_category %}<span class="line">{{ label }}: {{ money(pence) }}</span>{% endfor %}
-  {% if figures.vat_pence %}<span class="line">VAT on receipts: {{ money(figures.vat_pence) }}</span>{% endif %}
-  {% if missing %}<span class="line">{{ missing }} expense{{ "s have" if missing != 1 else " has" }} no receipt photo</span>{% endif %}
-  <span class="line muted">{{ not_hmrc }}</span>
+<div class="card money-top">
+  <span class="label wide first">{{ period.name }}{% if so_far %}, so far{% endif %} <span class="dates">{{ period.dates }}</span></span>
+  <div class="figure"><span class="label">Money in</span><span class="big num in">{{ money(figures.income_pence) }}</span></div>
+  <div class="figure"><span class="label">Money out</span><span class="big num">{{ money(figures.spent_pence) }}</span></div>
+  {% if figures.by_category or figures.vat_pence %}
+  <dl class="wide split">
+    {% for label, pence in figures.by_category %}<div><dt>{{ label }}</dt><dd class="num">{{ money(pence) }}</dd></div>{% endfor %}
+    {% if figures.vat_pence %}<div><dt>VAT on receipts</dt><dd class="num">{{ money(figures.vat_pence) }}</dd></div>{% endif %}
+  </dl>
+  {% endif %}
+  {% if missing %}<span class="wide photo-gap">{{ icon("camera", 16) }}{{ missing }} expense{{ "s have" if missing != 1 else " has" }} no receipt photo</span>{% endif %}
 </div>
+<p class="hint">{{ not_hmrc }}</p>

@@ -8,31 +8,42 @@
     <h1>Customers</h1>
     {% if customers %}<p class="sub" id="shown">{{ customers | length }} customer{{ "s" if customers | length != 1 }}</p>{% endif %}
   </div>
-  <a class="btn" href="/new/job?new=customer">{{ icon("user-plus") }}New customer</a>
+  <a class="btn desk-only" href="/new/job?new=customer">{{ icon("user-plus") }}New customer</a>
 </div>
 
 {% if customers %}
-<div class="search">
+<div class="search stay">
   {{ icon("search") }}
-  <input type="search" id="find" placeholder="Name, address, postcode or phone" aria-label="Search customers"
+  <input type="search" id="find" placeholder="Name, address or phone" aria-label="Search customers by name, address, postcode or phone"
          autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
 </div>
+{% from "contact.html" import directions %}
 <div class="cust-grid">
   {% for customer in customers %}
-  {% set address = (customer.address or "") | replace("\n", ", ") %}
-  <div class="cust" data-search="{{ [customer.name, address, customer.notes or '', customer.phone or '', customer.phone | phone] | join(' ') }}">
+  {% set about = more[customer.id] %}
+  <div class="cust" data-search="{{ [customer.name, (customer.address or "") | replace("\n", ", "), customer.notes or '', customer.phone or '', customer.phone | phone] | join(' ') }}">
     <a class="cust-main" href="/customers/{{ customer.id }}">
       <span class="name-line"><strong>{{ customer.name }}</strong>
-        <span class="meta">{{ customer.jobs }} job{{ "s" if customer.jobs != 1 }}</span></span>
-      {% if address %}<span class="line">{{ address }}</span>{% endif %}
-      <span class="line">{% if customer.phone %}<span class="num">{{ customer.phone | phone }}</span> · {% endif %}Last seen {{ short_date(customer.last_seen) }}</span>
-      {% if customer.notes %}<span class="line note">{{ customer.notes | truncate(70) }}</span>{% endif %}
+        {% if about.owed_pence %}<span class="badge {{ 'overdue' if about.overdue else 'awaiting' }}">Owes {{ money(about.owed_pence) }}</span>{% endif %}</span>
+      <span class="line">{{ customer.address | short_address or "No address yet" }}</span>
+      <span class="line">{% if about.last_visit %}Last visit {{ short_date(about.last_visit) }}{% else %}Not visited yet{% endif %} · {{ customer.jobs }} job{{ "s" if customer.jobs != 1 }}</span>
     </a>
-    <div class="toolbar compact">
-      {% if customer.phone %}<a href="tel:{{ customer.phone }}" aria-label="Call {{ customer.name }}">{{ icon("phone") }}Call</a>{% endif %}
-      {% if address %}<a href="https://www.google.com/maps/search/?api=1&query={{ address | urlencode }}" aria-label="Directions to {{ customer.name }}">{{ icon("pin") }}Directions</a>{% endif %}
-      <a href="/customers/{{ customer.id }}" aria-label="History for {{ customer.name }}">{{ icon("history") }}History</a>
+    {# Each button keeps its place, greyed out if there's no number or address, so a thumb learns where they are. #}
+    <div class="cust-acts">
+      {% if customer.phone %}<a href="tel:{{ customer.phone }}" aria-label="Call {{ customer.name }}">{{ icon("phone") }}Call</a>
+      {% else %}<span class="off">{{ icon("phone") }}Call</span>{% endif %}
+      {% if customer.address %}<a href="{{ directions(customer.address) }}" aria-label="Directions to {{ customer.name }}">{{ icon("pin") }}Directions</a>
+      {% else %}<span class="off">{{ icon("pin") }}Directions</span>{% endif %}
+      <a href="/customers/{{ customer.id }}#history" aria-label="History for {{ customer.name }}">{{ icon("history") }}History</a>
       <a href="/new/job?customer={{ customer.id }}" aria-label="New job for {{ customer.name }}">{{ icon("plus") }}New job</a>
+      <details class="menu up">
+        <summary aria-label="More for {{ customer.name }}">{{ icon("more") }}</summary>
+        <div class="menu-items">
+          <a href="/new/quote?customer={{ customer.id }}">{{ icon("quote") }}New quote</a>
+          <a href="/customers/{{ customer.id }}#notes-part">{{ icon("file") }}Notes</a>
+          <a href="/customers/{{ customer.id }}#details">{{ icon("edit") }}Phone and address</a>
+        </div>
+      </details>
     </div>
   </div>
   {% endfor %}

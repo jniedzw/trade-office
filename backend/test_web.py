@@ -1,5 +1,5 @@
 import json
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
 
 from openpyxl import load_workbook
@@ -203,7 +203,7 @@ def test_today_shows_todays_jobs_with_map_and_phone_links(monkeypatch, tmp_path)
 
     text = client.get("/me", headers=as_cookie(log_in())).text
 
-    assert "Mrs Jones</strong>: Leaking radiator" in text
+    assert "<strong>Mrs Jones</strong>" in text and '<span class="what">Leaking radiator</span>' in text
     assert "maps/search/?api=1&query=12%20Test%20Road%2C%20Liverpool" in text
     assert 'href="tel:+447700900123"' in text
     # Tapping the name and the work opens the job.
@@ -226,9 +226,10 @@ def test_today_shows_only_the_essentials(monkeypatch, tmp_path):
     assert "Mrs Jones" in text and "Owed to you" in text
     # The job counts went: the lists underneath already show them.
     assert "Jobs today" not in text and "Next 7 days" not in text
-    # An accepted quote needs booking in, so it shows. One still waiting for an answer doesn't.
-    assert "<strong>Ms Brown</strong> said yes to your quote" in text
-    assert "Mr Smith" not in text
+    # An accepted quote needs booking in. One the customer hasn't answered shows apart from it, further down.
+    assert "<strong>Ms Brown</strong> said yes" in text
+    waiting = text[text.index("Waiting for an answer"):]
+    assert "<strong>Mr Smith</strong>" in waiting and "Boiler service · sent today" in waiting and "Ms Brown" not in waiting
     # New job and New quote are in the + menu on every page, not big buttons on Today.
     assert text.count('href="/new/quote"') == 1
     assert 'href="/me" aria-current="page"' in text
@@ -269,7 +270,25 @@ def test_today_with_nothing_booked_offers_to_schedule_a_job(monkeypatch, tmp_pat
     text = client.get("/me", headers=as_cookie(log_in())).text
 
     assert "Nothing booked today" in text and f'href="/new/job?day={today.isoformat()}"' in text
-    assert "Nothing else booked in the next 7 days." in text
+    assert "Nothing else in the next 7 days" in text
+    # Parts with nothing in them are left out.
+    shown = text[text.index("<main>"):]
+    for part in ("to finish off", "Waiting for an answer", "To book in", "Missed calls", "New requests"):
+        assert part not in shown
+
+
+def test_today_counts_jobs_to_finish_off(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    today = diary.uk_now(database.now_utc())
+    for name, days_ago, last_day in [("Mrs Late", 2, None), ("Mrs Still On", 2, today.date()), ("Mrs Today", 0, None)]:
+        database.book_job(database.save_job(1, name, "New tap"), today - timedelta(days=days_ago), last_day)
+    done = database.save_job(1, "Mr Done", "New tap")
+    database.book_job(done, today - timedelta(days=3))
+    database.mark_job_done(done)
+
+    text = client.get("/me", headers=as_cookie(log_in())).text
+
+    assert "1 job to finish off" in text and 'href="/jobs#needs-finishing"' in text
 
 
 def test_coming_up_shows_a_long_job_once_with_its_last_day(monkeypatch, tmp_path):
@@ -409,15 +428,46 @@ def test_customer_cards_have_call_directions_history_and_new_job(monkeypatch, tm
     jones, smith = cards["Mrs Jones"], cards["Mr Smith"]
     number = customer_id()
 
-    assert "07700 900123" in jones and "12 Test Road, L18 2AB" in jones and "1 job</span>" in jones
+    assert "12 Test Road, L18\u00a02AB" in jones and "Not visited yet · 1 job</span>" in jones
     assert 'href="tel:+447700900123"' in jones and "query=12%20Test%20Road%2C%20L18%202AB" in jones
-    assert f'href="/customers/{number}" aria-label="History for Mrs Jones"' in jones
+    assert f'href="/customers/{number}#history" aria-label="History for Mrs Jones"' in jones
     assert f'href="/new/job?customer={number}"' in jones
     # Search finds them however the number or postcode is typed, so both ways are in what it searches.
     assert "+447700900123 07700 900123" in jones.split(">")[0]
-    # No phone or address, no Call or Directions, but History and New job are always there.
+    # No phone or address: Call and Directions are greyed out in their places, and don't do anything.
+    assert smith.count('<span class="off">') == 2 and '<span class="off">' not in jones
     assert "tel:" not in smith and "maps" not in smith and "History for Mr Smith" in smith
     assert 'href="/new/job?new=customer"' in text
+
+
+def test_a_customer_shows_what_they_owe_and_their_last_visit(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    now = database.now_utc()
+    for name, days in [("Mrs Late", -20), ("Mrs Soon", 3), ("Mr Off", -5)]:
+        job_id = database.save_job(1, name, "New tap", address="4 test lane\nengland\nl17 4aa")
+        database.book_job(job_id, now + timedelta(days=days))
+    database.cancel_job(job_id)
+    for days_ago in (30, 1):
+        quote_id = database.save_quote(1, "mrs late", "New tap", "NT", 9000)
+        age_invoice(database.save_invoice(1, quote_id, "4 test lane").id, days_ago)
+    paid = database.save_quote(1, "Mrs Late", "Old tap", "OT", 5000)
+    database.mark_paid(1, database.save_invoice(1, paid, "4 test lane").number)
+    cookie = as_cookie(log_in())
+
+    cards = {card.split("<strong>")[1].split("<")[0]: card for card in client.get("/customers", headers=cookie).text.split('<div class="cust"')[1:]}
+    late = next(card for name, card in cards.items() if name.lower() == "mrs late")
+    visited = web.short_date(diary.to_uk(now - timedelta(days=20)).date())
+
+    assert "Owes £180.00" in late and "badge overdue" in late and f"Last visit {visited}" in late
+    # A day still to come, or a cancelled job, isn't a visit.
+    assert "Not visited yet" in cards["Mrs Soon"] and "Owes" not in cards["Mrs Soon"] and "Not visited yet" in cards["Mr Off"]
+
+    number = late.split('href="/customers/')[1].split('"')[0]
+    text = client.get(f"/customers/{number}", headers=cookie).text
+    assert "Owes you" in text and "£90.00 of it is overdue" in text
+    assert "£50.00 so far" in text.split('id="payments"')[1]
+    # Tidied where it shows, but the box to change it has what they typed.
+    assert "4 Test Lane, L17 4AA" in text and "4 test lane\nengland\nl17 4aa</textarea>" in text
 
 
 def test_no_customers_yet(monkeypatch, tmp_path):
@@ -708,9 +758,9 @@ def test_money_page(monkeypatch, tmp_path):
     cookie = as_cookie(log_in())
 
     text = client.get("/money", headers=cookie).text
-    assert '<span class="big num">£1,250.50</span>' in text and "1 invoice not paid yet" in text
+    assert '<span class="big num">£1,250.50</span>' in text and "1 invoice</span>" in text
     assert "of it is overdue" not in text
-    assert 'Paid this month <strong class="num">£85.00</strong>' in text
+    assert '<span class="big num in">£85.00</span>' in text.split("Paid this month")[1]
     assert 'href="/money?show=outstanding" aria-current="page">Unpaid <span class="count">1</span>' in text
     assert "INV-0001" in text and "Not paid yet" in text and "INV-0002" not in text
 
@@ -735,7 +785,7 @@ def test_money_puts_the_most_overdue_first_with_its_due_date(monkeypatch, tmp_pa
     text = client.get("/money", headers=cookie).text
 
     # Overdue ones sit at the top of "Unpaid", most overdue first, and the summary says how much.
-    assert "£200.00 of it is overdue" in text and "3 invoices not paid yet" in text
+    assert "£200.00 of it is overdue" in text and "3 invoices</span>" in text
     assert text.index("Mr Smith") < text.index("Mrs Jones") < text.index("Ms Brown")
     # Old links to ?show=overdue still work and show only the overdue ones.
     assert "Ms Brown" not in client.get("/money?show=overdue", headers=cookie).text
@@ -743,6 +793,28 @@ def test_money_puts_the_most_overdue_first_with_its_due_date(monkeypatch, tmp_pa
     # The same due date as the PDF: the invoice date plus 14 days to pay.
     due = database.get_invoice_by_number(1, 2).time + timedelta(days=14)
     assert f"Due {due.day} {due:%b %Y}" in text
+
+
+def test_money_says_once_when_everything_is_overdue(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    for name in ("Mrs Jones", "Mr Smith"):
+        invoice = database.save_invoice(1, database.save_quote(1, name, "Work", "WK", 10000), "12 Test Road")
+        age_invoice(invoice.id, 20)
+
+    text = client.get("/money", headers=as_cookie(log_in())).text
+
+    assert "All of it is overdue" in text and "£200.00 of it is overdue" not in text
+    # One tag each, not "Overdue" and the days as well.
+    for row in text.split('<li class="inv">')[1:3]:
+        assert row.count("overdue</span>") == 1 and "6 days overdue" in row
+
+
+def test_settings_show_how_many_prices_are_saved(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    cookie = as_cookie(log_in())
+    assert "None saved yet" in client.get("/settings", headers=cookie).text
+    client.post("/prices/save", data={"name": "Boiler service", "price": "85"}, headers=cookie)
+    assert "1 saved" in client.get("/settings", headers=cookie).text
 
 
 def test_money_has_one_main_button_per_invoice(monkeypatch, tmp_path):
@@ -1018,6 +1090,7 @@ def test_settings_hide_the_bank_details_until_change_is_tapped(monkeypatch, tmp_
 
     # Nothing saved yet: every section is open to fill in, and the bank box is there to type in.
     first = client.get("/settings", headers=cookie).text
+    assert 'class="save-bar dirty"' in first and "Not saved yet" in first
     assert first.count('<details class="fold stack" open>') == 5 and "•••• " not in first
     assert '<textarea id="bank_details" name="bank_details" rows="4" required>' in first
 
@@ -1047,14 +1120,14 @@ def test_notification_switches(monkeypatch, tmp_path):
     database.set_plan(1, "plus")
 
     text = client.get("/settings", headers=cookie).text
-    assert "By text message" in text and "Use WhatsApp" in text and "Turn off" in text
+    assert "By text message" in text and "Use WhatsApp" in text and 'aria-checked="true" aria-labelledby="reminders-title"' in text
 
     alerts = flash_after(client.post("/settings/preferences", data={"setting": "alerts", "on": "yes"},
                                      headers=cookie, follow_redirects=False), cookie)
     assert database.whatsapp_alerts_on(1) and "Missed-call alerts will come on WhatsApp" in alerts and "Use texts instead" in alerts
     reminders = flash_after(client.post("/settings/preferences", data={"setting": "reminders", "on": "no"},
                                         headers=cookie, follow_redirects=False), cookie)
-    assert database.get_client(1).reminders_on is False and "reminders to customers are off" in reminders and "Turn on" in reminders
+    assert database.get_client(1).reminders_on is False and "reminders to customers are off" in reminders and 'aria-checked="false" aria-labelledby="reminders-title"' in reminders
     for name, flash in (("text_back", "Text-back is paused"), ("nudges", "ask about chasing quotes."),
                         ("reviews", "Review requests are off")):
         text = flash_after(client.post("/settings/preferences", data={"setting": name, "on": "no"},
@@ -1704,16 +1777,16 @@ def test_the_calendar_shows_this_week_with_free_days(monkeypatch, tmp_path):
 
     today = diary.uk_now(database.now_utc()).date()
     last = today + timedelta(days=6)
-    assert f'<span class="dow">{today:%a}</span> {today.day} {today:%b}<small>Today</small>' in text
+    assert f'<span class="dow">{today:%a}</span> {today.day} {today:%b}</span>' in text
     assert '<span class="who">Mrs Jones</span>' in text and "Leaking radiator" in text and "12 Test Road" in text
     assert '<span class="when">9am</span>' in text
     # Seven days from today, with the empty ones marked free. Tapping a free day starts a job on it.
-    assert text.count('<section class="cal-day') == 7 and text.count(">Free<") == 6
+    assert text.count('class="cal-day ') == 7 and text.count(">Free<") == 6
     assert text.count('<section class="cal-day booked today"') == 1
     assert f'href="/new/job?day={(today + timedelta(days=1)).isoformat()}"' in text
-    assert "The next 7 days · 1 job" in text and f"{last.day} {last:%b %Y}</strong>" in text
+    assert "<span>1 job</span>" in text and f"{last.day} {last:%b %Y}</strong>" in text
     # A logged job with no day yet is listed to book in.
-    assert "Not booked yet" in text and "Mr Green: New tap" in text
+    assert "<strong>Mr Green</strong>" in text.split("Not booked yet")[1] and 'href="/jobs/2#book"' in text
     assert 'href="/calendar" aria-current="page"' in text
 
 
@@ -1730,7 +1803,7 @@ def test_the_calendar_moves_a_week_at_a_time(monkeypatch, tmp_path):
     next_week = client.get("/calendar?week=1", headers=cookie).text
 
     assert "Bathroom refit" not in this_week.split("Not booked yet")[0]
-    assert "1 week ahead · 1 job" in next_week
+    assert "1 job · 1 week ahead" in next_week
     # A job over three days shows on each of them: when it starts, then that it carries on.
     assert next_week.count("Bathroom refit") == 3
     assert f"8am · until {diary.day_name(start + timedelta(days=2))}" in next_week
@@ -1738,6 +1811,39 @@ def test_the_calendar_moves_a_week_at_a_time(monkeypatch, tmp_path):
     assert 'href="/calendar?week=2"' in next_week and 'href="/calendar"' in next_week
     # Silly numbers in the address are kept to a year either way.
     assert client.get("/calendar?week=99999", headers=cookie).status_code == 200
+
+
+def test_all_jobs_groups_open_ones_by_what_to_do_next(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    today = diary.uk_now(database.now_utc())
+    for name, days in [("Mrs Late", -1), ("Mr Invoice", -2), ("Mrs Soon", 1), ("Mr Waiting", None)]:
+        job_id = database.save_job(1, name, "New tap", "+447700900123", "4 test lane\nliverpool\nl17 4aa")
+        if days is not None:
+            database.book_job(job_id, today + timedelta(days=days))
+        if name == "Mr Invoice":
+            quote_id = database.save_quote(1, name, "New tap", "NT", 9000)
+            database.link_quote_to_job(quote_id, job_id)
+            database.finish_quote(1, quote_id)
+    cookie = as_cookie(log_in())
+
+    text = client.get("/jobs", headers=cookie).text
+
+    page = text[text.index('id="job-list"'):]
+    late, rest = page[page.index('id="needs-finishing"'):].split('id="coming-up"')
+    coming_up, not_booked = rest.split('id="not-booked"')
+    assert late.index("Mr Invoice") < late.index("Mrs Late")  # booked for the earlier day
+    assert late.count("Mark as done</button>") == 2 and 'action="/jobs/1/done"' in late and 'href="/jobs/1#book"' in late
+    # Only a job with a finished quote and no invoice can have one made.
+    assert late.count("Create invoice</button>") == 1 and "/quotes/1/invoice" in late and "£90.00" in late
+    assert "Mrs Soon" in coming_up and "</button>" not in coming_up
+    assert "Mr Waiting" in not_booked and 'href="/jobs/4#book"' in not_booked
+    # The address is tidied where it shows, and what they typed is still there to search.
+    assert "4 Test Lane, L17\u00a04AA" in late and "4 test lane\nliverpool\nl17 4aa" in late
+    # The link those buttons use opens the part of the job's page with the date in it.
+    assert '<details class="fold" id="book">' in client.get("/jobs/1", headers=cookie).text
+
+    done = client.post("/jobs/1/done", data={"back": "/jobs"}, headers=cookie)
+    assert "J1 marked done." in done.text and "Undo" in done.text
 
 
 def test_the_calendar_needs_logging_in(monkeypatch, tmp_path):
@@ -2087,3 +2193,34 @@ def test_a_new_job_with_a_name_already_used_for_someone_else(monkeypatch, tmp_pa
 
     assert "already have a customer with that name" in text
     assert database.get_job_by_number(1, 2) is None
+
+
+def test_every_place_counts_overdue_days_the_same_and_by_the_date(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    invoice = database.save_invoice(1, database.save_quote(1, "Mrs Jones", "Boiler", "BS", 27500), "12 Test Road")
+    # Made at 3pm on 8 November with 14 days to pay, so it's due on 22 November.
+    with Session(database.engine) as session:
+        row = session.get(database.Invoice, invoice.id)
+        row.time = datetime(2026, 11, 8, 15, 0, tzinfo=timezone.utc)
+        session.add(row)
+        session.commit()
+    cookie = as_cookie(log_in())
+
+    def at(*moment):
+        now = datetime(*moment, tzinfo=timezone.utc)
+        monkeypatch.setattr(web, "now_utc", lambda: now)
+        monkeypatch.setattr(whatsapp, "now_utc", lambda: now)
+
+    # On the morning of 31 December it's 39 days late, not 38.
+    at(2026, 12, 31, 9, 0)
+    page = client.get("/money", headers=cookie).text
+    assert "Due 22 Nov 2026" in page and "39 days overdue" in page
+    assert "39 days overdue" in client.get(f"/customers/{customer_id()}", headers=cookie).text
+    assert "39 days overdue" in whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "OWED")[0]
+
+    # Not overdue on the day it's due, and a day overdue from first thing the next morning.
+    at(2026, 11, 22, 20, 0)
+    assert "of it is overdue" not in client.get("/money", headers=cookie).text
+    at(2026, 11, 23, 8, 0)
+    assert "1 day overdue" in client.get("/money", headers=cookie).text
+    assert "1 day overdue" in whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "OWED")[0]
