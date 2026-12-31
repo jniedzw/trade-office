@@ -16,7 +16,7 @@ from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from diary import to_uk
+from diary import due_day, to_uk
 from quotes import (
     CUSTOMER_LINK_DAYS,
     deposit_asked,
@@ -387,14 +387,16 @@ def make_invoice_pdf(invoice, quote, business_name, lines, details):
     accent = look["accent"]
     # The same label Jack uses on WhatsApp, so the tradesperson and customer see one number.
     number = invoice_label(invoice.number)
-    due = uk_date(invoice.time + timedelta(days=details.payment_days))
+    # UK dates, so an invoice made just after midnight in summer isn't dated the day before.
+    made = uk_date(to_uk(invoice.time))
+    due = uk_date(due_day(invoice.time, details.payment_days))
     page = {
         "look": look,
         "business_name": business_name,
         "legal_name": details.legal_name,
         "heading": "INVOICE",
         "logo": details.logo,
-        "lines": [uk_date(invoice.time), f"No: {number}", f"Due: {due}"],
+        "lines": [made, f"No: {number}", f"Due: {due}"],
         "draft": False,
     }
 
@@ -404,7 +406,7 @@ def make_invoice_pdf(invoice, quote, business_name, lines, details):
     # Invoices must show when the work was done. For now we assume it was finished
     # the day it's invoiced, which is when tradespeople usually send them.
     content += scope("WORK CARRIED OUT", lines or [quote.title], accent)
-    content += [Paragraph(f"Date of work: {uk_date(invoice.time)}", SMALL), Spacer(1, 4 * mm)]
+    content += [Paragraph(f"Date of work: {made}", SMALL), Spacer(1, 4 * mm)]
     if parts := price_parts(quote, details):
         content += breakdown_table(parts, accent)
     if deposit_paid(quote):

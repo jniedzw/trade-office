@@ -129,7 +129,7 @@ from database import (
 from details_form import check_details
 from photos import clean_photo
 from followups import daytime, send_nudge
-from diary import calendar_days, day_name, to_uk, uk_now, week_ahead, week_days, when
+from diary import calendar_days, day_name, days_late, due_day, to_uk, uk_now, week_ahead, week_days, when
 from menu import HELP_TEXT, MENU_GROUPS, command_for_title, group_text
 from quotes import (
     deposit_asked,
@@ -853,15 +853,15 @@ def log_reply(client, details):
     return Reply("\n".join(lines), None, buttons_for(settings.WHATSAPP_JOB_BUTTONS, number))
 
 
-def due_date(client, invoice):
-    """Return the day an invoice is due: its date plus the client's days to pay."""
+def days_to_pay(client):
+    """Return how many days this client gives customers to pay."""
     details = get_business_details(client.id)
-    return invoice["time"] + timedelta(days=details.payment_days if details else 14)
+    return details.payment_days if details else 14
 
 
 def days_overdue(client, invoice):
     """Return how many days past its due date an unpaid invoice is (0 or less if it isn't due)."""
-    return (now_utc() - due_date(client, invoice)).days
+    return days_late(invoice["time"], days_to_pay(client), now_utc())
 
 
 def owed_reply(client):
@@ -872,7 +872,7 @@ def owed_reply(client):
     lines = []
     for invoice in invoices:
         overdue = days_overdue(client, invoice)
-        late = f", {overdue} days overdue" if overdue > 0 else ""
+        late = f", {overdue} day{'s' if overdue > 1 else ''} overdue" if overdue > 0 else ""
         lines.append(
             f"{invoice_label(invoice['number'])}: {invoice['customer_name']}, "
             f"{money(invoice['owed_pence'])}{late}"
@@ -985,7 +985,7 @@ def remind_reply(client, details):
 def reminder_text(client, invoice):
     """Return the polite reminder a customer gets about an unpaid invoice."""
     link = signed_link("invoice", invoice["id"], now_utc(), lasts=timedelta(days=CUSTOMER_LINK_DAYS))
-    due = due_date(client, invoice)
+    due = due_day(invoice["time"], days_to_pay(client))
     when = "is now due" if days_overdue(client, invoice) > 0 else f"is due by {due.day} {due:%b}"
     return (
         f"Hi {shown_name(invoice['customer_name'])}, a quick reminder from {client.business_name} that invoice "

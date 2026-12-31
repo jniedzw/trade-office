@@ -21,6 +21,20 @@ def uk_now(now_utc):
     return now_utc.astimezone(UK)
 
 
+def due_day(invoiced_at, days_to_pay):
+    """Return the UK date an invoice has to be paid by: the day it was made plus the days to pay."""
+    return to_uk(invoiced_at).date() + timedelta(days=days_to_pay)
+
+
+def days_late(invoiced_at, days_to_pay, now):
+    """Return how many days past its due date an invoice is: 1 the day after, 0 or less before then.
+
+    Whole days on the calendar, not 24-hour stretches. An invoice due on 22 Nov is a day late all
+    through 23 Nov, whatever time of day it was made.
+    """
+    return (uk_now(now).date() - due_day(invoiced_at, days_to_pay)).days
+
+
 def start_time(day, at):
     """Return the UK day and time as one time-zone-aware moment, or midnight for no time."""
     return datetime.combine(day, at or NO_TIME, tzinfo=UK)

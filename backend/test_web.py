@@ -1,5 +1,5 @@
 import json
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
 
 from openpyxl import load_workbook
@@ -2087,3 +2087,34 @@ def test_a_new_job_with_a_name_already_used_for_someone_else(monkeypatch, tmp_pa
 
     assert "already have a customer with that name" in text
     assert database.get_job_by_number(1, 2) is None
+
+
+def test_every_place_counts_overdue_days_the_same_and_by_the_date(monkeypatch, tmp_path):
+    use_fakes(monkeypatch, tmp_path)
+    invoice = database.save_invoice(1, database.save_quote(1, "Mrs Jones", "Boiler", "BS", 27500), "12 Test Road")
+    # Made at 3pm on 8 November with 14 days to pay, so it's due on 22 November.
+    with Session(database.engine) as session:
+        row = session.get(database.Invoice, invoice.id)
+        row.time = datetime(2026, 11, 8, 15, 0, tzinfo=timezone.utc)
+        session.add(row)
+        session.commit()
+    cookie = as_cookie(log_in())
+
+    def at(*moment):
+        now = datetime(*moment, tzinfo=timezone.utc)
+        monkeypatch.setattr(web, "now_utc", lambda: now)
+        monkeypatch.setattr(whatsapp, "now_utc", lambda: now)
+
+    # On the morning of 31 December it's 39 days late, not 38.
+    at(2026, 12, 31, 9, 0)
+    page = client.get("/money", headers=cookie).text
+    assert "Due 22 Nov 2026" in page and "39 days overdue" in page
+    assert "39 days overdue" in client.get(f"/customers/{customer_id()}", headers=cookie).text
+    assert "39 days overdue" in whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "OWED")[0]
+
+    # Not overdue on the day it's due, and a day overdue from first thing the next morning.
+    at(2026, 11, 22, 20, 0)
+    assert "of it is overdue" not in client.get("/money", headers=cookie).text
+    at(2026, 11, 23, 8, 0)
+    assert "1 day overdue" in client.get("/money", headers=cookie).text
+    assert "1 day overdue" in whatsapp.whatsapp_reply(f"whatsapp:{OWNER}", "OWED")[0]

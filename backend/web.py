@@ -71,7 +71,7 @@ from database import (
     use_login_link,
 )
 from details_form import check_details
-from diary import NO_TIME, calendar_days, day_name, start_time, to_uk, uk_now, week_days, when
+from diary import NO_TIME, calendar_days, day_name, days_late, due_day, start_time, to_uk, uk_now, week_days, when
 from export import XLSX, make_bundle, make_export
 from logos import MAX_UPLOAD_BYTES, clean_logo
 import photos as job_photos
@@ -436,13 +436,16 @@ def missed_calls(client, now):
 def money_figures(client):
     """Return the money numbers for Today and Money, worked out one way so both pages always agree.
 
-    Overdue means more days since the invoice than the client gives customers to pay,
-    the same as the due date printed on the invoice.
+    Overdue means past the due date printed on the invoice. Each unpaid invoice gets its
+    due date and how many days late it is, so every page shows the same.
     """
     days_to_pay = payment_days(client)
     now = now_utc()
     unpaid = unpaid_invoices(client.id)
-    overdue = [invoice for invoice in unpaid if (now - invoice["time"]).days > days_to_pay]
+    for invoice in unpaid:
+        invoice["due"] = due_day(invoice["time"], days_to_pay)
+        invoice["days_late"] = days_late(invoice["time"], days_to_pay, now)
+    overdue = [invoice for invoice in unpaid if invoice["days_late"] > 0]
     # This month in UK time, so payments on the 1st just after midnight count.
     this_month = uk_now(now).strftime("%Y-%m")
     data = everything_for(client.id)
@@ -583,14 +586,13 @@ def customer_page(request: Request, customer_id: int, saved: str = "", problem: 
                         link=("/customers", "See all customers"))
     # Overdue and due dates the same way as on Money and the PDF.
     figures = money_figures(client)
-    days_to_pay, now = figures["days_to_pay"], now_utc()
-    late = {invoice["id"]: max(1, (now - invoice["time"]).days - days_to_pay) for invoice in figures["overdue"]}
+    late = {invoice["id"]: invoice["days_late"] for invoice in figures["overdue"]}
     return page(
         request, "customer.html", client=client, customer=customer, tab="customers",
         saved=saved, problem=problem, money=money, quote_label=quote_label, late=late,
         invoice_label=invoice_label, day_name=lambda moment: day_name(to_uk(moment)),
         short_date=lambda moment: short_date(to_uk(moment)),
-        due=lambda invoice: short_date(invoice.time + timedelta(days=days_to_pay)),
+        due=lambda invoice: short_date(due_day(invoice.time, figures["days_to_pay"])),
     )
 
 
@@ -1037,25 +1039,19 @@ def money_page(request: Request, show: str = "outstanding"):
     views = {**MONEY_VIEWS, "expenses": "Expenses"} if plus else MONEY_VIEWS
     show = show if show in views or show == "overdue" else "outstanding"
     figures = money_figures(client)
-    days_to_pay, now = figures["days_to_pay"], now_utc()
-    # Overdue is decided once, in money_figures, so the totals and the list always agree.
-    overdue_ids = {invoice["id"] for invoice in figures["overdue"]}
     # Each customer's page, matched by name the same way the Customers tab matches them.
     customer_ids = {database.name_key(customer["name"]): customer["id"] for customer in customers_for(client.id)}
 
     def customer_id(name):
         return customer_ids.get(database.name_key(name))
 
-    # Oldest first, which is also the most overdue first. The due date is worked out
-    # the same way as on the PDF: the invoice date plus the days to pay.
+    # Oldest first, which is also the most overdue first.
     unpaid = [
         {
             "id": invoice["id"], "number": invoice["number"], "customer_name": invoice["customer_name"],
             "customer_id": customer_id(invoice["customer_name"]), "pence": invoice["owed_pence"],
             "sent": invoice["sent_at"] is not None, "reminded_at": invoice["reminded_at"],
-            "due": short_date(invoice["time"] + timedelta(days=days_to_pay)),
-            "overdue": invoice["id"] in overdue_ids,
-            "days_late": max(1, (now - invoice["time"]).days - days_to_pay),
+            "due": short_date(invoice["due"]), "overdue": invoice["days_late"] > 0, "days_late": invoice["days_late"],
         }
         for invoice in figures["unpaid"]
     ]
