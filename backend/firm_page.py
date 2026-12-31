@@ -84,6 +84,7 @@ def login_page(request: Request, step: str = ""):
         request, "firm_login.html", mobile=mobile, step=step, error="",
         # Following a link from another site leaves the login cookie behind. Loading once more brings it.
         from_elsewhere=request.headers.get("sec-fetch-site") == "cross-site",
+        whatsapp_code=whatsapp_link(firm_chat.LOGIN_WORDS) if settings.WHATSAPP_NUMBER else "",
     ))
 
 

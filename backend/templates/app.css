@@ -922,6 +922,8 @@ body.firm header a.wordmark { text-decoration: none; }
 .login-more form { margin: 0; }
 .login-more button { width: auto; }
 .login-more a { display: inline-flex; align-items: center; min-height: var(--tap); }
+.other-way { margin-top: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--line); }
+.other-way .btn { width: 100%; margin-top: var(--s3); }
 body.firm .period { margin-bottom: var(--s4); }
 .period .row { width: 100%; }
 /* The dates and the download on one row */

@@ -2834,7 +2834,9 @@ def whatsapp_reply(sender, body="", media=(), forwarded=False):
     """Handle a WhatsApp message and return our Reply, remembering it so "why?" can be explained."""
     reply = reply_to(sender, body, media, forwarded)
     text = body.strip()
-    if text and not forwarded and not is_why(text) and text.upper() != "ADMIN" and reply.text:
+    # Login links and codes aren't kept.
+    secret = text.upper() == "ADMIN" or firm_chat.wants_login_code(text)
+    if text and not forwarded and not is_why(text) and not secret and reply.text:
         client = get_client_by_owner(sender.removeprefix("whatsapp:"))
         if client is not None and client.active:
             remember_exchange(client.id, text, reply.text)
@@ -2967,6 +2969,9 @@ def reply_to(sender, body="", media=(), forwarded=False):
     if settings.ALERT_MOBILE and number == settings.ALERT_MOBILE and body.strip().upper() == "ADMIN":
         token = create_admin_link()
         return Reply(f"Admin login: {settings.PUBLIC_URL}/admin/login/{token}\nWorks once, for 15 minutes.")
+    # An accountant whose code didn't come by text. First, as their mobile could be a tradesperson's too.
+    if firm_chat.wants_login_code(body) and (answer := firm_chat.login_code(number)):
+        return Reply(answer)
     client = get_client_by_owner(number)
     if client is None or not client.active:
         # Perhaps they send receipts to an accountant who uses Ask Jack.

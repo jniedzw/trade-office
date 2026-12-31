@@ -126,6 +126,31 @@ def test_a_double_tap_on_log_in_still_logs_them_in(setup):
     assert then.headers["location"] == "/firm"
 
 
+def test_a_code_on_whatsapp_when_the_text_doesnt_come(setup):
+    page = client.get("/firm/login?step=sent", headers={"cookie": f'firm_mobile="{FIRM_MOBILE}"'}).text
+    assert "Get my code on WhatsApp" in page and "?text=LOGIN%20CODE" in page
+    # It logs in just like a texted one, and nothing is texted.
+    code = re.match(r"\d{6}", say(FIRM_MOBILE, "Login code"))[0]
+    assert firms.use_login_code(FIRM_MOBILE, code) and setup.texts == []
+    # Only a firm's own mobile gets one, and it only opens that firm.
+    assert "login code" not in say(DAN, "LOGIN CODE")
+    code = re.match(r"\d{6}", say(OTHER_MOBILE, "LOGIN CODE"))[0]
+    assert firms.use_login_code(FIRM_MOBILE, code) is None
+    firms.change_firm(setup.other.id, active=False)
+    assert "login code" not in say(OTHER_MOBILE, "LOGIN CODE")
+
+
+def test_a_firm_that_also_uses_jack_still_gets_its_code(setup):
+    trade = database.add_client("Bright Books", FIRM_MOBILE, "+447700900799", "Hi")
+    assert "is your Ask Jack login code" in say(FIRM_MOBILE, "LOGIN CODE")
+    # The code isn't kept with their chat.
+    assert not database.get_client(trade).last_reply
+    # Ten a day, texted or not.
+    while "is your Ask Jack login code" in (answer := say(FIRM_MOBILE, "LOGIN CODE")):
+        pass
+    assert "a lot of codes today" in answer
+
+
 def test_the_login_page_says_what_happened(setup):
     def show(step="", mobile="+447700900601", **headers):
         cookie = f"firm_mobile={mobile}" if mobile else "x=1"
@@ -906,6 +931,8 @@ def test_asking_to_try_it_only_tells_james(asking):
     assert (asked.firm_name, asked.contact_name, asked.mobile) == ("New Books", "Jo", "+447700900650")
     # James is told. They aren't texted, and they can't log in until he adds them.
     assert len(asking.james) == 1 and "New Books" in asking.james[0][1] and "0650" not in asking.james[0][1]
+    # The link opens the page with the Add button.
+    assert asking.james[0][1].endswith(f"{settings.PUBLIC_URL}/admin/accountants")
     client.post("/firm/login", data={"mobile": "07700 900650"})
     assert asking.texts == []
     # Sending it twice, or already having a login, gets the same answer but nothing new.

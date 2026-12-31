@@ -44,6 +44,10 @@ HOW_TO = (
 NOT_COVERED = "Sorry, {firm} hasn't got this switched on for you at the moment, so I haven't saved that. Please send it to them directly."
 
 
+# What the login page's WhatsApp button sends.
+LOGIN_WORDS = "LOGIN CODE"
+
+
 def words_of(body):
     """Return a message in capitals with no punctuation, so "That's everything!" matches."""
     return " ".join(re.sub(r"[^A-Z0-9 ]", "", body.upper().replace("\n", " ")).split())
@@ -66,6 +70,24 @@ def reply_for(mobile, body="", media=()):
     if reply is not None and media and not all([delete_media(link) for link, _ in media]):
         note_problem(None, "Twilio kept its copy of a receipt photo. It goes after 12 months, like other messages.")
     return reply
+
+
+def wants_login_code(body):
+    return words_of(body) == LOGIN_WORDS
+
+
+def login_code(mobile):
+    """Answer an accountant who can't get their code by text. Return None if this mobile isn't a firm's.
+
+    WhatsApp says who a message is from, so this proves it's their mobile just as well as a text to it.
+    """
+    firm = firms.firm_by_mobile(mobile)
+    if firm is None or not firm.active:
+        return None
+    code = firms.make_login_code(firm)
+    if code is None:
+        return "You've had a lot of codes today, so I can't send any more. Please email hello@askjack.uk and we'll help."
+    return f"{code} is your Ask Jack login code. It works for 10 minutes. Don't share it with anyone."
 
 
 def answer_for(mobile, body, media):

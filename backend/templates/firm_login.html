@@ -21,6 +21,8 @@
     </form>
     <a href="/firm/login?step=new">Use a different mobile</a>
   </div>
+  {% if whatsapp_code %}<div class="other-way"><strong>No text?</strong> Message Jack from that mobile and he'll send your code on WhatsApp. Then type it in above.
+    <a class="btn light" href="{{ whatsapp_code }}" target="_blank" rel="noopener">{{ icon("send") }}Get my code on WhatsApp</a></div>{% endif %}
   <p class="hint">Still nothing? Email <a href="mailto:hello@askjack.uk">hello@askjack.uk</a>.</p>
   {% else %}
   <h1>Accountant login</h1>
