@@ -40,7 +40,11 @@ def save_enquiry(answers):
     if len(firms.enquiries()) >= MAX_WAITING:
         return False
     if firms.add_enquiry(**answers) and settings.ALERT_MOBILE and settings.WHATSAPP_NUMBER:
-        message = f"Ask Jack: {answers['firm_name']} would like to try the accountants' version. They're under Accountants in admin."
+        # Their name and mobile stay out of it: we promise to forget those sooner than Twilio forgets a text.
+        message = (
+            f"Ask Jack: new accountant. {answers['firm_name']} would like to try it free.\n\n"
+            f"Check who they are, then tap Add: {settings.PUBLIC_URL}/admin/accountants"
+        )
         try_send(settings.ALERT_MOBILE, message, settings.WHATSAPP_NUMBER)
     return True
 

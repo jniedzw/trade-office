@@ -906,6 +906,8 @@ def test_asking_to_try_it_only_tells_james(asking):
     assert (asked.firm_name, asked.contact_name, asked.mobile) == ("New Books", "Jo", "+447700900650")
     # James is told. They aren't texted, and they can't log in until he adds them.
     assert len(asking.james) == 1 and "New Books" in asking.james[0][1] and "0650" not in asking.james[0][1]
+    # The link opens the page with the Add button.
+    assert asking.james[0][1].endswith(f"{settings.PUBLIC_URL}/admin/accountants")
     client.post("/firm/login", data={"mobile": "07700 900650"})
     assert asking.texts == []
     # Sending it twice, or already having a login, gets the same answer but nothing new.
