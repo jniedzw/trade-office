@@ -300,6 +300,8 @@ a.stat:hover { border-color: var(--line-strong); }
 .list-row { padding: var(--s3) var(--s4); border-top: 1px solid var(--line); }
 .list-row:first-child { border-top: 0; }
 .list-row:hover { background: var(--soft); }
+.list-row.package { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+.list-row.package:hover { background: none; }
 a.name { color: var(--accent-strong); text-decoration: none; font-weight: 600; }
 a.plain { color: var(--text); text-decoration: none; }
 a.job-row { display: block; text-decoration: none; color: inherit; }

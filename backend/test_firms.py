@@ -37,7 +37,6 @@ def setup(monkeypatch, tmp_path):
     use_fakes(monkeypatch, tmp_path)
     set_now(monkeypatch, NOW)
     monkeypatch.setattr(settings, "WHATSAPP_RECEIPTS_TEMPLATE", None)
-    monkeypatch.setattr(settings, "STRIPE_FIRM_LINK", None)
     database.set_plan(1, "plus")
     texts = []
     monkeypatch.setattr("firm_page.try_send", lambda to, body, number: texts.append((to, body)) or True)
@@ -574,15 +573,16 @@ def test_the_remind_button_cant_be_used_to_pester(reminding):
 # Paying
 
 
-def subscription(quantity, price=billing.FIRM_CLIENT_PRICE, **values):
-    return {"id": "sub_firm12345", "items": {"data": [{"quantity": quantity, "price": {"currency": "gbp", "unit_amount": price}}]}, **values}
+def subscription(price, **values):
+    """What Stripe sends for a subscription at this price, in pence."""
+    return {"id": "sub_firm12345", "items": {"data": [{"quantity": 1, "price": {"currency": "gbp", "unit_amount": price}}]}, **values}
 
 
 @pytest.fixture
 def paying(setup):
     told = []
     setup.setattr(stripe_webhooks, "tell_james", lambda text, client_id=None, problem=False: told.append(text))
-    setup.setattr(billing, "get_subscription", lambda subscription_id: subscription(10))
+    setup.setattr(billing, "get_subscription", lambda subscription_id: subscription(2500))
     setup.told = told
     return setup
 
@@ -599,13 +599,27 @@ def test_paying_gives_room_for_clients_and_never_a_setup_form(paying):
     assert database.all_setup_forms() == []
 
 
-def test_changing_how_many_and_stopping(paying):
+def test_each_package_gives_the_room_it_says():
+    paid_for = {price: billing.firm_clients_paid_for(subscription(price)) for price in (1500, 2500, 5900, 9900, 16900)}
+    assert paid_for == {1500: 5, 2500: 10, 5900: 25, 9900: 50, 16900: 100}
+    # The webhook tells an accountant from a tradesperson by the price, so the two can't share one.
+    assert all(billing.firm_clients_paid_for(subscription(price)) is None for price in billing.PLAN_BY_PRICE)
+    assert len({package.link for package in billing.FIRM_PACKAGES}) == 5
+
+
+def test_changing_package_and_stopping(paying):
     stripe_webhooks.checkout_completed(checkout(paying.firm.id), {})
-    stripe_webhooks.subscription_updated(subscription(4), {"items": {}})
-    assert firms.get_firm(paying.firm.id).paid_seats == 4
-    stripe_webhooks.subscription_updated(subscription(4, cancel_at=1800000000), {"cancel_at": None})
+    stripe_webhooks.subscription_updated(subscription(5900), {"items": {}})
+    assert firms.get_firm(paying.firm.id).paid_seats == 25
+    assert paying.told[-1] == "Bright Books now pays for 25 clients, was 10."
+    stripe_webhooks.subscription_updated(subscription(1500), {"items": {}})
+    assert firms.get_firm(paying.firm.id).paid_seats == 5
+    # A price we don't know changes nothing, and James hears about it.
+    stripe_webhooks.subscription_updated(subscription(4900), {"items": {}})
+    assert firms.get_firm(paying.firm.id).paid_seats == 5 and "a price the app doesn't know" in paying.told[-1]
+    stripe_webhooks.subscription_updated(subscription(1500, cancel_at=1800000000), {"cancel_at": None})
     assert "cancelled" in paying.told[-1]
-    stripe_webhooks.subscription_deleted(subscription(4), {})
+    stripe_webhooks.subscription_deleted(subscription(1500), {})
     firm = firms.get_firm(paying.firm.id)
     assert (firm.paid_seats, firm.stripe_subscription, firm.active) == (0, "", True)
 
@@ -621,7 +635,7 @@ def test_james_hears_about_odd_payments(paying):
 
 
 def test_a_tradesperson_paying_still_gets_a_setup_form(paying):
-    paying.setattr(billing, "get_subscription", lambda subscription_id: subscription(1, price=6500))
+    paying.setattr(billing, "get_subscription", lambda subscription_id: subscription(6500))
     stripe_webhooks.checkout_completed({"id": "cs_trade", "mode": "subscription", "subscription": "sub_trade12345"}, {})
     assert len(database.all_setup_forms()) == 1
 
@@ -637,10 +651,27 @@ def test_clients_over_the_limit_are_paused_newest_first(setup):
     assert "Reminders are off" in say(SAM, "STOP")
 
 
-def test_the_pay_button_says_which_firm(setup):
-    assert "a month for each client" not in get("/firm", setup.firm).text
-    setup.setattr(settings, "STRIPE_FIRM_LINK", "https://buy.example.test/firm")
-    assert f"https://buy.example.test/firm?client_reference_id=firm-{setup.firm.id}" in get("/firm", setup.firm).text
+def test_the_packages_say_which_firm_until_theyre_paying(setup):
+    text = get("/firm", setup.firm).text
+    for package in billing.FIRM_PACKAGES:
+        assert f"{package.link}?client_reference_id=firm-{setup.firm.id}" in text
+    assert "Up to 25 clients" in text and "£59 a month" in text and billing.FIRM_PORTAL not in text
+    # Once they pay, they change it in Stripe. Another payment link would charge them twice.
+    firms.change_firm(setup.firm.id, stripe_subscription="sub_firm12345", paid_seats=10)
+    text = get("/firm", setup.firm).text
+    assert billing.FIRM_PORTAL in text and "£25 a month" in text and "buy.stripe.com" not in text
+
+
+def test_a_full_firm_is_shown_the_packages(setup):
+    firms.change_firm(setup.firm.id, free_seats=1)
+    join(setup.firm)
+    text = get("/firm", setup.firm).text
+    assert "You&#39;ve used all 1. Choose a package below" in text or "You've used all 1. Choose a package below" in text
+
+
+def test_the_terms_give_the_prices(setup):
+    text = client.get("/firm/terms").text
+    assert "from £15 for up to 5 clients to £169 for up to 100" in text
 
 
 # Admin, and the template
@@ -698,21 +729,20 @@ def test_admin_shows_how_each_accountant_is_doing(setup):
     text = show(one).text
     assert "Not started yet" in text and "Hi Asha, your Ask Jack login is ready" in text
     assert "https://wa.me/447700900601?text=Hi%20Asha" in text
-    firms.change_firm(setup.firm.id, terms_agreed_at=NOW, paid_seats=2)
+    firms.change_firm(setup.firm.id, terms_agreed_at=NOW, paid_seats=5)
     text = show(one).text
     assert "help them add a client" in text and "login is ready" not in text
     join(setup.firm)
     say(DAN, "Shell 60 fuel")
     counts = firms.numbers(firms.get_firm(setup.firm.id))
-    assert counts == {"trades": 0, "used": 1, "seats": 5, "receipts": 1, "joined": 1}
+    assert counts == {"trades": 0, "used": 1, "seats": 8, "receipts": 1, "joined": 1}
     text = show(one).text
-    assert "Up and running" in text and "Next:" not in text and "£10" in text
+    assert "Up and running" in text and "Next:" not in text and "£15" in text
     # The admin pages count a firm's clients, but never name them.
     name = firms.clients_of(setup.firm.id)[0].name
     assert name not in text and name not in show().text
     # What isn't switched on yet is listed until it is.
     assert "Not switched on yet" in show().text
-    setup.setattr(settings, "STRIPE_FIRM_LINK", "https://buy.example.test/firm")
     setup.setattr(settings, "WHATSAPP_RECEIPTS_TEMPLATE", "HXtest")
     assert "Not switched on yet" not in show().text
     firms.change_firm(setup.firm.id, active=False)

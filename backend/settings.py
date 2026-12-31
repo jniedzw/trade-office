@@ -38,8 +38,6 @@ STRIPE_SECRET_KEY = os.environ.get("STRIPE_SECRET_KEY")
 # Optional: the signing secret (whsec_...) of the webhook set up in Stripe. Stripe then tells
 # the app about plan switches, cancellations and failed payments. Without it, /stripe/webhook says no.
 STRIPE_WEBHOOK_SECRET = os.environ.get("STRIPE_WEBHOOK_SECRET")
-# Optional: the Stripe payment link where accountants pay for clients, £5 each a month. Without it, no Pay button.
-STRIPE_FIRM_LINK = os.environ.get("STRIPE_FIRM_LINK")
 # Reminds an accountant's client to send their receipts. Approved by Meta, since Jack messages first.
 # Without it nobody's reminded.
 WHATSAPP_RECEIPTS_TEMPLATE = os.environ.get("WHATSAPP_RECEIPTS_TEMPLATE")

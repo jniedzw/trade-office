@@ -9,6 +9,7 @@ Needs a Stripe key allowed to write subscriptions (STRIPE_SECRET_KEY in .env).
 
 import re
 from datetime import timedelta
+from typing import NamedTuple
 
 import requests
 
@@ -94,25 +95,47 @@ def plan_of(subscription):
     return PLAN_BY_PRICE.get(price.get("unit_amount"))
 
 
-# What an accountant pays a month for each client, in pence.
-FIRM_CLIENT_PRICE = 500
+class Package(NamedTuple):
+    """What an accountant pays for: room for this many clients, for this many pence a month."""
+    clients: int
+    pence: int
+    link: str
+
+
+# The accountants' packages, each with its own product and payment link in Stripe. The links are
+# public, like the ones on askjack.uk, so they're fine here. If a price changes in Stripe, change it
+# here, on askjack.uk/accountants and in firm_terms.html.
+FIRM_PACKAGES = (
+    Package(5, 1500, "https://buy.stripe.com/5kQfZi3ri9xj9gKg2Q8ww06"),
+    Package(10, 2500, "https://buy.stripe.com/bJeeVe2nedNz2SmaIw8ww07"),
+    Package(25, 5900, "https://buy.stripe.com/28E7sM0f64cZakO2c08ww08"),
+    Package(50, 9900, "https://buy.stripe.com/aFa7sMaTK24R0Ke4k88ww09"),
+    Package(100, 16900, "https://buy.stripe.com/28E00kge424RcsW03S8ww0a"),
+)
+# Stripe's page where accountants change package, change their card or cancel. It's separate from the
+# tradespeople's one, so neither is offered the other's prices.
+FIRM_PORTAL = "https://billing.stripe.com/p/login/cNi8wQ7HydNz78C6sg8ww01"
 
 
 def firm_clients_paid_for(subscription):
     """Return how many clients an accountant's subscription covers, or None if it isn't an accountant's."""
+    clients_for = {package.pence: package.clients for package in FIRM_PACKAGES}
     count = None
     for item in ((subscription or {}).get("items") or {}).get("data") or []:
         price = item.get("price") or {}
-        if price.get("currency") == "gbp" and price.get("unit_amount") == FIRM_CLIENT_PRICE:
-            count = (count or 0) + (item.get("quantity") or 0)
+        if price.get("currency") == "gbp" and price.get("unit_amount") in clients_for:
+            count = (count or 0) + clients_for[price["unit_amount"]] * (item.get("quantity") or 0)
     return count
 
 
-def firm_pay_link(firm):
-    """Return where an accountant pays, or "". The reference tells the webhook which firm paid."""
-    if not settings.STRIPE_FIRM_LINK:
-        return ""
-    return f"{settings.STRIPE_FIRM_LINK}?client_reference_id=firm-{firm.id}"
+def firm_package(firm):
+    """Return the package this firm pays for, or None."""
+    return next((package for package in FIRM_PACKAGES if package.clients == firm.paid_seats), None)
+
+
+def firm_pay_link(firm, package):
+    """Return where this firm pays for a package. The reference tells the webhook which firm paid."""
+    return f"{package.link}?client_reference_id=firm-{firm.id}"
 
 
 def monthly_amount(subscription):

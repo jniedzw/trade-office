@@ -12,7 +12,7 @@ What happens for each kind of event:
 - customer.subscription.deleted: the subscription has ended, so pause their service.
 - invoice.payment_failed: tell James. Stripe tries again by itself, so the service stays on.
 
-Accountants pay through their own link, £5 for each client. They never get a setup form: the
+Accountants pay through their own links, one for each package. They never get a setup form: the
 same events set how many clients they can have.
 
 Stripe can send the same event twice, so each step must be safe to repeat.
@@ -121,8 +121,10 @@ def firm_paid(reference, subscription, paid_for):
 
 
 def firm_subscription_updated(firm, subscription, before):
-    """An accountant changed how many clients they pay for, or cancelled."""
+    """An accountant changed package, or cancelled."""
     count = billing.firm_clients_paid_for(subscription)
+    if count is None and "items" in before:
+        tell_james(f"{firm.name} switched to a price the app doesn't know. Check them in Stripe.", problem=True)
     if count is not None and count != firm.paid_seats:
         firms.change_firm(firm.id, paid_seats=count)
         tell_james(f"{firm.name} now pays for {count} client{'' if count == 1 else 's'}, was {firm.paid_seats}.")

@@ -619,7 +619,8 @@ def delete(request: Request, client_id: int, confirm: str = Form("")):
 def firm_row(firm):
     """Return what the admin pages show about a firm."""
     counts = firms.numbers(firm)
-    return {"firm": firm, "status": firms.firm_status(firm, counts), "pays": firm.paid_seats * billing.FIRM_CLIENT_PRICE, **counts}
+    package = billing.firm_package(firm)
+    return {"firm": firm, "status": firms.firm_status(firm, counts), "pays": package.pence if package else 0, **counts}
 
 
 @router.get("/accountants", response_class=HTMLResponse)
@@ -634,7 +635,7 @@ def accountants_page(request, error="", typed=None):
         request, "admin_accountants.html", tab="accountants", rows=[firm_row(firm) for firm in firms.all_firms()],
         # What was typed, so a mistake doesn't mean typing it all again.
         error=error, typed=typed or {"free_seats": 3},
-        can_pay=bool(settings.STRIPE_FIRM_LINK), can_remind=bool(settings.WHATSAPP_RECEIPTS_TEMPLATE),
+        can_remind=bool(settings.WHATSAPP_RECEIPTS_TEMPLATE),
     )
 
 
